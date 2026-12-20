@@ -6,7 +6,7 @@ import {
   simulateMonthlyDca,
   type InflowMode,
 } from '../allocation';
-import { daysUntil, fmtPct, retTone } from '../format';
+import { daysUntil, findReleaseMarkerX, fmtPct, retTone } from '../format';
 import type { SnapshotData } from '../types';
 
 interface Props {
@@ -751,11 +751,13 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
               const yAt = (v: number) => padT + (1 - v / maxV) * (ch - padT - padB);
               const investedPath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yAt(p.invested).toFixed(1)}`).join(' ');
               const valuePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yAt(p.value).toFixed(1)}`).join(' ');
+              const dcaReleaseMarker = findReleaseMarkerX(pts.map((p) => p.d), selected.releaseDate, xAt, { padL, w: cw, padR });
               return (
                 <div className="dca-chart-box">
                   <div className="dca-chart-legend">
                     <span><i className="swatch-val" />期末总市值</span>
                     <span><i className="swatch-inv" />累计投入本金</span>
+                    {dcaReleaseMarker && <span style={{ color: '#b45309' }}>┊ 发布日 {dcaReleaseMarker.date}</span>}
                   </div>
                   <div className="svg-wrap">
                     <svg viewBox={`0 0 ${cw} ${ch}`} role="img" aria-label="定投本金与总市值对比曲线">
@@ -770,6 +772,44 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
                           </g>
                         );
                       })}
+                      {dcaReleaseMarker && (
+                        <g className="release-marker">
+                          {dcaReleaseMarker.hasForwardPoints && (
+                            <rect
+                              x={dcaReleaseMarker.x}
+                              y={padT}
+                              width={Math.max(0, cw - padR - dcaReleaseMarker.x)}
+                              height={ch - padT - padB}
+                              fill="rgba(217, 119, 6, 0.06)"
+                            />
+                          )}
+                          <line
+                            x1={dcaReleaseMarker.x}
+                            x2={dcaReleaseMarker.x}
+                            y1={padT}
+                            y2={ch - padB}
+                            stroke="#d97706"
+                            strokeWidth={1.6}
+                            strokeDasharray="4 3"
+                          />
+                          <text
+                            x={
+                              dcaReleaseMarker.labelAnchor === 'end'
+                                ? dcaReleaseMarker.x - 4
+                                : dcaReleaseMarker.labelAnchor === 'start'
+                                  ? dcaReleaseMarker.x + 4
+                                  : dcaReleaseMarker.x
+                            }
+                            y={padT + 11}
+                            textAnchor={dcaReleaseMarker.labelAnchor}
+                            fontSize={10.5}
+                            fontWeight={600}
+                            fill="#b45309"
+                          >
+                            {`发布日 ${dcaReleaseMarker.date}`}
+                          </text>
+                        </g>
+                      )}
                       <path d={investedPath} fill="none" stroke="#64748b" strokeWidth={1.8} strokeDasharray="5 3" strokeLinejoin="round" />
                       <path d={valuePath} fill="none" stroke="#1d4ed8" strokeWidth={2.2} strokeLinejoin="round" />
                       {[0, 0.5, 1].map((t) => {

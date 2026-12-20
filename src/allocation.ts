@@ -26,6 +26,7 @@ export interface StrategyOption {
   /** Previous or alternate symbols commonly held when rotating */
   relatedSymbols: string[];
   latestDate: string;
+  releaseDate?: string;
   rebalanceNote: string;
   nextCheckDate?: string;
   bothNegativeDefense?: boolean;
@@ -160,6 +161,7 @@ export function buildStrategyOptions(data: SnapshotData): StrategyOption[] {
       ],
       relatedSymbols: [isGrowth ? 'USZJ159263' : 'USZJ159259'],
       latestDate: etfPack.latest_date,
+      releaseDate: etfPack.release_date,
       rebalanceNote: '每周五收盘检查 25 日回归动量，双负时切价值100防守',
       nextCheckDate: live.next_check_date,
       bothNegativeDefense: live.both_negative_defense,
@@ -179,6 +181,7 @@ export function buildStrategyOptions(data: SnapshotData): StrategyOption[] {
       ],
       relatedSymbols: [],
       latestDate: etfPack.latest_date,
+      releaseDate: etfPack.release_date,
       rebalanceNote: `每月末检查；上次 ${etfPack.rebalance_assistant.monthly_5050.last_rebal_date}，下次 ${etfPack.rebalance_assistant.monthly_5050.next_rebal_date}`,
       nextCheckDate: etfPack.rebalance_assistant.monthly_5050.next_rebal_date,
       curve: gvIdxCurve('M50').length > 20 ? gvIdxCurve('M50') : gvEtfCurve('M50'),
@@ -197,6 +200,7 @@ export function buildStrategyOptions(data: SnapshotData): StrategyOption[] {
       ],
       relatedSymbols: [],
       latestDate: etfPack.latest_date,
+      releaseDate: etfPack.release_date,
       rebalanceNote: `每季末检查；上次 ${etfPack.rebalance_assistant.quarterly_5050.last_rebal_date}，下次 ${etfPack.rebalance_assistant.quarterly_5050.next_rebal_date}`,
       nextCheckDate: etfPack.rebalance_assistant.quarterly_5050.next_rebal_date,
       curve: gvIdxCurve('Q50').length > 20 ? gvIdxCurve('Q50') : gvEtfCurve('Q50'),
@@ -230,6 +234,7 @@ export function buildStrategyOptions(data: SnapshotData): StrategyOption[] {
       })),
       relatedSymbols: Array.from(related),
       latestDate: fs.latest_date,
+      releaseDate: fs.release_date,
       rebalanceNote: `${fs.summary} · 上次调仓 ${fs.last_switch_date}`,
       curve: fs.curve,
       curveLabel: `策略历史净值（起始 ${fs.metrics_full.start_date}）`,

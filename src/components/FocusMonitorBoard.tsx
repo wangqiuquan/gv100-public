@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import type { FocusStrategy } from '../types';
-import { fmtNum, fmtPct, retTone } from '../format';
+import { findReleaseMarkerX, fmtNum, fmtPct, retTone } from '../format';
 
 interface Props {
   strategies: FocusStrategy[];
@@ -68,6 +68,10 @@ export function FocusMonitorBoard({ strategies, usFetchErrors, onOpenPlanner }: 
   const yOf = (v: number) => padT + (1 - (v - minY) / Math.max(maxY - minY, 1e-6)) * (h - padT - padB);
   const pathD = normCurve.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(p.nav).toFixed(1)}`).join(' ');
   const activePt = hoverIdx !== null && normCurve[hoverIdx] ? normCurve[hoverIdx] : null;
+  const releaseMarker = useMemo(
+    () => findReleaseMarkerX(normCurve.map((p) => p.d), selected?.release_date, xOf, { padL, w, padR }),
+    [normCurve, selected?.release_date],
+  );
 
   return (
     <div>
@@ -140,6 +144,7 @@ export function FocusMonitorBoard({ strategies, usFetchErrors, onOpenPlanner }: 
               </h2>
               <p className="card-desc">
                 {selected.summary} · 最新行情 {selected.latest_date} · 上次调仓 {selected.last_switch_date}
+                {selected.release_date ? ` · 发布日 ${selected.release_date}` : ''}
               </p>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -211,6 +216,44 @@ export function FocusMonitorBoard({ strategies, usFetchErrors, onOpenPlanner }: 
                   </g>
                 );
               })}
+              {releaseMarker && (
+                <g className="release-marker">
+                  {releaseMarker.hasForwardPoints && (
+                    <rect
+                      x={releaseMarker.x}
+                      y={padT}
+                      width={Math.max(0, w - padR - releaseMarker.x)}
+                      height={h - padT - padB}
+                      fill="rgba(217, 119, 6, 0.06)"
+                    />
+                  )}
+                  <line
+                    x1={releaseMarker.x}
+                    x2={releaseMarker.x}
+                    y1={padT}
+                    y2={h - padB}
+                    stroke="#d97706"
+                    strokeWidth={1.6}
+                    strokeDasharray="4 3"
+                  />
+                  <text
+                    x={
+                      releaseMarker.labelAnchor === 'end'
+                        ? releaseMarker.x - 4
+                        : releaseMarker.labelAnchor === 'start'
+                          ? releaseMarker.x + 4
+                          : releaseMarker.x
+                    }
+                    y={padT + 11}
+                    textAnchor={releaseMarker.labelAnchor}
+                    fontSize={10.5}
+                    fontWeight={600}
+                    fill="#b45309"
+                  >
+                    {`发布日 ${releaseMarker.date}`}
+                  </text>
+                </g>
+              )}
               <path d={pathD} fill="none" stroke="#1d4ed8" strokeWidth={2.2} strokeLinejoin="round" />
               {normCurve.length > 1 &&
                 [0, 0.5, 1].map((t) => {
@@ -227,7 +270,14 @@ export function FocusMonitorBoard({ strategies, usFetchErrors, onOpenPlanner }: 
             </svg>
             {activePt && (
               <div className="chart-tooltip tabular">
-                <div style={{ fontWeight: 700 }}>{activePt.d}</div>
+                <div style={{ fontWeight: 700 }}>
+                  {activePt.d}
+                  {selected.release_date && (
+                    <span style={{ fontWeight: 500, fontSize: 10.5, color: activePt.d > selected.release_date ? '#fbbf24' : '#94a3b8', marginLeft: 6 }}>
+                      {activePt.d > selected.release_date ? '发布后前向' : '历史回测'}
+                    </span>
+                  )}
+                </div>
                 <div className="chart-tooltip-row">
                   <span>归一化净值</span>
                   <strong>{activePt.nav.toFixed(3)}</strong>

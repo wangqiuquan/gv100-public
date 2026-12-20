@@ -46,6 +46,12 @@ def test_snapshot_schema_and_all_10_strategies() -> None:
     # At minimum all 4 pure-CN Focus strategies must always be present
     assert {"V3_3", "M5_1", "B2_6", "REF25"}.issubset(focus_ids)
     assert len(data["focus_strategies"]) == data["meta"]["focus_count"]
+    for key in ("etf_basis", "index_basis"):
+        rel = data["gv100"][key].get("release_date", "")
+        assert len(rel) == 10 and rel[4] == "-" and rel[7] == "-"
+    for item in data["focus_strategies"]:
+        rel = item.get("release_date", "")
+        assert len(rel) == 10 and rel[4] == "-" and rel[7] == "-"
 
 
 def test_prefix_truncation_causal_audit_on_r3_and_5050() -> None:

@@ -91,6 +91,7 @@ export interface GvBasisPack {
   value_label: string;
   latest_date: string;
   start_date: string;
+  release_date?: string;
   days: number;
   live_signal: LiveSignal;
   rebalance_assistant: {
@@ -140,6 +141,7 @@ export interface FocusStrategy {
   summary: string;
   market_type: 'CN' | 'US+CN';
   latest_date: string;
+  release_date?: string;
   latest_daily_return: number;
   changed_today: boolean;
   last_switch_date: string;

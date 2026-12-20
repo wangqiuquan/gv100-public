@@ -588,7 +588,13 @@ def _metrics_from_nav(nav: pd.Series) -> dict[str, Any]:
     }
 
 
-def _downsample_curve(dates: list[str], series_map: dict[str, np.ndarray], *, max_points: int = 360) -> list[dict[str, Any]]:
+def _downsample_curve(
+    dates: list[str],
+    series_map: dict[str, np.ndarray],
+    *,
+    max_points: int = 360,
+    keep_dates: set[str] | None = None,
+) -> list[dict[str, Any]]:
     n = len(dates)
     if n == 0:
         return []
@@ -596,7 +602,16 @@ def _downsample_curve(dates: list[str], series_map: dict[str, np.ndarray], *, ma
         idxs = list(range(n))
     else:
         step = max(1, (n - 1) // (max_points - 1))
-        idxs = sorted(set(list(range(0, n, step)) + [n - 1]))
+        extra: list[int] = [n - 1]
+        for kd in keep_dates or ():
+            if not kd:
+                continue
+            pos = bisect_right(dates, kd)
+            if pos > 0:
+                extra.append(pos - 1)
+            if pos < n:
+                extra.append(pos)
+        idxs = sorted(set(list(range(0, n, step)) + extra))
     out = []
     for i in idxs:
         row: dict[str, Any] = {"d": dates[i]}
@@ -620,6 +635,7 @@ def run_gv100_basis(
     g_label: str,
     v_label: str,
     cost_bps: float = 8.0,
+    release_date: str = "2026-12-20",
 ) -> dict[str, Any]:
     panel = (
         g_df[["trade_date", "open", "close"]]
@@ -830,6 +846,7 @@ def run_gv100_basis(
         "value_label": v_label,
         "latest_date": dates[-1],
         "start_date": dates[0],
+        "release_date": release_date,
         "days": n,
         "live_signal": {
             "current_side": "G" if cur_hold == "G" else "V",
@@ -1046,7 +1063,12 @@ def _simulate_focus(
         "metrics_full": metrics_all,
         "metrics_1y": metrics_1y,
         "recent_switches": list(reversed(switches[-12:])),
-        "curve": _downsample_curve(out_dates, {"nav": nav_s.to_numpy(dtype=float)}, max_points=260),
+        "curve": _downsample_curve(
+            out_dates,
+            {"nav": nav_s.to_numpy(dtype=float)},
+            max_points=260,
+            keep_dates={str(meta["release_date"])} if meta.get("release_date") else None,
+        ),
     }
 
 
@@ -1377,25 +1399,25 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
     # 6. Focus 7 strategies
     all_bars = _to_bars_dict({**cn_dfs, **us_dfs})
     focus_specs = [
-        ("V3_3", {"priority": 1, "tag": "纯境内主攻冠军", "title": "境内宏观与行业轮动·T-2去溢价版", "summary": "两层轮动（25日宏观选强+20日科技行业），纳指513100严格T-2因果去溢价", "market_type": "CN"},
+        ("V3_3", {"priority": 1, "tag": "纯境内主攻冠军", "title": "境内宏观与行业轮动·T-2去溢价版", "summary": "两层轮动（25日宏观选强+20日科技行业），纳指513100严格T-2因果去溢价", "market_type": "CN", "release_date": "2026-12-11"},
          ["USZJ159915", "USHJ518880", "USHJ513100", "USZJ159985", "USZJ159949", "USHJ588000", "USHJ512480", "USHJ515880", "USHJ512690", "USHJ515030", "USHJ515220", "USHJ512800", "USZJ159928", "USHJ511010"],
          _make_hierarchical_fn(t2_prem_513100), True),
-        ("M5_1", {"priority": 2, "tag": "纯境内两层轮动", "title": "境内宏观与高弹性行业两层轮动", "summary": "与V3_3同构两层轮动（未启用纳指T-2去溢价），用于实盘对照", "market_type": "CN"},
+        ("M5_1", {"priority": 2, "tag": "纯境内两层轮动", "title": "境内宏观与高弹性行业两层轮动", "summary": "与V3_3同构两层轮动（未启用纳指T-2去溢价），用于实盘对照", "market_type": "CN", "release_date": "2026-12-11"},
          ["USZJ159915", "USHJ518880", "USHJ513100", "USZJ159985", "USZJ159949", "USHJ588000", "USHJ512480", "USHJ515880", "USHJ512690", "USHJ515030", "USHJ515220", "USHJ512800", "USZJ159928", "USHJ511010"],
          _make_hierarchical_fn(None), True),
-        ("B2_6", {"priority": 3, "tag": "A股双周期稳健", "title": "纯A股五资产双周期分散轮动", "summary": "50%快25日+50%慢60日回归动量，零汇率滞后、弱市切国债", "market_type": "CN"},
+        ("B2_6", {"priority": 3, "tag": "A股双周期稳健", "title": "纯A股五资产双周期分散轮动", "summary": "50%快25日+50%慢60日回归动量，零汇率滞后、弱市切国债", "market_type": "CN", "release_date": "2026-12-05"},
          ["USZJ159915", "USHJ510300", "USHJ518880", "USHJ512800", "USHJ511010"],
          _make_b2_6_fn(["USZJ159915", "USHJ510300", "USHJ518880", "USHJ512800", "USHJ511010"]), True),
-        ("B2_5", {"priority": 4, "tag": "跨境高收益主攻", "title": "200日趋势控波双引擎（35%美股+65%A股）", "summary": "65%纯A股核心+35%美股200日均线控波卫星（含TQQQ/SOXL条件切换）", "market_type": "US+CN"},
+        ("B2_5", {"priority": 4, "tag": "跨境高收益主攻", "title": "200日趋势控波双引擎（35%美股+65%A股）", "summary": "65%纯A股核心+35%美股200日均线控波卫星（含TQQQ/SOXL条件切换）", "market_type": "US+CN", "release_date": "2026-12-05"},
          ["QQQ", "TQQQ", "SOXX", "SOXL", "TLT", "BIL", "USZJ159915", "USHJ510300", "USHJ518880", "USHJ512800", "USHJ511010"],
          _make_b2_5_fn(), False),
-        ("B2_4", {"priority": 5, "tag": "无杠杆宏观参照", "title": "全球六大类无杠杆宏观轮动", "summary": "创业板/标普500/黄金/商品/美债/国债每日25日回归轮动，弱市切国债", "market_type": "US+CN"},
+        ("B2_4", {"priority": 5, "tag": "无杠杆宏观参照", "title": "全球六大类无杠杆宏观轮动", "summary": "创业板/标普500/黄金/商品/美债/国债每日25日回归轮动，弱市切国债", "market_type": "US+CN", "release_date": "2026-12-05"},
          ["USZJ159915", "SPY", "USHJ518880", "DBC", "TLT", "USHJ511010"],
          _make_r2_momentum_fn(["USZJ159915", "SPY", "USHJ518880", "DBC", "TLT", "USHJ511010"], 25, "daily", True, "USHJ511010"), False),
-        ("PAA", {"priority": 6, "tag": "熊市防守底仓", "title": "半数下跌避险轮动（PAA）", "summary": "10只进攻资产跌破252日均线过半即切国债/黄金防守（月度）", "market_type": "US+CN"},
+        ("PAA", {"priority": 6, "tag": "熊市防守底仓", "title": "半数下跌避险轮动（PAA）", "summary": "10只进攻资产跌破252日均线过半即切国债/黄金防守（月度）", "market_type": "US+CN", "release_date": "2026-08-30"},
          ["USHJ510050", "USHJ510300", "USZJ159915", "USHJ513100", "SPY", "QQQ", "USHJ512400", "USHJ515030", "USHJ512660", "USHJ515170", "USHJ511010", "USHJ518880"],
          _make_paa_fn(), False),
-        ("REF25", {"priority": 7, "tag": "A股日频对照", "title": "四大类25日强势轮动（严格版）", "summary": "沪深300/创业板/纳指/黄金，每日25日回归斜率×R²选最强Top1", "market_type": "CN"},
+        ("REF25", {"priority": 7, "tag": "A股日频对照", "title": "四大类25日强势轮动（严格版）", "summary": "沪深300/创业板/纳指/黄金，每日25日回归斜率×R²选最强Top1", "market_type": "CN", "release_date": "2026-09-15"},
          ["USZJ159915", "USHJ518880", "USHJ510300", "USHJ513100"],
          _make_r2_momentum_fn(["USZJ159915", "USHJ518880", "USHJ510300", "USHJ513100"], 25, "daily", False, None), True),
     ]

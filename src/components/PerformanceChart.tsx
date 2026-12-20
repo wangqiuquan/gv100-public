@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { BasisKey, GvBasisPack, GvWindowKey, StrategyKey } from '../types';
-import { fmtNum, fmtPct, retTone } from '../format';
+import { findReleaseMarkerX, fmtNum, fmtPct, retTone } from '../format';
 
 interface Props {
   activeBasis: BasisKey;
@@ -62,6 +62,11 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => minY + (maxY - minY) * t);
   const activePt = hoverIdx !== null && curve[hoverIdx] ? curve[hoverIdx] : null;
   const sampleYears = Object.keys(pack.metrics.R3_REGRESS_MOM.yearly_returns || {}).sort();
+  const releaseDate = etfPack.release_date ?? indexPack.release_date;
+  const releaseMarker = useMemo(
+    () => findReleaseMarkerX(curve.map((p) => p.d), releaseDate, xOf, { padL, w, padR }),
+    [curve, releaseDate, padL, w, padR],
+  );
 
   const toggleSeries = (k: string) => {
     setHidden((prev) => ({ ...prev, [k]: !prev[k] }));
@@ -74,6 +79,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
           <h2>净值曲线与核心指标对比</h2>
           <p className="card-desc">
             严格因果回测（t 日收盘出信号 → t+1 开盘成交，单边 8 bps 成本）· {pack.start_date} 至 {pack.end_date}
+            {releaseDate ? ` · 发布日 ${releaseDate}（虚线后为发布后前向）` : ''}
           </p>
         </div>
         <div className="segmented" role="tablist">
@@ -113,6 +119,12 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
             {s.label}
           </button>
         ))}
+        {releaseDate && (
+          <span className="legend-chip" style={{ cursor: 'default', borderColor: '#fde68a', background: '#fffbeb', color: '#b45309' }}>
+            <span style={{ display: 'inline-block', width: 10, height: 0, borderTop: '2px dashed #d97706' }} />
+            {`发布日 ${releaseDate}`}
+          </span>
+        )}
       </div>
 
       <div
@@ -137,6 +149,45 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
           {/* Baseline 1.0 */}
           {minY < 1 && maxY > 1 && (
             <line x1={padL} x2={w - padR} y1={yOf(1)} y2={yOf(1)} stroke="#cbd5e1" strokeDasharray="3 3" strokeWidth={1} />
+          )}
+          {/* Post-release forward shading & vertical boundary line */}
+          {releaseMarker && (
+            <g className="release-marker">
+              {releaseMarker.hasForwardPoints && (
+                <rect
+                  x={releaseMarker.x}
+                  y={padT}
+                  width={Math.max(0, w - padR - releaseMarker.x)}
+                  height={h - padT - padB}
+                  fill="rgba(217, 119, 6, 0.06)"
+                />
+              )}
+              <line
+                x1={releaseMarker.x}
+                x2={releaseMarker.x}
+                y1={padT}
+                y2={h - padB}
+                stroke="#d97706"
+                strokeWidth={1.6}
+                strokeDasharray="4 3"
+              />
+              <text
+                x={
+                  releaseMarker.labelAnchor === 'end'
+                    ? releaseMarker.x - 4
+                    : releaseMarker.labelAnchor === 'start'
+                      ? releaseMarker.x + 4
+                      : releaseMarker.x
+                }
+                y={padT + 11}
+                textAnchor={releaseMarker.labelAnchor}
+                fontSize={10.5}
+                fontWeight={600}
+                fill="#b45309"
+              >
+                {`发布日 ${releaseMarker.date}`}
+              </text>
+            </g>
           )}
           {/* X labels */}
           {curve.length > 1 &&
@@ -171,7 +222,14 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
 
         {activePt && (
           <div className="chart-tooltip tabular">
-            <div style={{ fontWeight: 700, marginBottom: 4 }}>{activePt.d}</div>
+            <div style={{ fontWeight: 700, marginBottom: 4 }}>
+              {activePt.d}
+              {releaseDate && (
+                <span style={{ fontWeight: 500, fontSize: 10.5, color: activePt.d > releaseDate ? '#fbbf24' : '#94a3b8', marginLeft: 6 }}>
+                  {activePt.d > releaseDate ? '发布后前向' : '历史回测'}
+                </span>
+              )}
+            </div>
             {visibleSeries.map((s) => (
               <div className="chart-tooltip-row" key={s.key}>
                 <span style={{ color: '#cbd5e1' }}>
