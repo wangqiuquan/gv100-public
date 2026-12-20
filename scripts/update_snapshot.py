@@ -324,8 +324,44 @@ def fetch_yahoo(client: httpx.Client, symbol: str) -> pd.DataFrame:
     return df
 
 
-def fetch_usdcny_spot(client: httpx.Client) -> dict[str, Any] | None:
-    """Fetch latest USD/CNY reference rate from Yahoo public chart endpoint."""
+def _pick_usdcny_from_chart(
+    timestamps: list[Any],
+    closes: list[Any],
+    *,
+    max_date: str | None = None,
+) -> dict[str, Any] | None:
+    """Select the latest valid weekday USD/CNY rate <= max_date from Yahoo chart arrays."""
+    candidates: list[tuple[str, float, bool]] = []
+    for ts, c in zip(timestamps, closes):
+        if c is None:
+            continue
+        fv = float(c)
+        if fv <= 0 or not math.isfinite(fv):
+            continue
+        dt = datetime.fromtimestamp(float(ts), tz=UTC).strftime("%Y-%m-%d")
+        is_weekday = date.fromisoformat(dt).weekday() < 5
+        candidates.append((dt, round(fv, 4), is_weekday))
+    if not candidates:
+        return None
+    # Prefer weekday quotes <= max_date so Sunday synthetic bars do not override Friday close.
+    preferred = [
+        (dt, rate)
+        for dt, rate, is_wd in candidates
+        if is_wd and (max_date is None or dt <= max_date)
+    ]
+    if preferred:
+        dt, rate = max(preferred, key=lambda x: x[0])
+        return {"date": dt, "rate": rate}
+    weekdays = [(dt, rate) for dt, rate, is_wd in candidates if is_wd]
+    if weekdays:
+        dt, rate = max(weekdays, key=lambda x: x[0])
+        return {"date": dt, "rate": rate}
+    dt, rate, _ = max(candidates, key=lambda x: x[0])
+    return {"date": dt, "rate": rate}
+
+
+def fetch_usdcny_spot(client: httpx.Client, *, max_date: str | None = None) -> dict[str, Any] | None:
+    """Fetch latest weekday USD/CNY reference rate from Yahoo public chart endpoint."""
     try:
         url = (
             "https://query1.finance.yahoo.com/v8/finance/chart/USDCNY=X"
@@ -338,15 +374,7 @@ def fetch_usdcny_spot(client: httpx.Client) -> dict[str, Any] | None:
         item = res_list[0]
         timestamps = item.get("timestamp") or []
         closes = (((item.get("indicators") or {}).get("quote") or [{}])[0]).get("close") or []
-        latest: tuple[str, float] | None = None
-        for ts, c in zip(timestamps, closes):
-            if c is None or float(c) <= 0 or not math.isfinite(float(c)):
-                continue
-            dt = datetime.fromtimestamp(float(ts), tz=UTC).strftime("%Y-%m-%d")
-            latest = (dt, round(float(c), 4))
-        if latest is None:
-            return None
-        return {"date": latest[0], "rate": latest[1]}
+        return _pick_usdcny_from_chart(timestamps, closes, max_date=max_date)
     except Exception:  # noqa: BLE001
         return None
 
@@ -449,7 +477,7 @@ def regression_r2_stats(closes: np.ndarray, window: int = 25, *, time_weighted: 
 
 
 def _period_end_indices(dates: list[str], freq: str) -> set[int]:
-    """Return indices that end a completed ISO week / month / quarter (last bar also checked if week/month ended)."""
+    """Return indices that end a completed ISO week / month / quarter (including final bar when period ended)."""
     n = len(dates)
     if n == 0:
         return set()
@@ -463,6 +491,20 @@ def _period_end_indices(dates: list[str], freq: str) -> set[int]:
             or (freq == "quarterly" and (a.year, (a.month - 1) // 3) != (b.year, (b.month - 1) // 3))
         ):
             out.add(i)
+    # Also mark the final bar if it completes the current week / month / quarter.
+    last = ts[-1]
+    next_weekday = last + timedelta(days=1)
+    while next_weekday.weekday() >= 5:
+        next_weekday += timedelta(days=1)
+    if (
+        (freq == "weekly" and last.weekday() == 4)
+        or (freq == "monthly" and (last.year, last.month) != (next_weekday.year, next_weekday.month))
+        or (
+            freq == "quarterly"
+            and (last.year, (last.month - 1) // 3) != (next_weekday.year, (next_weekday.month - 1) // 3)
+        )
+    ):
+        out.add(n - 1)
     return out
 
 
@@ -794,6 +836,7 @@ def run_gv100_basis(
             "current_code": g_code if cur_hold == "G" else v_code,
             "current_label": g_label if cur_hold == "G" else v_label,
             "both_negative_defense": both_neg,
+            "signal_changed_today": bool(r3_rebal[-1]) if n > 0 else False,
             "last_switch_date": last_sw,
             "next_check_date": _next_rebalance_date_estimate(dates[-1], "weekly"),
             "latest_daily_return_growth": round(float(gc[-1] / gc[-2] - 1.0), 5) if n >= 2 else 0.0,
@@ -1270,7 +1313,11 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
             us_dfs[sym] = fetch_yahoo(client, sym)
         except Exception as exc:  # noqa: BLE001
             us_errors[sym] = type(exc).__name__
-    fx_usdcny = fetch_usdcny_spot(client)
+    fx_max_date = max(
+        (str(df["trade_date"].iloc[-1]) for df in us_dfs.values() if df is not None and not df.empty),
+        default=end_iso,
+    )
+    fx_usdcny = fetch_usdcny_spot(client, max_date=fx_max_date)
     spot_prices = build_spot_prices(cn_unadj_dfs, cn_dfs, us_dfs, adjusted_fallback_symbols=cn_unadj_fallback)
 
     # 4. Run GV100 on BOTH ETF basis (primary default) & Index basis (supplementary ref)
@@ -1411,14 +1458,30 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
 
 def write_snapshot_atomic(snapshot: dict[str, Any], target_path: Path = OUTPUT_PATH) -> None:
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    # Fail-closed guard: never regress latest_trade_date if an existing snapshot is valid
+    # Fail-closed guards: never regress date or overwrite a healthy snapshot with a degraded partial fetch.
     if target_path.exists():
         try:
             old = json.loads(target_path.read_text(encoding="utf-8"))
-            old_dt = str((old.get("meta") or {}).get("latest_trade_date") or "")
-            new_dt = str((snapshot.get("meta") or {}).get("latest_trade_date") or "")
+            old_meta = old.get("meta") or {}
+            new_meta = snapshot.get("meta") or {}
+            old_dt = str(old_meta.get("latest_trade_date") or "")
+            new_dt = str(new_meta.get("latest_trade_date") or "")
             if old_dt and new_dt and new_dt < old_dt:
                 raise RuntimeError(f"Refusing to regress snapshot date from {old_dt} to {new_dt}")
+
+            old_focus_cnt = int(old_meta.get("focus_count", len(old.get("focus_strategies") or [])))
+            new_focus_cnt = int(new_meta.get("focus_count", len(snapshot.get("focus_strategies") or [])))
+            if old_focus_cnt > 0 and new_focus_cnt < old_focus_cnt:
+                raise RuntimeError(
+                    f"Refusing to overwrite snapshot with fewer focus strategies ({new_focus_cnt} < {old_focus_cnt})"
+                )
+
+            old_us_err = old_meta.get("us_fetch_errors") or {}
+            new_us_err = new_meta.get("us_fetch_errors") or {}
+            if not old_us_err and new_us_err:
+                raise RuntimeError(
+                    f"Refusing to overwrite healthy snapshot with US fetch errors: {sorted(new_us_err.keys())}"
+                )
         except json.JSONDecodeError:
             pass
     tmp = target_path.with_suffix(".json.tmp")

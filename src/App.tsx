@@ -12,18 +12,38 @@ import { DisclaimerFooter } from './components/DisclaimerFooter';
 
 type MainTab = 'gv100' | 'focus' | 'planner';
 
+function readTabFromHash(): MainTab {
+  if (typeof window === 'undefined') return 'gv100';
+  const h = window.location.hash.replace(/^#/, '');
+  if (h === 'focus' || h === 'planner' || h === 'gv100') return h;
+  return 'gv100';
+}
+
 export function App() {
   const [data, setData] = useState<SnapshotData | null>(null);
   const [error, setError] = useState<string>('');
-  const [mainTab, setMainTab] = useState<MainTab>('gv100');
+  const [mainTab, setMainTab] = useState<MainTab>(() => readTabFromHash());
   const [basis, setBasis] = useState<BasisKey>('etf_basis');
   const [plannerStrategyId, setPlannerStrategyId] = useState<string>('GV100_5050_M');
 
+  const selectMainTab = (tab: MainTab) => {
+    setMainTab(tab);
+    if (typeof window !== 'undefined' && window.location.hash !== `#${tab}`) {
+      window.history.replaceState(null, '', `#${tab}`);
+    }
+  };
+
   const openPlanner = (strategyId: string) => {
     setPlannerStrategyId(strategyId);
-    setMainTab('planner');
+    selectMainTab('planner');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  useEffect(() => {
+    const onHashChange = () => setMainTab(readTabFromHash());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -81,21 +101,21 @@ export function App() {
             <button
               type="button"
               className={`nav-tab ${mainTab === 'gv100' ? 'active' : ''}`}
-              onClick={() => setMainTab('gv100')}
+              onClick={() => selectMainTab('gv100')}
             >
               成长 × 价值（3套）
             </button>
             <button
               type="button"
               className={`nav-tab ${mainTab === 'focus' ? 'active' : ''}`}
-              onClick={() => setMainTab('focus')}
+              onClick={() => selectMainTab('focus')}
             >
               实盘精选（{data.focus_strategies.length}只）
             </button>
             <button
               type="button"
               className={`nav-tab ${mainTab === 'planner' ? 'active' : ''}`}
-              onClick={() => setMainTab('planner')}
+              onClick={() => selectMainTab('planner')}
             >
               发工资 / 加仓计算
             </button>

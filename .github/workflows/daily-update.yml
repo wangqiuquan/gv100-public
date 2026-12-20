@@ -12,6 +12,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: "daily-snapshot-update"
+  cancel-in-progress: false
+
 jobs:
   update-snapshot:
     runs-on: ubuntu-latest

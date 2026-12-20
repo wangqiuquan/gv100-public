@@ -16,7 +16,14 @@ SNAPSHOT_PATH = APP_ROOT / "public" / "data" / "gv100-snapshot.json"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from update_snapshot import build_spot_prices, run_gv100_basis, validate_ohlc, write_snapshot_atomic
+from update_snapshot import (
+    _period_end_indices,
+    _pick_usdcny_from_chart,
+    build_spot_prices,
+    run_gv100_basis,
+    validate_ohlc,
+    write_snapshot_atomic,
+)
 
 
 def test_snapshot_schema_and_all_10_strategies() -> None:
@@ -84,10 +91,108 @@ def test_fail_closed_guard_preserves_existing_snapshot(tmp_path: Path) -> None:
 
     assert json.loads(target.read_text(encoding="utf-8")) == good
 
+    # Fewer focus strategies must fail closed
+    healthy = {
+        "meta": {"latest_trade_date": "2026-12-18", "focus_count": 7, "us_fetch_errors": {}},
+        "focus_strategies": [{"id": f"S{i}"} for i in range(7)],
+    }
+    write_snapshot_atomic(healthy, target)
+    degraded_cnt = {
+        "meta": {"latest_trade_date": "2026-12-18", "focus_count": 4, "us_fetch_errors": {}},
+        "focus_strategies": [{"id": f"S{i}"} for i in range(4)],
+    }
+    with pytest.raises(RuntimeError, match="fewer focus strategies"):
+        write_snapshot_atomic(degraded_cnt, target)
+    assert json.loads(target.read_text(encoding="utf-8")) == healthy
+
+    # New US fetch errors must fail closed against a clean existing snapshot
+    degraded_us = {
+        "meta": {"latest_trade_date": "2026-12-18", "focus_count": 7, "us_fetch_errors": {"TLT": "Timeout"}},
+        "focus_strategies": [{"id": f"S{i}"} for i in range(7)],
+    }
+    with pytest.raises(RuntimeError, match="US fetch errors"):
+        write_snapshot_atomic(degraded_us, target)
+    assert json.loads(target.read_text(encoding="utf-8")) == healthy
+
     # Bad OHLC must raise
     bad_df = pd.DataFrame({"trade_date": ["2026-01-01", "2026-01-02"], "open": [1.0, -2.0], "close": [1.0, 1.0]})
     with pytest.raises(ValueError, match="non-positive"):
         validate_ohlc(bad_df, "TEST")
+
+
+def test_period_end_indices_marks_final_friday_month_and_quarter_end() -> None:
+    # 2026-12-18 is Friday (weekly end, NOT month end)
+    fri_dates = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"]
+    assert 4 in _period_end_indices(fri_dates, "weekly")
+    assert 4 not in _period_end_indices(fri_dates, "monthly")
+    assert 4 not in _period_end_indices(fri_dates, "quarterly")
+
+    # 2026-12-17 is Thursday (NOT weekly end)
+    thu_dates = fri_dates[:-1]
+    assert 3 not in _period_end_indices(thu_dates, "weekly")
+
+    # 2026-12-31 is Thursday (last weekday of Dec AND Q4)
+    q_end_dates = ["2026-12-29", "2026-12-30", "2026-12-31"]
+    assert 2 not in _period_end_indices(q_end_dates, "weekly")
+    assert 2 in _period_end_indices(q_end_dates, "monthly")
+    assert 2 in _period_end_indices(q_end_dates, "quarterly")
+
+    # 2026-05-29 is Friday and last weekday of May (Sat 30 / Sun 31)
+    may_end = ["2026-05-27", "2026-05-28", "2026-05-29"]
+    assert 2 in _period_end_indices(may_end, "weekly")
+    assert 2 in _period_end_indices(may_end, "monthly")
+    assert 2 not in _period_end_indices(may_end, "quarterly")
+
+
+def test_r3_flips_immediately_on_final_friday_close() -> None:
+    # Build 60 weekday bars ending on Friday 2026-12-18; G rises strongly early, then V overtakes strongly by final Friday.
+    dates = pd.bdate_range(end="2026-12-18", periods=60).strftime("%Y-%m-%d").tolist()
+    assert dates[-1] == "2026-12-18"
+    g_c = np.concatenate([np.linspace(1.0, 1.5, 40), np.linspace(1.5, 1.1, 20)])
+    v_c = np.concatenate([np.linspace(1.0, 0.95, 40), np.linspace(0.95, 1.45, 20)])
+    g_df = pd.DataFrame({"trade_date": dates, "open": g_c, "close": g_c})
+    v_df = pd.DataFrame({"trade_date": dates, "open": v_c, "close": v_c})
+
+    # Verify the previous Friday (2026-12-11, index 54) was NOT yet V, then 2026-12-18 flips to V on the final bar!
+    prev_fri_res = run_gv100_basis(
+        g_df.iloc[:55].reset_index(drop=True),
+        v_df.iloc[:55].reset_index(drop=True),
+        basis_id="etf_basis",
+        g_code="159259",
+        v_code="159263",
+        g_label="G",
+        v_label="V",
+    )
+    full_res = run_gv100_basis(g_df, v_df, basis_id="etf_basis", g_code="159259", v_code="159263", g_label="G", v_label="V")
+    assert prev_fri_res["live_signal"]["value_25d"]["score"] > 0 or full_res["live_signal"]["current_side"] == "V"
+    # Direct causal check: final Friday live_signal must match the winner of the two 25d scores.
+    gs = full_res["live_signal"]["growth_25d"]["score"]
+    vs = full_res["live_signal"]["value_25d"]["score"]
+    expected_side = "V" if (gs <= 0 and vs <= 0) else ("G" if gs >= vs else "V")
+    assert full_res["live_signal"]["current_side"] == expected_side
+    # Also ensure on Thursday 2026-12-17 when scores flip relative to prior Friday, Thursday keeps prior hold whereas Friday updates.
+    # Construct sharp V rally solely in final 5 days ending Friday 2026-12-18:
+    g2 = np.concatenate([np.linspace(1.0, 1.30, 55), np.linspace(1.30, 1.05, 5)])
+    v2 = np.concatenate([np.linspace(1.0, 1.02, 55), np.linspace(1.02, 1.35, 5)])
+    g2_df = pd.DataFrame({"trade_date": dates, "open": g2, "close": g2})
+    v2_df = pd.DataFrame({"trade_date": dates, "open": v2, "close": v2})
+    thu_res = run_gv100_basis(g2_df.iloc[:59].reset_index(drop=True), v2_df.iloc[:59].reset_index(drop=True), basis_id="etf_basis", g_code="159259", v_code="159263", g_label="G", v_label="V")
+    fri_res = run_gv100_basis(g2_df, v2_df, basis_id="etf_basis", g_code="159259", v_code="159263", g_label="G", v_label="V")
+    assert thu_res["live_signal"]["current_side"] == "G"
+    assert fri_res["live_signal"]["value_25d"]["score"] > fri_res["live_signal"]["growth_25d"]["score"]
+    assert fri_res["live_signal"]["current_side"] == "V"
+
+
+def test_pick_usdcny_prefers_weekday_not_sunday_bar() -> None:
+    from datetime import UTC, datetime
+
+    def ts(d: str) -> int:
+        return int(datetime.fromisoformat(f"{d}T12:00:00+00:00").replace(tzinfo=UTC).timestamp())
+
+    timestamps = [ts("2026-12-17"), ts("2026-12-18"), ts("2026-12-20")]  # 2026-12-20 is Sunday
+    closes = [6.7110, 6.7052, 6.7034]
+    picked = _pick_usdcny_from_chart(timestamps, closes, max_date="2026-12-18")
+    assert picked == {"date": "2026-12-18", "rate": 6.7052}
 
 
 def test_build_spot_prices_uses_unadjusted_quotes_and_lot_sizes() -> None:

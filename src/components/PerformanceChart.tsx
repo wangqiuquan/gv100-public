@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { BasisKey, GvBasisPack, GvWindowKey, StrategyKey } from '../types';
 import { fmtNum, fmtPct, retTone } from '../format';
 
@@ -21,6 +21,11 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
   const [windowKey, setWindowKey] = useState<GvWindowKey>(defaultWin);
   const [hidden, setHidden] = useState<Record<string, boolean>>({});
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    setWindowKey(activeBasis === 'etf_basis' ? 'etf_live' : 'full');
+    setHoverIdx(null);
+  }, [activeBasis]);
 
   // Pick actual data pack for selected window
   const pack =

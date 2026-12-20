@@ -13,6 +13,7 @@ export interface LiveSignal {
   current_code: string;
   current_label: string;
   both_negative_defense: boolean;
+  signal_changed_today?: boolean;
   last_switch_date: string;
   next_check_date: string;
   latest_daily_return_growth: number;

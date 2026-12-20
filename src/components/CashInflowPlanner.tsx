@@ -17,6 +17,17 @@ interface Props {
 
 const STORAGE_PREFIX = 'gv100_public_holdings_v1:';
 const QUICK_AMOUNTS = [3000, 5000, 10000, 20000, 50000];
+const FEE_BUFFER_OPTIONS = [
+  { label: '0%', value: 0 },
+  { label: '0.3%（推荐）', value: 0.003 },
+  { label: '0.5%', value: 0.005 },
+] as const;
+
+interface UndoSnapshot {
+  holdings: Record<string, number>;
+  newCash: number;
+  extraCash: number;
+}
 
 function loadSavedHoldings(strategyId: string): Record<string, number> {
   try {
@@ -65,10 +76,14 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
 
   const [newCash, setNewCash] = useState<number>(10000);
   const [extraCash, setExtraCash] = useState<number>(0);
+  const [feeBufferPct, setFeeBufferPct] = useState<number>(0.003);
+  const [manualFx, setManualFx] = useState<string>('');
   const [mode, setMode] = useState<InflowMode>('buy_only');
   const [holdings, setHoldings] = useState<Record<string, number>>(() => loadSavedHoldings(selected.id));
   const [extraSymbolInput, setExtraSymbolInput] = useState<string>('');
   const [appliedNotice, setAppliedNotice] = useState<string>('');
+  const [undoSnapshot, setUndoSnapshot] = useState<UndoSnapshot | null>(null);
+  const [copiedNotice, setCopiedNotice] = useState<string>('');
 
   // DCA simulation inputs
   const [dcaInitial, setDcaInitial] = useState<number>(0);
@@ -78,6 +93,8 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
     setHoldings(loadSavedHoldings(selected.id));
     setExtraSymbolInput('');
     setAppliedNotice('');
+    setUndoSnapshot(null);
+    setCopiedNotice('');
   }, [selected.id]);
 
   const updateHolding = (symbol: string, rawVal: string) => {
@@ -115,18 +132,25 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
     return Object.values(spotMap).filter((s) => !existing.has(s.symbol));
   }, [holdingSymbols, spotMap]);
 
+  const parsedManualFx = Number(manualFx);
+  const effectiveFxRate =
+    Number.isFinite(parsedManualFx) && parsedManualFx > 0
+      ? parsedManualFx
+      : (data.fx_usdcny?.rate ?? null);
+
   const plan = useMemo(
     () =>
       computeInflowPlan({
         targets: selected.targets,
         spotPrices: spotMap,
-        fxRate: data.fx_usdcny?.rate ?? null,
+        fxRate: effectiveFxRate,
         newCashCny: newCash,
         extraCashCny: extraCash,
         existingShares: holdings,
         mode,
+        feeBufferPct,
       }),
-    [selected, spotMap, data.fx_usdcny?.rate, newCash, extraCash, holdings, mode],
+    [selected, spotMap, effectiveFxRate, newCash, extraCash, holdings, mode, feeBufferPct],
   );
 
   const dcaMain = useMemo(
@@ -156,14 +180,56 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
       : null;
 
   const handleApplyPlan = () => {
+    setUndoSnapshot({
+      holdings: { ...holdings },
+      newCash,
+      extraCash,
+    });
     const next: Record<string, number> = {};
     for (const r of plan.rows) {
       if (r.postShares > 0) next[r.symbol] = r.postShares;
     }
     setHoldings(next);
     saveHoldings(selected.id, next);
+    setNewCash(0);
     setExtraCash(Math.round(plan.cashLeftCny));
-    setAppliedNotice('已将本次计划执行后的持仓写入本机浏览器缓存（绝不会上传任何资金信息）。');
+    setAppliedNotice('已将本次计划执行后的持仓写入本机缓存，并将本月新资金归零以避免重复加仓（可点击「撤销」还原）。');
+  };
+
+  const handleUndoApply = () => {
+    if (!undoSnapshot) return;
+    setHoldings(undoSnapshot.holdings);
+    saveHoldings(selected.id, undoSnapshot.holdings);
+    setNewCash(undoSnapshot.newCash);
+    setExtraCash(undoSnapshot.extraCash);
+    setUndoSnapshot(null);
+    setAppliedNotice('已撤销上次持仓记录并恢复修改前金额。');
+  };
+
+  const handleCopyOrders = async () => {
+    const actionable = plan.rows.filter((r) => r.action !== 'HOLD');
+    const lines = [
+      `【${selected.shortLabel}】参考下单清单（行情 ${selected.latestDate}）`,
+      `模式：${mode === 'buy_only' ? '只买不卖' : '全额再平衡'} · 手续费缓冲 ${(feeBufferPct * 100).toFixed(1)}%`,
+      `可用资金：¥${Math.round(plan.availableCashCny)} · 预计买入：¥${Math.round(plan.buyTotalCny)} · 预计卖出：¥${Math.round(plan.sellTotalCny)} · 预计剩余：¥${Math.round(plan.cashLeftCny)}`,
+      ...(actionable.length
+        ? actionable.map((r) => {
+            const act = r.action === 'BUY' ? '买入' : '卖出';
+            const lotText = r.lotSize === 100 ? `${r.lotCount}手/${Math.abs(r.deltaShares)}股` : `${Math.abs(r.deltaShares)}股`;
+            const px = `${r.currency === 'USD' ? '$' : '¥'}${r.priceLocal.toFixed(r.currency === 'USD' ? 2 : 3)}`;
+            return `- ${act} ${r.name}(${r.code}) ${lotText}，参考价 ${px}，约 ¥${Math.round(r.estAmountCny)}`;
+          })
+        : ['- 当前无需买卖操作']),
+    ];
+    const text = lines.join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedNotice('已复制');
+    } catch {
+      window.prompt('复制以下下单清单：', text);
+      setCopiedNotice('已打开复制框');
+    }
+    window.setTimeout(() => setCopiedNotice(''), 2500);
   };
 
   const handleClearHoldings = () => {
@@ -218,7 +284,8 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
             <div className="planner-hint">
               当前目标：
               {selected.targets.map((t) => `${t.name}(${t.code}) ${Math.round(t.weight * 100)}%`).join(' + ')}
-              {' · '}行情 {selected.latestDate}
+              {' · '}
+              <span className="nowrap">行情 {selected.latestDate}</span>
             </div>
           </div>
 
@@ -280,11 +347,46 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
               全额再平衡（含卖出旧持仓）
             </button>
           </div>
+          <div className="fee-buffer-row">
+            <span className="planner-label">手续费/滑点缓冲：</span>
+            <div className="quick-chips">
+              {FEE_BUFFER_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`chip-btn tabular ${feeBufferPct === opt.value ? 'active' : ''}`}
+                  onClick={() => setFeeBufferPct(opt.value)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
           {plan.usesUsd && (
-            <span className="card-desc tabular">
-              USD/CNY 参考汇率：<strong>{plan.fxRateUsed.toFixed(4)}</strong>
-              {data.fx_usdcny?.date ? `（${data.fx_usdcny.date}）` : '（兜底估算，请以券商实时汇率为准）'}
-            </span>
+            <div className="fx-inline-row card-desc tabular">
+              <span>
+                USD/CNY：
+                {plan.fxMissing ? (
+                  <strong className="tone-up">缺少实时汇率，请手动填写</strong>
+                ) : (
+                  <>
+                    <strong>{plan.fxRateUsed.toFixed(4)}</strong>
+                    {manualFx.trim() ? '（手动覆盖）' : data.fx_usdcny?.date ? `（${data.fx_usdcny.date}）` : ''}
+                  </>
+                )}
+              </span>
+              <input
+                type="number"
+                step="0.01"
+                min="1"
+                max="20"
+                className="fx-input tabular"
+                placeholder={data.fx_usdcny?.rate ? String(data.fx_usdcny.rate) : '如 6.70'}
+                value={manualFx}
+                onChange={(e) => setManualFx(e.target.value)}
+                aria-label="手动USD/CNY汇率"
+              />
+            </div>
           )}
         </div>
 
@@ -321,10 +423,16 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
               已不在最新信号目标内。「只买不卖」模式不会动它；如需同步切换，请切到「<strong>全额再平衡（含卖出旧持仓）</strong>」。
             </div>
           )}
+          {plan.fxMissing && (
+            <div className="tip-banner warn">
+              <strong>汇率缺失拦截：</strong>
+              未获取到最新 USD/CNY 参考汇率，已暂停美股标的下单计算（不再使用过期兜底汇率）。请在上方输入当前券商参考汇率后再算。
+            </div>
+          )}
           {plan.missingPriceSymbols.length > 0 && (
             <div className="tip-banner warn">
-              <strong>价格缺失提示：</strong>
-              {plan.missingPriceSymbols.join(', ')} 缺少最新参考价，已暂跳过下单计算，请等待下次数据同步。
+              <strong>价格缺失保护：</strong>
+              {plan.missingPriceSymbols.join(', ')} 缺少最新参考价或汇率，已按目标权重保留对应现金（约 {fmtMoneyCny(plan.reservedMissingSleeveCny)}），不会把资金误分配到其他标的。
             </div>
           )}
         </div>
@@ -421,14 +529,33 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
               未计入券商佣金与滑点（ETF 单边通常万 0.5–万 1）；实际成交价格以盘中挂单为准。
             </p>
           </div>
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={handleApplyPlan}
-            disabled={plan.buyTotalCny <= 0 && plan.sellTotalCny <= 0}
-          >
-            将本次结果记为我的持仓
-          </button>
+          <div className="action-btn-group">
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={handleCopyOrders}
+              disabled={plan.buyTotalCny <= 0 && plan.sellTotalCny <= 0}
+            >
+              {copiedNotice || '复制下单清单'}
+            </button>
+            {undoSnapshot && (
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={handleUndoApply}
+              >
+                撤销上次记录
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={handleApplyPlan}
+              disabled={plan.buyTotalCny <= 0 && plan.sellTotalCny <= 0}
+            >
+              将本次结果记为我的持仓
+            </button>
+          </div>
         </div>
 
         {appliedNotice && <div className="tip-banner success" style={{ marginBottom: 12 }}>{appliedNotice}</div>}
@@ -449,7 +576,10 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
           <div className="regime-card">
             <small>预计剩余零钱</small>
             <strong>{fmtMoneyCny(plan.cashLeftCny)}</strong>
-            <p>不足 1 手的部分留待下月累加</p>
+            <p>
+              {plan.feeBufferCny > 0 ? `含缓冲约 ${fmtMoneyCny(plan.feeBufferCny)} · ` : ''}
+              不足 1 手留待下月累加
+            </p>
           </div>
           <div className="regime-card">
             <small>最大权重偏离（前 → 后）</small>
@@ -460,7 +590,8 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
           </div>
         </div>
 
-        <div className="table-wrap" style={{ marginTop: 14 }}>
+        <div className="table-scroll-hint">提示：小屏可左右滑动查看完整下单列</div>
+        <div className="table-wrap" style={{ marginTop: 8 }}>
           <table className="data-table">
             <thead>
               <tr>
@@ -548,7 +679,7 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
           <div>
             <h2>如果每月发工资定投：历史表现（XIRR 资金加权年化）</h2>
             <p className="card-desc">
-              严格分离「本金」与「投资收益」，模拟每月第一个交易日按收盘净值投入新资金 · 数据口径：{selected.curveLabel}
+              严格分离「本金」与「投资收益」，基于历史采样净值点模拟每月投入（{selected.curveLabel}）
             </p>
           </div>
           <div className="dca-inputs tabular">
@@ -579,7 +710,9 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
           <>
             <div className="plan-kpi-grid tabular">
               <div className="regime-card">
-                <small>累计投入本金（{dcaMain.monthsCount} 个月）</small>
+                <small>
+                  累计投入本金（{dcaMain.monthsCount > 0 ? `${dcaMain.monthsCount} 个月` : '一次性投入'}）
+                </small>
                 <strong>{fmtMoneyCny(dcaMain.totalInvested)}</strong>
                 <p>{dcaMain.startDate} — {dcaMain.endDate}</p>
               </div>
@@ -605,8 +738,58 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
               </div>
             </div>
 
+            {dcaMain.monthlyPoints.length >= 2 && (() => {
+              const pts = dcaMain.monthlyPoints;
+              const cw = 820;
+              const ch = 220;
+              const padL = 62;
+              const padR = 16;
+              const padT = 14;
+              const padB = 26;
+              const maxV = Math.max(...pts.map((p) => Math.max(p.invested, p.value)), 1);
+              const xAt = (i: number) => padL + (i / Math.max(pts.length - 1, 1)) * (cw - padL - padR);
+              const yAt = (v: number) => padT + (1 - v / maxV) * (ch - padT - padB);
+              const investedPath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yAt(p.invested).toFixed(1)}`).join(' ');
+              const valuePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yAt(p.value).toFixed(1)}`).join(' ');
+              return (
+                <div className="dca-chart-box">
+                  <div className="dca-chart-legend">
+                    <span><i className="swatch-val" />期末总市值</span>
+                    <span><i className="swatch-inv" />累计投入本金</span>
+                  </div>
+                  <div className="svg-wrap">
+                    <svg viewBox={`0 0 ${cw} ${ch}`} role="img" aria-label="定投本金与总市值对比曲线">
+                      {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+                        const tv = maxV * t;
+                        return (
+                          <g key={t}>
+                            <line x1={padL} x2={cw - padR} y1={yAt(tv)} y2={yAt(tv)} stroke="#eef2f6" strokeWidth={1} />
+                            <text x={padL - 8} y={yAt(tv) + 4} textAnchor="end" fontSize={11} fill="#64748b">
+                              {tv >= 10000 ? `${(tv / 10000).toFixed(1)}万` : Math.round(tv)}
+                            </text>
+                          </g>
+                        );
+                      })}
+                      <path d={investedPath} fill="none" stroke="#64748b" strokeWidth={1.8} strokeDasharray="5 3" strokeLinejoin="round" />
+                      <path d={valuePath} fill="none" stroke="#1d4ed8" strokeWidth={2.2} strokeLinejoin="round" />
+                      {[0, 0.5, 1].map((t) => {
+                        const idx = Math.round(t * (pts.length - 1));
+                        return (
+                          <text key={t} x={xAt(idx)} y={ch - 6} textAnchor={t === 0 ? 'start' : t === 1 ? 'end' : 'middle'} fontSize={11} fill="#64748b">
+                            {pts[idx].d}
+                          </text>
+                        );
+                      })}
+                    </svg>
+                  </div>
+                </div>
+              );
+            })()}
+
             {gvDcaCompare.length > 0 && (
-              <div className="table-wrap" style={{ marginTop: 14 }}>
+              <>
+                <div className="table-scroll-hint">提示：小屏可左右滑动查看完整对比列</div>
+                <div className="table-wrap" style={{ marginTop: 8 }}>
                 <table className="data-table">
                   <thead>
                     <tr>
@@ -638,10 +821,11 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
                     })}
                   </tbody>
                 </table>
-              </div>
+                </div>
+              </>
             )}
             <p className="card-desc" style={{ marginTop: 10 }}>
-              注：历史定投回测基于连续净值（未计入单月 100 股碎股留存差异，未扣除个人换汇费率），仅作机制对比参考，不构成未来收益保证。
+              注：历史定投回测基于降采样连续净值点（约 6–9 个交易日一点，非严格每月首个交易日收盘；底层净值最大回撤可能较全量日线略低估），未计入单月 100 股碎股留存差异与个人换汇费率，仅作机制对比参考，不构成未来收益保证。
             </p>
           </>
         ) : (

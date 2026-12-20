@@ -858,51 +858,6 @@ html, body {
   font-size: 14px;
 }
 
-@media (max-width: 768px) {
-  .score-grid,
-  .grid-2,
-  .grid-3,
-  .calc-grid,
-  .planner-controls,
-  .plan-kpi-grid,
-  .holdings-input-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .dca-inputs {
-    width: 100%;
-  }
-
-  .dca-inputs label {
-    flex: 1 1 140px;
-  }
-
-  .hero-meta-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .segmented {
-    border-radius: 12px;
-    width: 100%;
-    flex-wrap: wrap;
-  }
-
-  .segmented button {
-    flex: 1 1 auto;
-    text-align: center;
-    padding: 6px 10px;
-    font-size: 12px;
-  }
-
-  .holding-pill {
-    font-size: 18px;
-  }
-
-  .card {
-    padding: 16px;
-  }
-}
-
 /* Cash Inflow / Monthly Salary Planner */
 .planner-stack {
   display: flex;
@@ -1213,4 +1168,216 @@ html, body {
 
 .highlight-row {
   background: var(--accent-soft);
+}
+
+/* Action verdict banner & Phase 2 polish */
+.verdict-banner {
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  border: 1px solid var(--border);
+}
+
+.verdict-banner.hold {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+  color: #166534;
+}
+
+.verdict-banner.action {
+  background: var(--up-soft);
+  border-color: #fecaca;
+  color: #991b1b;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.fee-buffer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fx-inline-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fx-input {
+  width: 82px;
+  height: 28px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  padding: 0 7px;
+  font-size: 12.5px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.action-btn-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.table-scroll-hint {
+  display: none;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  margin-top: 8px;
+}
+
+.dca-chart-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+}
+
+.dca-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+  margin-bottom: 6px;
+}
+
+.dca-chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatch-val {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  background: #1d4ed8;
+}
+
+.swatch-inv {
+  display: inline-block;
+  width: 14px;
+  height: 0;
+  border-top: 2px dashed #64748b;
+}
+
+.focus-stats {
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+/* Mobile overrides MUST stay at the very end to override desktop grid rules */
+@media (max-width: 768px) {
+  .topbar {
+    position: static;
+    padding: 10px 12px;
+    margin: 0 -12px 14px;
+  }
+
+  .page-shell {
+    padding: 0 12px 36px;
+  }
+
+  .brand h1 {
+    font-size: 15px;
+  }
+
+  .nav-tabs {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    justify-content: space-between;
+  }
+
+  .nav-tab {
+    flex: 1 1 0;
+    padding: 6px 6px;
+    font-size: 11.5px;
+    text-align: center;
+  }
+
+  .freshness-pill {
+    font-size: 11px;
+  }
+
+  .score-grid,
+  .grid-2,
+  .grid-3,
+  .calc-grid,
+  .planner-controls,
+  .plan-kpi-grid,
+  .holdings-input-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .dca-inputs {
+    width: 100%;
+  }
+
+  .dca-inputs label {
+    flex: 1 1 130px;
+  }
+
+  .dca-inputs input {
+    width: 100%;
+  }
+
+  .hero-meta-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .gap-labels {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .segmented {
+    border-radius: 12px;
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .segmented button {
+    flex: 1 1 auto;
+    text-align: center;
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+
+  .holding-pill {
+    font-size: 17px;
+  }
+
+  .card {
+    padding: 14px;
+  }
+
+  .planner-select.compact {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .action-btn-group {
+    width: 100%;
+  }
+
+  .action-btn-group button {
+    flex: 1 1 auto;
+  }
+
+  .table-scroll-hint {
+    display: block;
+  }
 }

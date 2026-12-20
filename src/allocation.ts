@@ -75,7 +75,11 @@ export interface InflowPlanResult {
   missingPriceSymbols: string[];
   fxRateUsed: number;
   fxFallback: boolean;
+  fxMissing: boolean;
   usesUsd: boolean;
+  feeBufferPct: number;
+  feeBufferCny: number;
+  reservedMissingSleeveCny: number;
 }
 
 export interface MonthlyDcaResult {
@@ -243,11 +247,13 @@ export function computeInflowPlan(params: {
   extraCashCny: number;
   existingShares: Record<string, number>;
   mode: InflowMode;
+  feeBufferPct?: number;
 }): InflowPlanResult {
   const { targets, spotPrices, mode } = params;
-  const fxFallback = !(params.fxRate && Number.isFinite(params.fxRate) && params.fxRate > 0);
-  const fxRateUsed = fxFallback ? 7.25 : Number(params.fxRate);
+  const hasValidFx = Boolean(params.fxRate && Number.isFinite(params.fxRate) && Number(params.fxRate) > 0);
   const availableCashCny = Math.max(0, Number(params.newCashCny) || 0) + Math.max(0, Number(params.extraCashCny) || 0);
+  const feeBufferPct = Math.max(0, Math.min(0.05, Number(params.feeBufferPct) || 0));
+  const feeBufferCny = availableCashCny * feeBufferPct;
 
   // Normalize target weights defensively
   const weightSum = targets.reduce((acc, t) => acc + Math.max(0, t.weight), 0);
@@ -264,20 +270,30 @@ export function computeInflowPlan(params: {
     if (sh > 0 && !targetMap.has(sym)) allSymbols.push(sym);
   }
 
-  const missingPriceSymbols: string[] = [];
+  // Detect USD exposure first so we never silently invent an FX rate.
   let usesUsd = false;
+  for (const sym of allSymbols) {
+    const sp = spotPrices[sym];
+    const market: 'CN' | 'US' = sp?.market ?? (/^(USHJ|USZJ)/.test(sym) ? 'CN' : 'US');
+    const currency: 'CNY' | 'USD' = sp?.currency ?? (market === 'CN' ? 'CNY' : 'USD');
+    if (currency === 'USD') usesUsd = true;
+  }
+  const fxMissing = usesUsd && !hasValidFx;
+  const fxFallback = fxMissing;
+  const fxRateUsed = hasValidFx ? Number(params.fxRate) : 0;
+
+  const missingPriceSymbols: string[] = [];
 
   const metaOf = (sym: string) => {
     const sp = spotPrices[sym];
     const t = targetMap.get(sym);
     const market: 'CN' | 'US' = sp?.market ?? (/^(USHJ|USZJ)/.test(sym) ? 'CN' : 'US');
     const currency: 'CNY' | 'USD' = sp?.currency ?? (market === 'CN' ? 'CNY' : 'USD');
-    if (currency === 'USD') usesUsd = true;
     const lotSize = sp?.lot_size ?? (market === 'CN' ? 100 : 1);
     const priceLocal = sp && sp.close > 0 ? sp.close : 0;
-    const priceMissing = priceLocal <= 0;
+    const priceMissing = priceLocal <= 0 || (currency === 'USD' && fxMissing);
     if (priceMissing) missingPriceSymbols.push(sym);
-    const priceCny = currency === 'USD' ? priceLocal * fxRateUsed : priceLocal;
+    const priceCny = currency === 'USD' ? (fxMissing ? 0 : priceLocal * fxRateUsed) : priceLocal;
     return {
       symbol: sym,
       code: sp?.code ?? t?.code ?? sym.replace(/^(USHJ|USZJ)/, ''),
@@ -309,25 +325,32 @@ export function computeInflowPlan(params: {
 
   const totalBeforeCny = existingValueCny + availableCashCny;
   const targetMetas = metas.filter((m) => !m.isNonTarget && !m.priceMissing && m.priceCny > 0);
+  const missingWeightSum = metas
+    .filter((m) => !m.isNonTarget && (m.priceMissing || m.priceCny <= 0))
+    .reduce((acc, m) => acc + m.targetWeight, 0);
+  const cashAfterBufferCny = Math.max(0, availableCashCny - feeBufferCny);
+  const reservedMissingSleeveCny = cashAfterBufferCny * Math.min(1, Math.max(0, missingWeightSum));
+  const investableCashCny = Math.max(0, cashAfterBufferCny - reservedMissingSleeveCny);
 
   if (mode === 'buy_only') {
-    let remainingCash = availableCashCny;
+    let remainingCash = investableCashCny;
+    const validTargetWeight = targetMetas.reduce((a, m) => a + m.targetWeight, 0);
+    const targetPortfolioBase = Math.max(0, totalBeforeCny - feeBufferCny);
     const deficits = targetMetas.map((m) => {
       const curVal = currentSharesMap[m.symbol] * m.priceCny;
-      return Math.max(0, totalBeforeCny * m.targetWeight - curVal);
+      return Math.max(0, targetPortfolioBase * m.targetWeight - curVal);
     });
     const totalDeficit = deficits.reduce((a, b) => a + b, 0);
-    const totalTargetWeight = targetMetas.reduce((a, m) => a + m.targetWeight, 0);
 
-    // Phase 1: proportional floor allocation to lotSize
+    // Phase 1: proportional floor allocation to lotSize (missing sleeves remain held in cash)
     targetMetas.forEach((m, idx) => {
       const shareRatio =
         totalDeficit > 0
           ? deficits[idx] / totalDeficit
-          : totalTargetWeight > 0
-            ? m.targetWeight / totalTargetWeight
+          : validTargetWeight > 0
+            ? m.targetWeight / validTargetWeight
             : 0;
-      const budget = availableCashCny * shareRatio;
+      const budget = investableCashCny * shareRatio;
       const lotCost = m.priceCny * m.lotSize;
       if (lotCost <= 0) return;
       const lots = Math.floor(budget / lotCost);
@@ -338,14 +361,14 @@ export function computeInflowPlan(params: {
       }
     });
 
-    // Phase 2: greedy 1-lot remainder allocation to the most underweight affordable asset
+    // Phase 2: greedy 1-lot remainder allocation to the most underweight affordable valid asset
     for (let guard = 0; guard < 500; guard++) {
       let best: { symbol: string; lotSize: number; lotCost: number; gap: number } | null = null;
       for (const m of targetMetas) {
         const lotCost = m.priceCny * m.lotSize;
         if (lotCost <= 0 || lotCost > remainingCash + 1e-6) continue;
         const projectedVal = (currentSharesMap[m.symbol] + deltaSharesMap[m.symbol]) * m.priceCny;
-        const gap = totalBeforeCny * m.targetWeight - projectedVal;
+        const gap = targetPortfolioBase * m.targetWeight - projectedVal;
         if (!best || gap > best.gap) {
           best = { symbol: m.symbol, lotSize: m.lotSize, lotCost, gap };
         }
@@ -355,37 +378,34 @@ export function computeInflowPlan(params: {
       remainingCash -= best.lotCost;
     }
   } else {
-    // rebalance_all: sell 100% of non-target holdings + align targets to totalBeforeCny
+    // rebalance_all: sell 100% of priced non-target holdings + align valid targets while preserving fee buffer & missing-sleeve cash
     let sellProceeds = 0;
     for (const m of metas) {
-      if (m.isNonTarget && currentSharesMap[m.symbol] > 0) {
+      if (m.isNonTarget && !m.priceMissing && m.priceCny > 0 && currentSharesMap[m.symbol] > 0) {
         deltaSharesMap[m.symbol] = -currentSharesMap[m.symbol];
         sellProceeds += currentSharesMap[m.symbol] * m.priceCny;
       }
     }
 
-    const totalBudget = availableCashCny + sellProceeds;
-    let buyCost = 0;
+    const totalBudget = Math.max(0, availableCashCny + sellProceeds - feeBufferCny - reservedMissingSleeveCny);
+    const targetPortfolioBase = Math.max(0, totalBeforeCny - feeBufferCny);
 
-    // First handle target assets: compute lot-rounded target shares
+    // First handle valid target assets: compute lot-rounded target shares
     for (const m of targetMetas) {
       const lotCost = m.priceCny * m.lotSize;
       if (lotCost <= 0) continue;
-      const desiredLots = Math.round((totalBeforeCny * m.targetWeight) / lotCost);
+      const desiredLots = Math.round((targetPortfolioBase * m.targetWeight) / lotCost);
       const desiredShares = desiredLots * m.lotSize;
       const delta = desiredShares - currentSharesMap[m.symbol];
       if (delta < 0) {
         const sellSh = Math.min(currentSharesMap[m.symbol], Math.abs(delta));
         deltaSharesMap[m.symbol] = -sellSh;
-        sellProceeds += sellSh * m.priceCny;
       } else {
         deltaSharesMap[m.symbol] = delta;
-        buyCost += delta * m.priceCny;
       }
     }
 
-    // Recompute exact budget after target trims
-    let remainingCash = totalBudget;
+    // Recompute exact budget after target trims (respecting feeBuffer + missing-sleeve reserve)
     let actualSell = 0;
     let actualBuy = 0;
     for (const m of metas) {
@@ -393,17 +413,18 @@ export function computeInflowPlan(params: {
       if (d < 0) actualSell += Math.abs(d) * m.priceCny;
       if (d > 0) actualBuy += d * m.priceCny;
     }
-    remainingCash = availableCashCny + actualSell - actualBuy;
-    void buyCost;
+    const turnoverBufferCny = Math.max(feeBufferCny, (actualSell + actualBuy) * feeBufferPct);
+    let remainingCash = availableCashCny + actualSell - actualBuy - Math.max(turnoverBufferCny, reservedMissingSleeveCny > 0 ? feeBufferCny + reservedMissingSleeveCny : 0);
+    void totalBudget;
 
-    // Trim buy lots if rounding overspent cash
+    // Trim buy lots if rounding or fee buffer overspent cash
     for (let guard = 0; guard < 500 && remainingCash < -1e-6; guard++) {
       let worst: { symbol: string; lotSize: number; lotCost: number; over: number } | null = null;
       for (const m of targetMetas) {
         if (deltaSharesMap[m.symbol] < m.lotSize) continue;
         const lotCost = m.priceCny * m.lotSize;
         const postVal = (currentSharesMap[m.symbol] + deltaSharesMap[m.symbol]) * m.priceCny;
-        const over = postVal - totalBeforeCny * m.targetWeight;
+        const over = postVal - targetPortfolioBase * m.targetWeight;
         if (!worst || over > worst.over) {
           worst = { symbol: m.symbol, lotSize: m.lotSize, lotCost, over };
         }
@@ -420,7 +441,7 @@ export function computeInflowPlan(params: {
         const lotCost = m.priceCny * m.lotSize;
         if (lotCost <= 0 || lotCost > remainingCash + 1e-6) continue;
         const projectedVal = (currentSharesMap[m.symbol] + deltaSharesMap[m.symbol]) * m.priceCny;
-        const gap = totalBeforeCny * m.targetWeight - projectedVal;
+        const gap = targetPortfolioBase * m.targetWeight - projectedVal;
         if (!best || gap > best.gap) {
           best = { symbol: m.symbol, lotSize: m.lotSize, lotCost, gap };
         }
@@ -506,7 +527,11 @@ export function computeInflowPlan(params: {
     missingPriceSymbols,
     fxRateUsed,
     fxFallback,
+    fxMissing,
     usesUsd,
+    feeBufferPct,
+    feeBufferCny,
+    reservedMissingSleeveCny,
   };
 }
 
@@ -532,7 +557,7 @@ function solveXirr(flows: Array<{ date: string; amount: number }>): number | nul
     return s;
   };
 
-  let lo = -0.95;
+  let lo = -0.99;
   let hi = 2.0;
   let fLo = npv(lo);
   let fHi = npv(hi);

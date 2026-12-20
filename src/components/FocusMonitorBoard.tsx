@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { FocusStrategy } from '../types';
 import { fmtNum, fmtPct, retTone } from '../format';
 
@@ -19,6 +19,17 @@ export function FocusMonitorBoard({ strategies, usFetchErrors, onOpenPlanner }: 
   const [selectedId, setSelectedId] = useState<string>(strategies[0]?.id ?? '');
   const [rangeId, setRangeId] = useState<(typeof RANGE_OPTIONS)[number]['id']>('1y');
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const detailRef = useRef<HTMLElement | null>(null);
+
+  const handleSelectCard = (id: string) => {
+    setSelectedId(id);
+    setHoverIdx(null);
+    if (typeof window !== 'undefined' && window.innerWidth <= 768 && detailRef.current) {
+      window.setTimeout(() => {
+        detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 40);
+    }
+  };
 
   const selected = strategies.find((s) => s.id === selectedId) ?? strategies[0];
   const errCount = Object.keys(usFetchErrors || {}).length;
@@ -66,18 +77,24 @@ export function FocusMonitorBoard({ strategies, usFetchErrors, onOpenPlanner }: 
         </div>
       )}
 
+      <div className="ref-strip" style={{ marginBottom: 14 }}>
+        <span>
+          口径说明：本页基于公开数据源复算（跨市场组合以美元复权净值计、未折算汇率），年化收益率与本地同花顺/人民币账本存在正常口径差异。
+        </span>
+      </div>
+
       <div className="focus-grid">
         {strategies.map((s) => (
           <button
             key={s.id}
             type="button"
             className={`focus-card ${selected?.id === s.id ? 'active' : ''}`}
-            onClick={() => { setSelectedId(s.id); setHoverIdx(null); }}
+            onClick={() => handleSelectCard(s.id)}
           >
             <div className="focus-card-top">
               <span className="focus-tag">{s.tag}</span>
               <div style={{ display: 'flex', gap: 4 }}>
-                {s.changed_today && <span className="switch-badge changed">今日调仓</span>}
+                {s.changed_today && <span className="switch-badge changed">今日新信号</span>}
                 <span className={`market-badge ${s.market_type === 'CN' ? 'cn' : 'uscn'}`}>
                   {s.market_type === 'CN' ? '纯A股' : '中美'}
                 </span>
@@ -105,13 +122,16 @@ export function FocusMonitorBoard({ strategies, usFetchErrors, onOpenPlanner }: 
               <span>
                 年化 <strong className={retTone(s.metrics_full.cagr)}>{fmtPct(s.metrics_full.cagr, 1, true)}</strong>
               </span>
+              <span>
+                回撤 <strong className="tone-down">{fmtPct(s.metrics_full.mdd, 1)}</strong>
+              </span>
             </div>
           </button>
         ))}
       </div>
 
       {selected && (
-        <section className="card" aria-label="精选策略详情">
+        <section ref={detailRef} className="card" aria-label="精选策略详情">
           <div className="card-head">
             <div>
               <h2>
