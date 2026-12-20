@@ -62,8 +62,20 @@ export function M3SniperBoard({ data, klines }: Props) {
     const benchBase = benchMap.get(slicedMain[0][0]) || baseNav;
 
     const ptsMain = slicedMain.map(([d, v]) => [d, v / baseNav] as [string, number]);
-    const ptsCash = slicedMain.map(([d]) => [d, (cashMap.get(d) || cashBase) / cashBase] as [string, number]);
-    const ptsBench = bench ? slicedMain.map(([d]) => [d, (benchMap.get(d) || benchBase) / benchBase] as [string, number]) : null;
+    let lastCash = cashBase;
+    const ptsCash = slicedMain.map(([d]) => {
+      const hit = cashMap.get(d);
+      if (hit !== undefined && hit > 0) lastCash = hit;
+      return [d, lastCash / cashBase] as [string, number];
+    });
+    let lastBench = benchBase;
+    const ptsBench = bench
+      ? slicedMain.map(([d]) => {
+          const hit = benchMap.get(d);
+          if (hit !== undefined && hit > 0) lastBench = hit;
+          return [d, lastBench / benchBase] as [string, number];
+        })
+      : null;
 
     let minY = Infinity;
     let maxY = -Infinity;
@@ -92,7 +104,9 @@ export function M3SniperBoard({ data, klines }: Props) {
     const toPath = (arr: Array<[string, number]>) =>
       arr.map(([, v], idx) => `${idx === 0 ? 'M' : 'L'}${xAt(idx).toFixed(1)},${yAt(v).toFixed(1)}`).join(' ');
 
-    const relIdx = ptsMain.findIndex(([d]) => d >= releaseDate);
+    const rawRelIdx = ptsMain.findIndex(([d]) => d >= releaseDate);
+    const relAfterEnd = rawRelIdx < 0 && releaseDate > ptsMain[ptsMain.length - 1][0];
+    const relIdx = relAfterEnd ? ptsMain.length - 1 : rawRelIdx;
     const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => minY + (maxY - minY) * t);
 
     return {
@@ -102,6 +116,7 @@ export function M3SniperBoard({ data, klines }: Props) {
       cashPath: toPath(ptsCash),
       benchPath: ptsBench ? toPath(ptsBench) : null,
       relIdx,
+      relAfterEnd,
       yTicks,
     };
   }, [strat, bench, data.cash_baseline_curve, rangeKey, releaseDate]);
@@ -333,9 +348,11 @@ export function M3SniperBoard({ data, klines }: Props) {
                 const rx = chartData.xAt(chartData.relIdx);
                 return (
                   <g>
-                    <rect x={rx} y={chartData.padT} width={Math.max(0, chartData.w - chartData.padR - rx)} height={chartData.ph} fill="rgba(245,158,11,0.08)" />
+                    {!chartData.relAfterEnd && (
+                      <rect x={rx} y={chartData.padT} width={Math.max(0, chartData.w - chartData.padR - rx)} height={chartData.ph} fill="rgba(245,158,11,0.08)" />
+                    )}
                     <line x1={rx} x2={rx} y1={chartData.padT} y2={chartData.padT + chartData.ph} stroke="#d97706" strokeWidth="1.4" strokeDasharray="4,3" />
-                    <text x={Math.min(rx, chartData.w - chartData.padR - 4)} y={chartData.padT - 6} textAnchor={rx > chartData.w - 130 ? 'end' : 'start'} fontSize="10" fontWeight="700" fill="#b45309">
+                    <text x={chartData.relAfterEnd ? rx - 2 : Math.min(rx, chartData.w - chartData.padR - 4)} y={chartData.padT - 6} textAnchor={rx > chartData.w - 130 ? 'end' : 'start'} fontSize="10" fontWeight="700" fill="#b45309">
                       发布日 {releaseDate}
                     </text>
                   </g>
@@ -382,7 +399,7 @@ export function M3SniperBoard({ data, klines }: Props) {
         <div className="card-head-row">
           <div>
             <h3>实盘跟单仓位计算（{strat.action.queued_buys.length > 0 ? '明日买入清单' : strat.held_stocks.length > 0 ? '当前持仓' : '空窗期防守底仓'}）</h3>
-            <div className="card-desc">输入总资金，自动按整手（100股）给出下单参考与一键复制清单</div>
+            <div className="card-desc">输入总资金，个股按整手（100股）给出下单参考；空窗期按防守 ETF 目标比例分配，支持一键复制清单</div>
           </div>
           <div className="m3-calc-controls">
             <label className="m3-cap-label">

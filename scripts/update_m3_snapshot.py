@@ -962,6 +962,41 @@ def _build_live_klines(
     return out
 
 
+def _extend_benchmarks(
+    hist_benchmarks: dict[str, Any],
+    etf_aligned: dict[str, dict[str, dict[str, float]]],
+    target_dates: list[str],
+) -> dict[str, Any]:
+    """Extend frozen benchmark curves forward through target_dates using aligned ETF closes."""
+    bench_weights = {
+        "BENCH_BOND_100": SLEEVE_WEIGHTS["M3_BOND_100"],
+        "BENCH_BOND70_GOLD30": SLEEVE_WEIGHTS["M3_BOND70_GOLD30"],
+        "BENCH_BOND50_GOLD25_NDX25": SLEEVE_WEIGHTS["M3_BOND50_GOLD25_NDX25"],
+    }
+    out: dict[str, Any] = {}
+    for bid, bobj in hist_benchmarks.items():
+        curve = [list(pt) for pt in bobj.get("curve", [])]
+        w_map = bench_weights.get(bid, {})
+        if curve and w_map:
+            prev_d = str(curve[-1][0])
+            nav = float(curve[-1][1])
+            for d_str in target_dates:
+                if d_str <= prev_d:
+                    continue
+                port_ret = 0.0
+                for sym, w in w_map.items():
+                    s_map = etf_aligned.get(sym, {})
+                    p_prev = s_map.get(prev_d, {}).get("close")
+                    p_cur = s_map.get(d_str, {}).get("close")
+                    if p_prev and p_cur and p_prev > 0:
+                        port_ret += w * (p_cur / p_prev - 1.0)
+                nav *= 1.0 + port_ret
+                curve.append([d_str, round(nav, 5)])
+                prev_d = d_str
+        out[bid] = {**bobj, "curve": curve}
+    return out
+
+
 def validate_m3_snapshot(snapshot: dict[str, Any]) -> None:
     if snapshot["meta"]["release_date"] != RELEASE_DATE:
         raise ValueError("Invalid release_date")
@@ -1263,6 +1298,9 @@ def main() -> None:
     # Cash-only reference curve for comparison
     cash_hist = hist["strategies"]["M3_CASH_0"]
     cash_fwd = state["strategies"]["M3_CASH_0"].get("forward_nav_points", [])
+    merged_cash_curve = list(cash_hist["curve"]) + list(cash_fwd)
+    fwd_dates = [str(pt[0]) for pt in cash_fwd]
+    merged_benchmarks = _extend_benchmarks(hist["benchmarks"], etf_aligned, fwd_dates)
 
     snapshot = {
         "meta": {
@@ -1285,8 +1323,8 @@ def main() -> None:
         },
         "selected_strategies": list(SELECTED_STRATS),
         "strategies": strategies_view,
-        "cash_baseline_curve": list(cash_hist["curve"]) + list(cash_fwd),
-        "benchmarks": hist["benchmarks"],
+        "cash_baseline_curve": merged_cash_curve,
+        "benchmarks": merged_benchmarks,
     }
 
     # Atomic fail-closed writes

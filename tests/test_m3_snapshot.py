@@ -41,6 +41,12 @@ def test_m3_snapshot_and_klines_schema_and_continuity() -> None:
         sv = snap["strategies"][sid]
         assert len(sv["curve"]) >= 2000
         assert len(sv["trades"]) >= 200
+        bid = sv["benchmark_id"]
+        if bid:
+            bcurve = snap["benchmarks"][bid]["curve"]
+            assert bcurve[-1][0] == snap["meta"]["latest_trade_date"], (
+                f"{bid} curve ends {bcurve[-1][0]} != {snap['meta']['latest_trade_date']}"
+            )
         # Verify every trade has a K-line window covering entry_date and exit_date
         for tr in sv["trades"]:
             kk = tr["kline_key"]
