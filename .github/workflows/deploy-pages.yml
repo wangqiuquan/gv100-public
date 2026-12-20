@@ -4,7 +4,9 @@ on:
   push:
     branches: ["main"]
   workflow_run:
-    workflows: ["Daily GV100 & Focus Snapshot Update"]
+    workflows:
+      - "Daily GV100 & Focus Snapshot Update"
+      - "Daily M3 Mainboard Sniper Update"
     types: [completed]
   workflow_dispatch:
 

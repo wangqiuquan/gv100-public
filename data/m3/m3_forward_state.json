@@ -1,0 +1,983 @@
+{
+  "as_of_date": "2026-12-18",
+  "last_fin_date": "2026-12-07",
+  "strategies": {
+    "M3_BOND_100": {
+      "as_of_date": "2026-12-18",
+      "cash": 10362.08,
+      "held_stocks": [],
+      "etf_held": {
+        "USHJ511010": 21700
+      },
+      "etf_cost_basis": {
+        "USHJ511010": 3194624.3671825924
+      },
+      "etf_last_mark": {
+        "USHJ511010": 147.143
+      },
+      "queued_sell_next": [],
+      "queued_buy_next": [],
+      "queued_etf_target_next": null,
+      "cur_campaign": null,
+      "forward_nav_points": [
+        [
+          "2026-12-08",
+          3.20712
+        ],
+        [
+          "2026-12-09",
+          3.19438
+        ],
+        [
+          "2026-12-10",
+          3.27042
+        ],
+        [
+          "2026-12-11",
+          3.20499
+        ],
+        [
+          "2026-12-14",
+          3.20397
+        ],
+        [
+          "2026-12-15",
+          3.20548
+        ],
+        [
+          "2026-12-16",
+          3.20489
+        ],
+        [
+          "2026-12-17",
+          3.20622
+        ],
+        [
+          "2026-12-18",
+          3.20337
+        ]
+      ],
+      "forward_closed_trades": [
+        {
+          "symbol": "sh.601899",
+          "name": "紫金矿业",
+          "pub_date": "2026-10-24",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 24.034,
+          "exit_px": 24.366,
+          "hold_days": 13,
+          "net_ret_pct": 1.28,
+          "net_pnl": 3773.95,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sh.601899|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000612",
+          "name": "焦作万方",
+          "pub_date": "2026-10-30",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 8.058,
+          "exit_px": 7.902,
+          "hold_days": 13,
+          "net_ret_pct": -2.03,
+          "net_pnl": -6033.75,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000612|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000688",
+          "name": "国城矿业",
+          "pub_date": "2026-10-24",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 16.667,
+          "exit_px": 17.447,
+          "hold_days": 13,
+          "net_ret_pct": 4.58,
+          "net_pnl": 13579.45,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000688|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000933",
+          "name": "神火股份",
+          "pub_date": "2026-10-20",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 21.932,
+          "exit_px": 20.679,
+          "hold_days": 13,
+          "net_ret_pct": -5.81,
+          "net_pnl": -17199.37,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000933|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sh.603667",
+          "name": "五洲新春",
+          "pub_date": "2026-10-28",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 40.891,
+          "exit_px": 51.895,
+          "hold_days": 13,
+          "net_ret_pct": 26.78,
+          "net_pnl": 78872.63,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sh.603667|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000833",
+          "name": "粤桂股份",
+          "pub_date": "2026-10-28",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 14.434,
+          "exit_px": 14.797,
+          "hold_days": 13,
+          "net_ret_pct": 2.4,
+          "net_pnl": 7118.32,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000833|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sh.600362",
+          "name": "江西铜业",
+          "pub_date": "2026-10-29",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 28.629,
+          "exit_px": 29.382,
+          "hold_days": 13,
+          "net_ret_pct": 2.53,
+          "net_pnl": 7453.84,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sh.600362|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000737",
+          "name": "北方铜业",
+          "pub_date": "2026-10-29",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 9.079,
+          "exit_px": 9.572,
+          "hold_days": 13,
+          "net_ret_pct": 5.32,
+          "net_pnl": 15804.79,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000737|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000430",
+          "name": "张家界",
+          "pub_date": "2026-10-23",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 5.185,
+          "exit_px": 6.387,
+          "hold_days": 13,
+          "net_ret_pct": 23.06,
+          "net_pnl": 68409.07,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000430|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sh.603173",
+          "name": "福斯达",
+          "pub_date": "2026-10-27",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 28.028,
+          "exit_px": 34.403,
+          "hold_days": 13,
+          "net_ret_pct": 22.62,
+          "net_pnl": 66588.87,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sh.603173|2026-11-23|2026-12-11"
+        }
+      ],
+      "forward_closed_campaigns": [
+        {
+          "start_date": "2026-11-23",
+          "end_date": "2026-12-11",
+          "holding_bars": 3,
+          "n_trades": 10,
+          "campaign_ret_pct": 8.04,
+          "campaign_pnl": 238367.81
+        }
+      ],
+      "forward_breadth_points": [],
+      "etf_realized_pnl": 0.0,
+      "last_exit_dates": {
+        "sh.601899": "2026-12-11",
+        "sz.000612": "2026-12-11",
+        "sz.000688": "2026-12-11",
+        "sz.000933": "2026-12-11",
+        "sh.603667": "2026-12-11",
+        "sz.000833": "2026-12-11",
+        "sh.600362": "2026-12-11",
+        "sz.000737": "2026-12-11",
+        "sz.000430": "2026-12-11",
+        "sh.603173": "2026-12-11"
+      }
+    },
+    "M3_BOND70_GOLD30": {
+      "as_of_date": "2026-12-18",
+      "cash": 4678.41,
+      "held_stocks": [],
+      "etf_held": {
+        "USHJ511010": 16100,
+        "USHJ518880": 140800
+      },
+      "etf_cost_basis": {
+        "USHJ511010": 2370205.175651601,
+        "USHJ518880": 1017191.2166013456
+      },
+      "etf_last_mark": {
+        "USHJ511010": 147.143,
+        "USHJ518880": 7.149
+      },
+      "queued_sell_next": [],
+      "queued_buy_next": [],
+      "queued_etf_target_next": null,
+      "cur_campaign": null,
+      "forward_nav_points": [
+        [
+          "2026-12-08",
+          3.39428
+        ],
+        [
+          "2026-12-09",
+          3.3808
+        ],
+        [
+          "2026-12-10",
+          3.46111
+        ],
+        [
+          "2026-12-11",
+          3.39207
+        ],
+        [
+          "2026-12-14",
+          3.38752
+        ],
+        [
+          "2026-12-15",
+          3.38718
+        ],
+        [
+          "2026-12-16",
+          3.38446
+        ],
+        [
+          "2026-12-17",
+          3.38693
+        ],
+        [
+          "2026-12-18",
+          3.38026
+        ]
+      ],
+      "forward_closed_trades": [
+        {
+          "symbol": "sh.601899",
+          "name": "紫金矿业",
+          "pub_date": "2026-10-24",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 24.034,
+          "exit_px": 24.366,
+          "hold_days": 13,
+          "net_ret_pct": 1.28,
+          "net_pnl": 3988.73,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sh.601899|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000612",
+          "name": "焦作万方",
+          "pub_date": "2026-10-30",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 8.058,
+          "exit_px": 7.902,
+          "hold_days": 13,
+          "net_ret_pct": -2.03,
+          "net_pnl": -6361.67,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000612|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000688",
+          "name": "国城矿业",
+          "pub_date": "2026-10-24",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 16.667,
+          "exit_px": 17.447,
+          "hold_days": 13,
+          "net_ret_pct": 4.58,
+          "net_pnl": 14266.05,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000688|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000933",
+          "name": "神火股份",
+          "pub_date": "2026-10-20",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 21.932,
+          "exit_px": 20.679,
+          "hold_days": 13,
+          "net_ret_pct": -5.81,
+          "net_pnl": -18091.2,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000933|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sh.603667",
+          "name": "五洲新春",
+          "pub_date": "2026-10-28",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 40.891,
+          "exit_px": 51.895,
+          "hold_days": 13,
+          "net_ret_pct": 26.78,
+          "net_pnl": 83254.44,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sh.603667|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000833",
+          "name": "粤桂股份",
+          "pub_date": "2026-10-28",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 14.434,
+          "exit_px": 14.797,
+          "hold_days": 13,
+          "net_ret_pct": 2.4,
+          "net_pnl": 7535.01,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000833|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sh.600362",
+          "name": "江西铜业",
+          "pub_date": "2026-10-29",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 28.629,
+          "exit_px": 29.382,
+          "hold_days": 13,
+          "net_ret_pct": 2.53,
+          "net_pnl": 7888.04,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sh.600362|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000737",
+          "name": "北方铜业",
+          "pub_date": "2026-10-29",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 9.079,
+          "exit_px": 9.572,
+          "hold_days": 13,
+          "net_ret_pct": 5.32,
+          "net_pnl": 16674.79,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000737|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000430",
+          "name": "张家界",
+          "pub_date": "2026-10-23",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 5.185,
+          "exit_px": 6.387,
+          "hold_days": 13,
+          "net_ret_pct": 23.06,
+          "net_pnl": 72236.15,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000430|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sh.603173",
+          "name": "福斯达",
+          "pub_date": "2026-10-27",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 28.028,
+          "exit_px": 34.403,
+          "hold_days": 13,
+          "net_ret_pct": 22.62,
+          "net_pnl": 70393.95,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sh.603173|2026-11-23|2026-12-11"
+        }
+      ],
+      "forward_closed_campaigns": [
+        {
+          "start_date": "2026-11-23",
+          "end_date": "2026-12-11",
+          "holding_bars": 3,
+          "n_trades": 10,
+          "campaign_ret_pct": 8.02,
+          "campaign_pnl": 251784.31
+        }
+      ],
+      "forward_breadth_points": [
+        [
+          "2026-12-08",
+          0.5025,
+          3.065
+        ],
+        [
+          "2026-12-09",
+          0.4087,
+          -1.098
+        ],
+        [
+          "2026-12-10",
+          0.6189,
+          1.427
+        ],
+        [
+          "2026-12-11",
+          0.7316,
+          0.535
+        ],
+        [
+          "2026-12-14",
+          0.8256,
+          0.89
+        ],
+        [
+          "2026-12-15",
+          0.7966,
+          -0.512
+        ],
+        [
+          "2026-12-16",
+          0.7135,
+          -0.953
+        ],
+        [
+          "2026-12-17",
+          0.6891,
+          -0.051
+        ],
+        [
+          "2026-12-18",
+          0.6265,
+          -0.31
+        ]
+      ],
+      "etf_realized_pnl": 0.0,
+      "last_exit_dates": {
+        "sh.601899": "2026-12-11",
+        "sz.000612": "2026-12-11",
+        "sz.000688": "2026-12-11",
+        "sz.000933": "2026-12-11",
+        "sh.603667": "2026-12-11",
+        "sz.000833": "2026-12-11",
+        "sh.600362": "2026-12-11",
+        "sz.000737": "2026-12-11",
+        "sz.000430": "2026-12-11",
+        "sh.603173": "2026-12-11"
+      }
+    },
+    "M3_BOND50_GOLD25_NDX25": {
+      "as_of_date": "2026-12-18",
+      "cash": 12132.39,
+      "held_stocks": [],
+      "etf_held": {
+        "USHJ511010": 14800,
+        "USHJ518880": 151600,
+        "USHJ513100": 107200
+      },
+      "etf_cost_basis": {
+        "USHJ511010": 2178822.149046192,
+        "USHJ518880": 1095214.406511108,
+        "USHJ513100": 1094479.0762758402
+      },
+      "etf_last_mark": {
+        "USHJ511010": 147.143,
+        "USHJ518880": 7.149,
+        "USHJ513100": 10.5121
+      },
+      "queued_sell_next": [],
+      "queued_buy_next": [],
+      "queued_etf_target_next": null,
+      "cur_campaign": null,
+      "forward_nav_points": [
+        [
+          "2026-12-08",
+          4.38386
+        ],
+        [
+          "2026-12-09",
+          4.3666
+        ],
+        [
+          "2026-12-10",
+          4.47034
+        ],
+        [
+          "2026-12-11",
+          4.38065
+        ],
+        [
+          "2026-12-14",
+          4.38044
+        ],
+        [
+          "2026-12-15",
+          4.37885
+        ],
+        [
+          "2026-12-16",
+          4.37231
+        ],
+        [
+          "2026-12-17",
+          4.38794
+        ],
+        [
+          "2026-12-18",
+          4.40053
+        ]
+      ],
+      "forward_closed_trades": [
+        {
+          "symbol": "sh.601899",
+          "name": "紫金矿业",
+          "pub_date": "2026-10-24",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 24.034,
+          "exit_px": 24.366,
+          "hold_days": 13,
+          "net_ret_pct": 1.28,
+          "net_pnl": 5185.35,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sh.601899|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000612",
+          "name": "焦作万方",
+          "pub_date": "2026-10-30",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 8.058,
+          "exit_px": 7.902,
+          "hold_days": 13,
+          "net_ret_pct": -2.03,
+          "net_pnl": -8280.0,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000612|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000688",
+          "name": "国城矿业",
+          "pub_date": "2026-10-24",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 16.667,
+          "exit_px": 17.447,
+          "hold_days": 13,
+          "net_ret_pct": 4.58,
+          "net_pnl": 18614.53,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000688|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000933",
+          "name": "神火股份",
+          "pub_date": "2026-10-20",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 21.932,
+          "exit_px": 20.679,
+          "hold_days": 13,
+          "net_ret_pct": -5.81,
+          "net_pnl": -23569.51,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000933|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sh.603667",
+          "name": "五洲新春",
+          "pub_date": "2026-10-28",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 40.891,
+          "exit_px": 51.895,
+          "hold_days": 13,
+          "net_ret_pct": 26.78,
+          "net_pnl": 108449.87,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sh.603667|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000833",
+          "name": "粤桂股份",
+          "pub_date": "2026-10-28",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 14.434,
+          "exit_px": 14.797,
+          "hold_days": 13,
+          "net_ret_pct": 2.4,
+          "net_pnl": 9792.04,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000833|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sh.600362",
+          "name": "江西铜业",
+          "pub_date": "2026-10-29",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 28.629,
+          "exit_px": 29.382,
+          "hold_days": 13,
+          "net_ret_pct": 2.53,
+          "net_pnl": 10276.17,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sh.600362|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000737",
+          "name": "北方铜业",
+          "pub_date": "2026-10-29",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 9.079,
+          "exit_px": 9.572,
+          "hold_days": 13,
+          "net_ret_pct": 5.32,
+          "net_pnl": 21653.05,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000737|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000430",
+          "name": "张家界",
+          "pub_date": "2026-10-23",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 5.185,
+          "exit_px": 6.387,
+          "hold_days": 13,
+          "net_ret_pct": 23.06,
+          "net_pnl": 93883.08,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000430|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sh.603173",
+          "name": "福斯达",
+          "pub_date": "2026-10-27",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 28.028,
+          "exit_px": 34.403,
+          "hold_days": 13,
+          "net_ret_pct": 22.62,
+          "net_pnl": 89419.34,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sh.603173|2026-11-23|2026-12-11"
+        }
+      ],
+      "forward_closed_campaigns": [
+        {
+          "start_date": "2026-11-23",
+          "end_date": "2026-12-11",
+          "holding_bars": 3,
+          "n_trades": 10,
+          "campaign_ret_pct": 8.02,
+          "campaign_pnl": 325423.92
+        }
+      ],
+      "forward_breadth_points": [],
+      "etf_realized_pnl": 0.0,
+      "last_exit_dates": {
+        "sh.601899": "2026-12-11",
+        "sz.000612": "2026-12-11",
+        "sz.000688": "2026-12-11",
+        "sz.000933": "2026-12-11",
+        "sh.603667": "2026-12-11",
+        "sz.000833": "2026-12-11",
+        "sh.600362": "2026-12-11",
+        "sz.000737": "2026-12-11",
+        "sz.000430": "2026-12-11",
+        "sh.603173": "2026-12-11"
+      }
+    },
+    "M3_CASH_0": {
+      "as_of_date": "2026-12-18",
+      "cash": 2706400.58,
+      "held_stocks": [],
+      "etf_held": {},
+      "etf_cost_basis": {},
+      "etf_last_mark": {},
+      "queued_sell_next": [],
+      "queued_buy_next": [],
+      "queued_etf_target_next": null,
+      "cur_campaign": null,
+      "forward_nav_points": [
+        [
+          "2026-12-08",
+          2.70813
+        ],
+        [
+          "2026-12-09",
+          2.69738
+        ],
+        [
+          "2026-12-10",
+          2.76165
+        ],
+        [
+          "2026-12-11",
+          2.7064
+        ],
+        [
+          "2026-12-14",
+          2.7064
+        ],
+        [
+          "2026-12-15",
+          2.7064
+        ],
+        [
+          "2026-12-16",
+          2.7064
+        ],
+        [
+          "2026-12-17",
+          2.7064
+        ],
+        [
+          "2026-12-18",
+          2.7064
+        ]
+      ],
+      "forward_closed_trades": [
+        {
+          "symbol": "sh.601899",
+          "name": "紫金矿业",
+          "pub_date": "2026-10-24",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 24.034,
+          "exit_px": 24.366,
+          "hold_days": 13,
+          "net_ret_pct": 1.28,
+          "net_pnl": 3190.99,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sh.601899|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000612",
+          "name": "焦作万方",
+          "pub_date": "2026-10-30",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 8.058,
+          "exit_px": 7.902,
+          "hold_days": 13,
+          "net_ret_pct": -2.03,
+          "net_pnl": -5082.77,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000612|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000688",
+          "name": "国城矿业",
+          "pub_date": "2026-10-24",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 16.667,
+          "exit_px": 17.447,
+          "hold_days": 13,
+          "net_ret_pct": 4.58,
+          "net_pnl": 11443.36,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000688|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000933",
+          "name": "神火股份",
+          "pub_date": "2026-10-20",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 21.932,
+          "exit_px": 20.679,
+          "hold_days": 13,
+          "net_ret_pct": -5.81,
+          "net_pnl": -14523.92,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000933|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sh.603667",
+          "name": "五洲新春",
+          "pub_date": "2026-10-28",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 40.891,
+          "exit_px": 51.895,
+          "hold_days": 13,
+          "net_ret_pct": 26.78,
+          "net_pnl": 66822.64,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sh.603667|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000833",
+          "name": "粤桂股份",
+          "pub_date": "2026-10-28",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 14.434,
+          "exit_px": 14.797,
+          "hold_days": 13,
+          "net_ret_pct": 2.4,
+          "net_pnl": 6007.18,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000833|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sh.600362",
+          "name": "江西铜业",
+          "pub_date": "2026-10-29",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 28.629,
+          "exit_px": 29.382,
+          "hold_days": 13,
+          "net_ret_pct": 2.53,
+          "net_pnl": 6295.97,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sh.600362|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000737",
+          "name": "北方铜业",
+          "pub_date": "2026-10-29",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 9.079,
+          "exit_px": 9.572,
+          "hold_days": 13,
+          "net_ret_pct": 5.32,
+          "net_pnl": 13291.49,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000737|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000430",
+          "name": "张家界",
+          "pub_date": "2026-10-23",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 5.185,
+          "exit_px": 6.387,
+          "hold_days": 13,
+          "net_ret_pct": 23.06,
+          "net_pnl": 57765.01,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000430|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sh.603173",
+          "name": "福斯达",
+          "pub_date": "2026-10-27",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 28.028,
+          "exit_px": 34.403,
+          "hold_days": 13,
+          "net_ret_pct": 22.62,
+          "net_pnl": 56441.99,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sh.603173|2026-11-23|2026-12-11"
+        }
+      ],
+      "forward_closed_campaigns": [
+        {
+          "start_date": "2026-11-23",
+          "end_date": "2026-12-11",
+          "holding_bars": 3,
+          "n_trades": 10,
+          "campaign_ret_pct": 8.05,
+          "campaign_pnl": 201651.94
+        }
+      ],
+      "forward_breadth_points": [],
+      "etf_realized_pnl": 0.0,
+      "last_exit_dates": {
+        "sh.601899": "2026-12-11",
+        "sz.000612": "2026-12-11",
+        "sz.000688": "2026-12-11",
+        "sz.000933": "2026-12-11",
+        "sh.603667": "2026-12-11",
+        "sz.000833": "2026-12-11",
+        "sh.600362": "2026-12-11",
+        "sz.000737": "2026-12-11",
+        "sz.000430": "2026-12-11",
+        "sh.603173": "2026-12-11"
+      }
+    }
+  }
+}

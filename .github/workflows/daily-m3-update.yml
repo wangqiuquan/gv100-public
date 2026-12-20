@@ -1,0 +1,49 @@
+name: Daily M3 Mainboard Sniper Update
+
+on:
+  schedule:
+    # A股收盘后：北京时间周一至周五 16:30 (UTC 08:30) 与 18:15 (UTC 10:15)
+    - cron: "30 8 * * 1-5"
+    - cron: "15 10 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: "daily-m3-update"
+  cancel-in-progress: false
+
+jobs:
+  update-m3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: scripts/requirements.txt
+
+      - name: Install Python dependencies
+        run: pip install -r scripts/requirements.txt
+
+      - name: Fetch mainboard quotes & update M3 snapshot
+        run: python scripts/update_m3_snapshot.py
+
+      - name: Commit updated M3 artifacts if changed
+        run: |
+          if git diff --quiet public/data/m3-snapshot.json public/data/m3-klines.json data/m3/; then
+            echo "M3 snapshot unchanged; nothing to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data/m3-snapshot.json public/data/m3-klines.json data/m3/m3_rolling_bars.parquet data/m3/m3_fundamentals.parquet data/m3/m3_forward_state.json
+          DATE_STR=$(python -c "import json; print(json.load(open('public/data/m3-snapshot.json'))['meta']['latest_trade_date'])")
+          git commit -m "data: update m3 mainboard sniper snapshot (${DATE_STR})"
+          git push

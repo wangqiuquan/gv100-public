@@ -8,19 +8,24 @@ import { SwitchTimeline } from './components/SwitchTimeline';
 import { MarketRegimeStrip } from './components/MarketRegimeStrip';
 import { FocusMonitorBoard } from './components/FocusMonitorBoard';
 import { CashInflowPlanner } from './components/CashInflowPlanner';
+import { M3SniperBoard } from './components/M3SniperBoard';
 import { DisclaimerFooter } from './components/DisclaimerFooter';
+import type { M3KlineMap, M3SnapshotData } from './m3Types';
 
-type MainTab = 'gv100' | 'focus' | 'planner';
+type MainTab = 'gv100' | 'focus' | 'm3' | 'planner';
 
 function readTabFromHash(): MainTab {
   if (typeof window === 'undefined') return 'gv100';
   const h = window.location.hash.replace(/^#/, '');
-  if (h === 'focus' || h === 'planner' || h === 'gv100') return h;
+  if (h === 'focus' || h === 'planner' || h === 'gv100' || h === 'm3') return h;
   return 'gv100';
 }
 
 export function App() {
   const [data, setData] = useState<SnapshotData | null>(null);
+  const [m3Data, setM3Data] = useState<M3SnapshotData | null>(null);
+  const [m3Klines, setM3Klines] = useState<M3KlineMap | null>(null);
+  const [m3Error, setM3Error] = useState<string>('');
   const [error, setError] = useState<string>('');
   const [mainTab, setMainTab] = useState<MainTab>(() => readTabFromHash());
   const [basis, setBasis] = useState<BasisKey>('etf_basis');
@@ -65,6 +70,33 @@ export function App() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (mainTab !== 'm3' || m3Data) return;
+    let cancelled = false;
+    Promise.all([
+      fetch('./data/m3-snapshot.json', { cache: 'no-store' }).then((r) => {
+        if (!r.ok) throw new Error(`M3 snapshot HTTP ${r.status}`);
+        return r.json() as Promise<M3SnapshotData>;
+      }),
+      fetch('./data/m3-klines.json', { cache: 'no-store' }).then((r) => {
+        if (!r.ok) throw new Error(`M3 klines HTTP ${r.status}`);
+        return r.json() as Promise<M3KlineMap>;
+      }),
+    ])
+      .then(([snap, kl]) => {
+        if (!cancelled) {
+          setM3Data(snap);
+          setM3Klines(kl);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setM3Error(err instanceof Error ? err.message : 'M3 数据加载失败');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mainTab, m3Data]);
 
   if (error) {
     return (
@@ -111,6 +143,13 @@ export function App() {
               onClick={() => selectMainTab('focus')}
             >
               实盘精选（{data.focus_strategies.length}只）
+            </button>
+            <button
+              type="button"
+              className={`nav-tab ${mainTab === 'm3' ? 'active' : ''}`}
+              onClick={() => selectMainTab('m3')}
+            >
+              主板 M3 狙击（3套）
             </button>
             <button
               type="button"
@@ -183,6 +222,14 @@ export function App() {
             usFetchErrors={data.meta.us_fetch_errors}
             onOpenPlanner={openPlanner}
           />
+        ) : mainTab === 'm3' ? (
+          m3Error ? (
+            <div className="loading-box">M3 策略快照读取失败：{m3Error}</div>
+          ) : m3Data ? (
+            <M3SniperBoard data={m3Data} klines={m3Klines} />
+          ) : (
+            <div className="loading-box">正在加载主板 M3 狙击策略与个股 K 线…</div>
+          )
         ) : (
           <CashInflowPlanner
             data={data}

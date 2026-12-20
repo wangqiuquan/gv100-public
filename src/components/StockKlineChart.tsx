@@ -1,0 +1,354 @@
+import { useMemo, useState } from 'react';
+import type { M3KlineBar } from '../m3Types';
+
+export interface KlineTradeMarker {
+  symbol: string;
+  name: string;
+  statusLabel: string;
+  signalDate?: string;
+  pubDate?: string;
+  entryDate: string;
+  entryPx: number;
+  exitDate?: string;
+  exitPx?: number;
+  holdDays?: number;
+  netRetPct?: number;
+  reason?: string;
+}
+
+interface Props {
+  bars: M3KlineBar[];
+  marker: KlineTradeMarker;
+}
+
+const REASON_LABELS: Record<string, string> = {
+  BREADTH_NORM: '宽度修复止盈',
+  THESIS_INVALID: '基本面/ST证伪',
+  CATASTROPHIC_STOP: '极端-25%熔断',
+  MAX_HOLD: '到期收割(35日)',
+  DELIST: '退市清算',
+};
+
+export function StockKlineChart({ bars, marker }: Props) {
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  const layout = useMemo(() => {
+    if (!bars || bars.length === 0) return null;
+    const width = 820;
+    const height = 340;
+    const padL = 56;
+    const padR = 18;
+    const padT = 30;
+    const priceH = 210;
+    const gap = 16;
+    const volTop = padT + priceH + gap;
+    const volH = 56;
+    const plotW = width - padL - padR;
+
+    let minP = Infinity;
+    let maxP = -Infinity;
+    let maxV = 0;
+    for (const b of bars) {
+      if (b[3] < minP) minP = b[3];
+      if (b[2] > maxP) maxP = b[2];
+      if (b[6] != null) {
+        if (b[6] < minP) minP = b[6];
+        if (b[6] > maxP) maxP = b[6];
+      }
+      if (b[5] > maxV) maxV = b[5];
+    }
+    if (marker.entryPx > 0) {
+      minP = Math.min(minP, marker.entryPx);
+      maxP = Math.max(maxP, marker.entryPx);
+    }
+    if (marker.exitPx && marker.exitPx > 0) {
+      minP = Math.min(minP, marker.exitPx);
+      maxP = Math.max(maxP, marker.exitPx);
+    }
+    const span = Math.max(maxP - minP, minP * 0.04, 0.05);
+    minP -= span * 0.08;
+    maxP += span * 0.12;
+    const pSpan = maxP - minP;
+
+    const step = plotW / Math.max(bars.length, 1);
+    const candleW = Math.max(2.4, Math.min(11, step * 0.66));
+    const xAt = (idx: number) => padL + step * (idx + 0.5);
+    const yPrice = (p: number) => padT + ((maxP - p) / pSpan) * priceH;
+    const yVol = (v: number) => (maxV > 0 ? volTop + volH - (v / maxV) * volH : volTop + volH);
+
+    const entryIdx = bars.findIndex((b) => b[0] >= marker.entryDate);
+    const exitIdx = marker.exitDate ? bars.findIndex((b) => b[0] >= marker.exitDate!) : -1;
+
+    const maPts: string[] = [];
+    bars.forEach((b, idx) => {
+      if (b[6] != null && Number.isFinite(b[6])) {
+        maPts.push(`${maPts.length === 0 ? 'M' : 'L'}${xAt(idx).toFixed(1)},${yPrice(b[6]).toFixed(1)}`);
+      }
+    });
+
+    const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => minP + pSpan * t);
+    const xTickIndices: number[] = [];
+    const tickCount = Math.min(6, bars.length);
+    for (let k = 0; k < tickCount; k++) {
+      xTickIndices.push(Math.round((k * (bars.length - 1)) / Math.max(1, tickCount - 1)));
+    }
+
+    return {
+      width,
+      height,
+      padL,
+      padR,
+      padT,
+      priceH,
+      volTop,
+      volH,
+      plotW,
+      step,
+      candleW,
+      xAt,
+      yPrice,
+      yVol,
+      entryIdx,
+      exitIdx,
+      maPath: maPts.join(' '),
+      yTicks,
+      xTickIndices,
+      maxV,
+    };
+  }, [bars, marker]);
+
+  if (!bars || bars.length === 0 || !layout) {
+    return <div className="m3-empty-kline">暂无该笔交易的 K 线缓存数据</div>;
+  }
+
+  const activeIdx = hoverIdx != null && hoverIdx >= 0 && hoverIdx < bars.length ? hoverIdx : bars.length - 1;
+  const activeBar = bars[activeIdx];
+  const prevClose = activeIdx > 0 ? bars[activeIdx - 1][4] : activeBar[1];
+  const barChgPct = prevClose > 0 ? ((activeBar[4] / prevClose - 1) * 100) : 0;
+
+  const isWin = marker.netRetPct != null && marker.netRetPct >= 0;
+
+  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const relX = ((e.clientX - rect.left) / rect.width) * layout.width;
+    const idx = Math.floor((relX - layout.padL) / layout.step);
+    if (idx >= 0 && idx < bars.length) {
+      setHoverIdx(idx);
+    }
+  };
+
+  return (
+    <div className="m3-kline-card">
+      <div className="m3-kline-head">
+        <div>
+          <div className="m3-kline-title">
+            <strong>{marker.name}</strong>
+            <span className="m3-code-pill tabular">{marker.symbol.replace(/^(sh|sz)\./, '')}</span>
+            <span className={`m3-status-badge ${marker.exitDate ? (isWin ? 'win' : 'loss') : 'live'}`}>
+              {marker.statusLabel}
+            </span>
+            {marker.reason && (
+              <span className="m3-reason-pill">{REASON_LABELS[marker.reason] || marker.reason}</span>
+            )}
+          </div>
+          <div className="m3-kline-meta tabular">
+            买入：{marker.entryDate} ¥{marker.entryPx.toFixed(2)}
+            {marker.exitDate && marker.exitPx != null && (
+              <>
+                {' '}· 卖出：{marker.exitDate} ¥{marker.exitPx.toFixed(2)}
+              </>
+            )}
+            {marker.holdDays != null && <> · 持仓 {marker.holdDays} 天</>}
+            {marker.pubDate && <> · 财报公布 {marker.pubDate}</>}
+            {marker.signalDate && <> · 信号日 {marker.signalDate}</>}
+          </div>
+        </div>
+        {marker.netRetPct != null && (
+          <div className={`m3-kline-ret tabular ${isWin ? 'up' : 'down'}`}>
+            {marker.netRetPct >= 0 ? '+' : ''}
+            {marker.netRetPct.toFixed(2)}%
+          </div>
+        )}
+      </div>
+
+      <div className="m3-kline-ohlc tabular">
+        <span>{activeBar[0]}</span>
+        <span>开 {activeBar[1].toFixed(2)}</span>
+        <span>高 {activeBar[2].toFixed(2)}</span>
+        <span>低 {activeBar[3].toFixed(2)}</span>
+        <span className={barChgPct >= 0 ? 'up' : 'down'}>
+          收 {activeBar[4].toFixed(2)} ({barChgPct >= 0 ? '+' : ''}{barChgPct.toFixed(2)}%)
+        </span>
+        <span className="ma20-tag">MA20 {activeBar[6] != null ? activeBar[6].toFixed(2) : '—'}</span>
+        <span>量 {(activeBar[5] / 10000).toFixed(1)}万股</span>
+      </div>
+
+      <div className="m3-kline-svg-wrap">
+        <svg
+          viewBox={`0 0 ${layout.width} ${layout.height}`}
+          className="m3-kline-svg"
+          onPointerMove={handlePointerMove}
+          onPointerLeave={() => setHoverIdx(null)}
+          role="img"
+          aria-label={`${marker.name} K线与买卖点图`}
+        >
+          {/* Horizontal grid lines */}
+          {layout.yTicks.map((val, idx) => {
+            const y = layout.yPrice(val);
+            return (
+              <g key={idx}>
+                <line x1={layout.padL} x2={layout.width - layout.padR} y1={y} y2={y} stroke="#e5e7eb" strokeDasharray="3,3" />
+                <text x={layout.padL - 6} y={y + 4} textAnchor="end" fontSize="10" fill="#6b7280" className="tabular">
+                  {val.toFixed(2)}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Shaded holding period */}
+          {layout.entryIdx >= 0 && (
+            <rect
+              x={layout.xAt(layout.entryIdx) - layout.step * 0.4}
+              y={layout.padT}
+              width={Math.max(
+                layout.step * 0.8,
+                (layout.xAt(layout.exitIdx >= 0 ? layout.exitIdx : bars.length - 1) -
+                  layout.xAt(layout.entryIdx) +
+                  layout.step * 0.8)
+              )}
+              height={layout.priceH}
+              fill="rgba(217, 119, 6, 0.06)"
+            />
+          )}
+
+          {/* Entry & Exit reference dashed price lines */}
+          {layout.entryIdx >= 0 && (
+            <line
+              x1={layout.padL}
+              x2={layout.width - layout.padR}
+              y1={layout.yPrice(marker.entryPx)}
+              y2={layout.yPrice(marker.entryPx)}
+              stroke="#dc2626"
+              strokeWidth="1"
+              strokeDasharray="4,3"
+              opacity="0.65"
+            />
+          )}
+          {layout.exitIdx >= 0 && marker.exitPx != null && marker.exitPx > 0 && (
+            <line
+              x1={layout.padL}
+              x2={layout.width - layout.padR}
+              y1={layout.yPrice(marker.exitPx)}
+              y2={layout.yPrice(marker.exitPx)}
+              stroke="#2563eb"
+              strokeWidth="1"
+              strokeDasharray="4,3"
+              opacity="0.65"
+            />
+          )}
+
+          {/* Candles (A-share Red up, Green down) */}
+          {bars.map((b, idx) => {
+            const x = layout.xAt(idx);
+            const [, o, h, l, c, v] = b;
+            const up = c >= o;
+            const color = up ? '#dc2626' : '#059669';
+            const topY = layout.yPrice(Math.max(o, c));
+            const botY = layout.yPrice(Math.min(o, c));
+            const bodyH = Math.max(1.4, botY - topY);
+            const volY = layout.yVol(v);
+            return (
+              <g key={b[0]}>
+                <line x1={x} x2={x} y1={layout.yPrice(h)} y2={layout.yPrice(l)} stroke={color} strokeWidth="1.1" />
+                <rect
+                  x={x - layout.candleW / 2}
+                  y={topY}
+                  width={layout.candleW}
+                  height={bodyH}
+                  fill={up ? '#dc2626' : '#059669'}
+                  rx="0.5"
+                />
+                <rect
+                  x={x - layout.candleW / 2}
+                  y={volY}
+                  width={layout.candleW}
+                  height={Math.max(0.8, layout.volTop + layout.volH - volY)}
+                  fill={up ? 'rgba(220,38,38,0.42)' : 'rgba(5,153,105,0.42)'}
+                />
+              </g>
+            );
+          })}
+
+          {/* MA20 Curve */}
+          {layout.maPath && (
+            <path d={layout.maPath} fill="none" stroke="#2563eb" strokeWidth="1.5" opacity="0.88" />
+          )}
+
+          {/* Buy Marker (B) */}
+          {layout.entryIdx >= 0 && (() => {
+            const bx = layout.xAt(layout.entryIdx);
+            const by = Math.min(layout.padT + layout.priceH - 18, layout.yPrice(bars[layout.entryIdx][3]) + 6);
+            return (
+              <g>
+                <polygon points={`${bx},${by - 2} ${bx - 5},${by + 7} ${bx + 5},${by + 7}`} fill="#dc2626" />
+                <rect x={bx - 19} y={by + 8} width="38" height="17" rx="4" fill="#dc2626" />
+                <text x={bx} y={by + 20} textAnchor="middle" fontSize="10" fontWeight="700" fill="#fff">
+                  B 买
+                </text>
+              </g>
+            );
+          })()}
+
+          {/* Sell Marker (S) */}
+          {layout.exitIdx >= 0 && (() => {
+            const sx = layout.xAt(layout.exitIdx);
+            const sy = Math.max(layout.padT + 20, layout.yPrice(bars[layout.exitIdx][2]) - 6);
+            return (
+              <g>
+                <polygon points={`${sx},${sy + 2} ${sx - 5},${sy - 7} ${sx + 5},${sy - 7}`} fill="#1d4ed8" />
+                <rect x={sx - 19} y={sy - 25} width="38" height="17" rx="4" fill="#1d4ed8" />
+                <text x={sx} y={sy - 13} textAnchor="middle" fontSize="10" fontWeight="700" fill="#fff">
+                  S 卖
+                </text>
+              </g>
+            );
+          })()}
+
+          {/* Crosshair */}
+          {hoverIdx != null && (
+            <line
+              x1={layout.xAt(hoverIdx)}
+              x2={layout.xAt(hoverIdx)}
+              y1={layout.padT}
+              y2={layout.volTop + layout.volH}
+              stroke="#64748b"
+              strokeWidth="0.9"
+              strokeDasharray="3,3"
+            />
+          )}
+
+          {/* X-axis dates */}
+          {layout.xTickIndices.map((idx) => (
+            <text
+              key={idx}
+              x={layout.xAt(idx)}
+              y={layout.height - 6}
+              textAnchor="middle"
+              fontSize="10"
+              fill="#6b7280"
+              className="tabular"
+            >
+              {bars[idx][0].slice(2)}
+            </text>
+          ))}
+        </svg>
+      </div>
+      <div className="m3-kline-legend">
+        <span><i style={{ background: '#dc2626' }} /> 阳线 / B 买入点</span>
+        <span><i style={{ background: '#059669' }} /> 阴线</span>
+        <span><i style={{ background: '#2563eb' }} /> MA20 均线 / S 卖出点</span>
+        <span><i style={{ background: 'rgba(217,119,6,0.22)' }} /> 持仓区间（按入场价同口径复权对齐）</span>
+      </div>
+    </div>
+  );
+}
