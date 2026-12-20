@@ -1,0 +1,1353 @@
+"""Standalone public-data snapshot generator for GV100 + 7 Focus strategies.
+
+Zero imports from the main ETF backend; uses only public endpoints:
+- CNIndex official API (480080/480081/980080/980081)
+- EastMoney public push2his API (159259/159263 + 19 Focus CN ETFs)
+- EastMoney public fund pingzhongdata JS (513100 NAV for V3_3 causal T-2 de-prem)
+- Yahoo Finance public chart API (8 US ETFs for B2_5 / B2_4 / PAA)
+
+Fail-closed: never overwrites an existing valid snapshot on fetch or quality failure.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+import sys
+import time
+from bisect import bisect_right
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+import httpx
+import numpy as np
+import pandas as pd
+
+APP_ROOT = Path(__file__).resolve().parents[1]
+OUTPUT_PATH = APP_ROOT / "public" / "data" / "gv100-snapshot.json"
+BEIJING_TZ = timezone(timedelta(hours=8))
+
+CNINDEX_URL = (
+    "https://hq.cnindex.com.cn/market/market/getIndexDailyDataWithDataFormat"
+    "?indexCode={code}&startDate=2012-12-31&endDate={end_date}&frequency=day"
+)
+EM_KLINE_URL = (
+    "https://push2his.eastmoney.com/api/qt/stock/kline/get"
+    "?secid={secid}&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57"
+    "&klt=101&fqt={fqt}&beg={beg}&end={end_date}"
+)
+EM_NAV_JS_URL = "https://fund.eastmoney.com/pingzhongdata/{code}.js"
+TENCENT_KLINE_URL = (
+    "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+    "?param={tc_sym},day,{beg},{end},640,{adj}"
+)
+YAHOO_CHART_URL = (
+    "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
+    "?range=10y&interval=1d&events=div%2Csplits"
+)
+_NET_WORTH_RE = re.compile(r"Data_netWorthTrend\s*=\s*(\[.*?\]);")
+
+ETF_NAMES: dict[str, str] = {
+    "USZJ159259": "成长ETF易方达",
+    "USZJ159263": "价值ETF易方达",
+    "USHJ510050": "上证50ETF",
+    "USHJ510300": "沪深300ETF",
+    "USHJ511010": "国债ETF",
+    "USHJ512400": "有色金属ETF",
+    "USHJ512480": "半导体ETF",
+    "USHJ512660": "军工ETF",
+    "USHJ512690": "酒ETF",
+    "USHJ512800": "银行ETF",
+    "USHJ513100": "纳指ETF国泰",
+    "USHJ515030": "新能源车ETF",
+    "USHJ515170": "食品饮料ETF",
+    "USHJ515220": "煤炭ETF",
+    "USHJ515880": "通信ETF",
+    "USHJ518880": "黄金ETF",
+    "USHJ588000": "科创50ETF",
+    "USZJ159915": "创业板ETF",
+    "USZJ159928": "消费ETF",
+    "USZJ159949": "创业板50ETF",
+    "USZJ159985": "豆粕ETF",
+    "BIL": "美短债BIL",
+    "DBC": "商品DBC",
+    "QQQ": "纳指QQQ",
+    "SOXL": "3x半导体SOXL",
+    "SOXX": "半导体SOXX",
+    "SPY": "标普SPY",
+    "TLT": "美长债TLT",
+    "TQQQ": "3x纳指TQQQ",
+}
+
+FOCUS_CN_SECIDS: dict[str, str] = {
+    "USZJ159259": "0.159259",
+    "USZJ159263": "0.159263",
+    "USHJ510050": "1.510050",
+    "USHJ510300": "1.510300",
+    "USHJ511010": "1.511010",
+    "USHJ512400": "1.512400",
+    "USHJ512480": "1.512480",
+    "USHJ512660": "1.512660",
+    "USHJ512690": "1.512690",
+    "USHJ512800": "1.512800",
+    "USHJ513100": "1.513100",
+    "USHJ515030": "1.515030",
+    "USHJ515170": "1.515170",
+    "USHJ515220": "1.515220",
+    "USHJ515880": "1.515880",
+    "USHJ518880": "1.518880",
+    "USHJ588000": "1.588000",
+    "USZJ159915": "0.159915",
+    "USZJ159928": "0.159928",
+    "USZJ159949": "0.159949",
+    "USZJ159985": "0.159985",
+}
+
+US_SYMBOLS = ("BIL", "DBC", "QQQ", "SOXL", "SOXX", "SPY", "TLT", "TQQQ")
+
+
+@dataclass(frozen=True)
+class SeriesStats:
+    annualized_slope: float
+    r_squared: float
+    score: float
+
+
+def validate_ohlc(df: pd.DataFrame, symbol: str, *, max_daily_jump: float = 0.35) -> None:
+    if df.empty:
+        raise ValueError(f"{symbol}: empty price series")
+    if not df["trade_date"].is_monotonic_increasing:
+        raise ValueError(f"{symbol}: dates not strictly ascending")
+    if df["trade_date"].duplicated().any():
+        raise ValueError(f"{symbol}: duplicate dates")
+    vals = df[["open", "close"]].to_numpy(dtype=float)
+    if not np.all(np.isfinite(vals)) or np.any(vals <= 0.0):
+        raise ValueError(f"{symbol}: non-finite or non-positive OHLC")
+    if symbol not in {"TQQQ", "SOXL"} and len(df) > 2:
+        rets = df["close"].pct_change().dropna().abs()
+        # Allow legitimate early listing / extreme macro moves up to 35%
+        if float(rets.max()) > max_daily_jump:
+            worst_idx = int(rets.idxmax())
+            raise ValueError(
+                f"{symbol}: abnormal daily jump {float(rets.max()):.2%} on {df.loc[worst_idx, 'trade_date']}"
+            )
+
+
+def _http_get_with_retry(client: httpx.Client, url: str, retries: int = 4) -> httpx.Response:
+    last_exc: Exception | None = None
+    for attempt in range(retries):
+        try:
+            resp = client.get(url)
+            resp.raise_for_status()
+            time.sleep(0.25)
+            return resp
+        except Exception as exc:
+            last_exc = exc
+            if attempt == retries - 1:
+                raise
+            time.sleep(1.0 * (attempt + 1))
+    raise RuntimeError(f"GET failed: {url} ({last_exc})")
+
+
+def fetch_cnindex(client: httpx.Client, code: str, end_date: str) -> pd.DataFrame:
+    resp = _http_get_with_retry(client, CNINDEX_URL.format(code=code, end_date=end_date))
+    payload = resp.json()
+    if payload.get("code") != 200 or not (payload.get("data") or {}).get("data"):
+        raise RuntimeError(f"CNIndex API failed for {code}")
+    data_obj = payload["data"]
+    items = list(data_obj["item"])
+    idx = {name: i for i, name in enumerate(items)}
+    rows = []
+    for row in data_obj["data"]:
+        dt = str(row[idx["timestamp"]])[:10]
+        c = float(row[idx["close"]])
+        o = float(row[idx["open"]]) if row[idx["open"]] is not None else c
+        h = float(row[idx["high"]]) if row[idx["high"]] is not None else max(o, c)
+        lo = float(row[idx["low"]]) if row[idx["low"]] is not None else min(o, c)
+        rows.append({"trade_date": dt, "open": o, "high": h, "low": lo, "close": c})
+    df = pd.DataFrame(rows).drop_duplicates(subset=["trade_date"], keep="last").sort_values("trade_date").reset_index(drop=True)
+    validate_ohlc(df, f"CNINDEX_{code}", max_daily_jump=0.25)
+    return df
+
+
+def _secid_to_tencent(secid: str) -> str:
+    mkt, code = secid.split(".")
+    return f"{'sh' if mkt == '1' else 'sz'}{code}"
+
+
+def fetch_tencent(client: httpx.Client, symbol: str, secid: str, *, adjusted: bool, beg_iso: str, end_iso: str) -> pd.DataFrame:
+    """Fetch complete CN ETF daily bars from Tencent fqkline API in 640-bar backward chunks."""
+    tc_sym = _secid_to_tencent(secid)
+    adj_param = "qfq" if adjusted else ""
+    cur_end = end_iso
+    all_rows: dict[str, dict[str, Any]] = {}
+    for _ in range(8):
+        if cur_end < beg_iso:
+            break
+        url = TENCENT_KLINE_URL.format(tc_sym=tc_sym, beg=beg_iso, end=cur_end, adj=adj_param)
+        resp = _http_get_with_retry(client, url, retries=3)
+        data = ((resp.json().get("data") or {}).get(tc_sym)) or {}
+        raw = data.get("qfqday") if adjusted else data.get("day")
+        if not raw:
+            raw = data.get("day") or []
+        if not raw:
+            break
+        earliest = None
+        added = 0
+        for row in raw:
+            dt = str(row[0])[:10]
+            if dt < beg_iso:
+                continue
+            if dt not in all_rows:
+                all_rows[dt] = {
+                    "trade_date": dt,
+                    "open": float(row[1]),
+                    "close": float(row[2]),
+                    "high": float(row[3]),
+                    "low": float(row[4]),
+                }
+                added += 1
+            if earliest is None or dt < earliest:
+                earliest = dt
+        if not earliest or len(raw) < 600 or added == 0 or earliest <= beg_iso:
+            break
+        prev_day = (date.fromisoformat(earliest) - timedelta(days=1)).isoformat()
+        if prev_day >= cur_end:
+            break
+        cur_end = prev_day
+
+    if not all_rows:
+        raise RuntimeError(f"Tencent returned empty klines for {symbol} ({tc_sym})")
+    df = pd.DataFrame(sorted(all_rows.values(), key=lambda x: x["trade_date"])).reset_index(drop=True)
+    validate_ohlc(df, symbol, max_daily_jump=0.95 if not adjusted else 0.35)
+    return df
+
+
+def fetch_cn_etf(
+    client: httpx.Client,
+    symbol: str,
+    secid: str,
+    *,
+    fqt: int,
+    beg_compact: str,
+    end_compact: str,
+    state: dict[str, bool],
+) -> pd.DataFrame:
+    """Fetch CN ETF from EastMoney push2his first; fall back cleanly to Tencent fqkline on WAF drop."""
+    if not state.get("em_down"):
+        try:
+            return fetch_eastmoney(client, symbol, secid, fqt=fqt, beg=beg_compact, end_compact=end_compact)
+        except Exception:  # noqa: BLE001
+            state["em_down"] = True
+    beg_iso = f"{beg_compact[:4]}-{beg_compact[4:6]}-{beg_compact[6:8]}"
+    end_iso = f"{end_compact[:4]}-{end_compact[4:6]}-{end_compact[6:8]}"
+    return fetch_tencent(client, symbol, secid, adjusted=(fqt != 0), beg_iso=beg_iso, end_iso=end_iso)
+
+
+def fetch_eastmoney(client: httpx.Client, symbol: str, secid: str, fqt: int, beg: str, end_compact: str) -> pd.DataFrame:
+    url = EM_KLINE_URL.format(secid=secid, fqt=fqt, beg=beg, end_date=end_compact)
+    resp = _http_get_with_retry(client, url, retries=2)
+    klines = ((resp.json().get("data") or {}).get("klines")) or []
+    if not klines:
+        raise RuntimeError(f"EastMoney returned empty klines for {symbol}")
+    rows = []
+    for line in klines:
+        p = line.split(",")
+        rows.append(
+            {
+                "trade_date": p[0],
+                "open": float(p[1]),
+                "close": float(p[2]),
+                "high": float(p[3]),
+                "low": float(p[4]),
+            }
+        )
+    df = pd.DataFrame(rows).drop_duplicates(subset=["trade_date"], keep="last").sort_values("trade_date").reset_index(drop=True)
+    # Unadjusted (fqt=0) series legitimately contain fund-split price drops (e.g. 513100 5:1 split 2022-01-14)
+    validate_ohlc(df, symbol, max_daily_jump=0.95 if fqt == 0 else 0.35)
+    return df
+
+
+def fetch_513100_nav_map(client: httpx.Client) -> dict[str, float]:
+    """Fetch official unit NAV series for 513100 from EastMoney public pingzhongdata JS."""
+    try:
+        resp = _http_get_with_retry(client, EM_NAV_JS_URL.format(code="513100"), retries=2)
+        m = _NET_WORTH_RE.search(resp.text)
+        if not m:
+            return {}
+        arr = json.loads(m.group(1))
+        out: dict[str, float] = {}
+        for item in arr:
+            ts = item.get("x")
+            val = item.get("y")
+            if ts is None or val is None or float(val) <= 0:
+                continue
+            dt = datetime.fromtimestamp(float(ts) / 1000.0, tz=BEIJING_TZ).strftime("%Y-%m-%d")
+            out[dt] = float(val)
+        return out
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def fetch_yahoo(client: httpx.Client, symbol: str) -> pd.DataFrame:
+    resp = _http_get_with_retry(client, YAHOO_CHART_URL.format(symbol=symbol), retries=3)
+    res_list = ((resp.json().get("chart") or {}).get("result")) or []
+    if not res_list:
+        raise RuntimeError(f"Yahoo returned empty result for {symbol}")
+    item = res_list[0]
+    timestamps = item.get("timestamp") or []
+    quote = ((item.get("indicators") or {}).get("quote") or [{}])[0]
+    adj = (((item.get("indicators") or {}).get("adjclose") or [{}])[0]).get("adjclose") or []
+    opens = quote.get("open") or []
+    closes = quote.get("close") or []
+    highs = quote.get("high") or []
+    lows = quote.get("low") or []
+    rows = []
+    for i, ts in enumerate(timestamps):
+        c = closes[i] if i < len(closes) else None
+        o = opens[i] if i < len(opens) else None
+        a = adj[i] if i < len(adj) else None
+        if c is None or a is None or c <= 0 or a <= 0:
+            continue
+        scale = float(a) / float(c)
+        o_val = float(o) * scale if (o is not None and o > 0) else float(a)
+        h_val = float(highs[i]) * scale if (i < len(highs) and highs[i] is not None and highs[i] > 0) else max(o_val, float(a))
+        lo_val = float(lows[i]) * scale if (i < len(lows) and lows[i] is not None and lows[i] > 0) else min(o_val, float(a))
+        dt = datetime.fromtimestamp(float(ts), tz=UTC).strftime("%Y-%m-%d")
+        rows.append({"trade_date": dt, "open": o_val, "high": h_val, "low": lo_val, "close": float(a)})
+    df = pd.DataFrame(rows).drop_duplicates(subset=["trade_date"], keep="last").sort_values("trade_date").reset_index(drop=True)
+    validate_ohlc(df, symbol, max_daily_jump=0.50 if symbol in {"TQQQ", "SOXL"} else 0.35)
+    return df
+
+
+# ---------------------------------------------------------------------------
+# Scoring helpers (strictly causal)
+# ---------------------------------------------------------------------------
+
+def regression_r2_stats(closes: np.ndarray, window: int = 25, *, time_weighted: bool = False) -> SeriesStats | None:
+    if len(closes) < window:
+        return None
+    sub = np.asarray(closes[-window:], dtype=float)
+    if not np.all(np.isfinite(sub)) or np.any(sub <= 0.0):
+        return None
+    y = np.log(sub)
+    x = np.arange(window, dtype=float)
+    if time_weighted:
+        w = np.linspace(1.0, 2.0, window, dtype=float)
+        ws = float(np.sum(w))
+        xb = float(np.sum(w * x) / ws)
+        yb = float(np.sum(w * y) / ws)
+        dx = x - xb
+        dy = y - yb
+        sxx = float(np.sum(w * dx * dx))
+        if sxx <= 1e-12:
+            return None
+        slope = float(np.sum(w * dx * dy) / sxx)
+        yh = yb + slope * dx
+        ss_res = float(np.sum(w * (y - yh) ** 2))
+        ss_tot = float(np.sum(w * dy * dy))
+        r2 = 1.0 - ss_res / ss_tot if ss_tot > 1e-12 else 0.0
+    else:
+        xm = float(np.mean(x))
+        ym = float(np.mean(y))
+        dx = x - xm
+        dy = y - ym
+        sxx = float(np.dot(dx, dx))
+        if sxx <= 1e-12:
+            return None
+        slope = float(np.dot(dx, dy) / sxx)
+        syy = float(np.dot(dy, dy))
+        if syy <= 1e-12:
+            r2 = 0.0
+        else:
+            r = float(np.dot(dx, dy) / math.sqrt(sxx * syy))
+            r2 = r * r
+    r2 = max(0.0, min(1.0, r2))
+    ann = math.exp(max(-5.0, min(5.0, slope * 252.0))) - 1.0
+    return SeriesStats(annualized_slope=ann, r_squared=r2, score=ann * r2)
+
+
+def _period_end_indices(dates: list[str], freq: str) -> set[int]:
+    """Return indices that end a completed ISO week / month / quarter (last bar also checked if week/month ended)."""
+    n = len(dates)
+    if n == 0:
+        return set()
+    ts = [date.fromisoformat(d) for d in dates]
+    out: set[int] = set()
+    for i in range(n - 1):
+        a, b = ts[i], ts[i + 1]
+        if (
+            (freq == "weekly" and a.isocalendar()[:2] != b.isocalendar()[:2])
+            or (freq == "monthly" and (a.year, a.month) != (b.year, b.month))
+            or (freq == "quarterly" and (a.year, (a.month - 1) // 3) != (b.year, (b.month - 1) // 3))
+        ):
+            out.add(i)
+    return out
+
+
+def _next_rebalance_date_estimate(last_trade_date: str, freq: str) -> str:
+    d = date.fromisoformat(last_trade_date)
+    if freq == "weekly":
+        days_to_fri = 4 - d.weekday()
+        if days_to_fri <= 0:
+            days_to_fri += 7
+        return (d + timedelta(days=days_to_fri)).isoformat()
+    if freq == "monthly":
+        if d.month == 12:
+            nxt = date(d.year + 1, 1, 1) - timedelta(days=1)
+        else:
+            nxt = date(d.year, d.month + 1, 1) - timedelta(days=1)
+        if nxt <= d:
+            if d.month == 11:
+                nxt = date(d.year + 1, 12, 31)
+            else:
+                nm = d.month + 2
+                ny = d.year + (nm - 1) // 12
+                nm = (nm - 1) % 12 + 1
+                nxt = date(ny, nm, 1) - timedelta(days=1)
+        while nxt.weekday() >= 5:
+            nxt -= timedelta(days=1)
+        return nxt.isoformat()
+    if freq == "quarterly":
+        q_end_m = ((d.month - 1) // 3 + 1) * 3
+        if q_end_m == 12:
+            nxt = date(d.year, 12, 31)
+        else:
+            nxt = date(d.year, q_end_m + 1, 1) - timedelta(days=1)
+        if nxt <= d:
+            nq = (d.month - 1) // 3 + 2
+            ny = d.year + (nq - 1) // 4
+            nm = ((nq - 1) % 4 + 1) * 3
+            nxt = date(ny, 12, 31) if nm == 12 else date(ny, nm + 1, 1) - timedelta(days=1)
+        while nxt.weekday() >= 5:
+            nxt -= timedelta(days=1)
+        return nxt.isoformat()
+    return last_trade_date
+
+
+def _metrics_from_nav(nav: pd.Series) -> dict[str, Any]:
+    s = nav.dropna()
+    if len(s) < 2:
+        return {"total_return": 0.0, "cagr": 0.0, "mdd": 0.0, "sharpe": 0.0, "ann_vol": 0.0, "calmar": 0.0, "yearly_returns": {}}
+    rets = s.pct_change().dropna()
+    d0 = pd.to_datetime(s.index[0])
+    d1 = pd.to_datetime(s.index[-1])
+    years = max((d1 - d0).days / 365.25, 1.0 / 365.25)
+    tot = float(s.iloc[-1] / s.iloc[0] - 1.0)
+    cagr = float((s.iloc[-1] / s.iloc[0]) ** (1.0 / years) - 1.0)
+    mdd = float((s / s.cummax() - 1.0).min())
+    vol = float(rets.std(ddof=1) * math.sqrt(252)) if len(rets) > 1 else 0.0
+    sharpe = float((rets.mean() * 252) / vol) if vol > 1e-12 else 0.0
+    calmar = float(cagr / abs(mdd)) if abs(mdd) > 1e-12 else 0.0
+
+    dt_s = s.copy()
+    dt_s.index = pd.to_datetime(dt_s.index)
+    yr_rets: dict[str, float] = {}
+    prev = float(dt_s.iloc[0])
+    for yr in sorted(dt_s.index.year.unique()):
+        sl = dt_s[dt_s.index.year == yr]
+        if sl.empty:
+            continue
+        ev = float(sl.iloc[-1])
+        yr_rets[str(yr)] = round(ev / prev - 1.0, 5)
+        prev = ev
+
+    return {
+        "start_date": str(s.index[0]),
+        "end_date": str(s.index[-1]),
+        "total_return": round(tot, 5),
+        "cagr": round(cagr, 5),
+        "mdd": round(mdd, 5),
+        "sharpe": round(sharpe, 3),
+        "ann_vol": round(vol, 5),
+        "calmar": round(calmar, 3),
+        "yearly_returns": yr_rets,
+    }
+
+
+def _downsample_curve(dates: list[str], series_map: dict[str, np.ndarray], *, max_points: int = 360) -> list[dict[str, Any]]:
+    n = len(dates)
+    if n == 0:
+        return []
+    if n <= max_points:
+        idxs = list(range(n))
+    else:
+        step = max(1, (n - 1) // (max_points - 1))
+        idxs = sorted(set(list(range(0, n, step)) + [n - 1]))
+    out = []
+    for i in idxs:
+        row: dict[str, Any] = {"d": dates[i]}
+        for k, arr in series_map.items():
+            row[k] = round(float(arr[i]), 4)
+        out.append(row)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# GV100 Dual-Basis Engine (R3 weekly + 50/50 monthly + 50/50 quarterly + B&H)
+# ---------------------------------------------------------------------------
+
+def run_gv100_basis(
+    g_df: pd.DataFrame,
+    v_df: pd.DataFrame,
+    *,
+    basis_id: str,
+    g_code: str,
+    v_code: str,
+    g_label: str,
+    v_label: str,
+    cost_bps: float = 8.0,
+) -> dict[str, Any]:
+    panel = (
+        g_df[["trade_date", "open", "close"]]
+        .rename(columns={"open": "Go", "close": "Gc"})
+        .merge(
+            v_df[["trade_date", "open", "close"]].rename(columns={"open": "Vo", "close": "Vc"}),
+            on="trade_date",
+            how="inner",
+        )
+        .sort_values("trade_date")
+        .reset_index(drop=True)
+    )
+    dates = panel["trade_date"].tolist()
+    n = len(dates)
+    go = panel["Go"].to_numpy(dtype=float)
+    gc = panel["Gc"].to_numpy(dtype=float)
+    vo = panel["Vo"].to_numpy(dtype=float)
+    vc = panel["Vc"].to_numpy(dtype=float)
+
+    # Precompute causal weekly/monthly/quarterly rebalance indices
+    week_ends = _period_end_indices(dates, "weekly")
+    month_ends = _period_end_indices(dates, "monthly")
+    qtr_ends = _period_end_indices(dates, "quarterly")
+
+    # R3 weekly 25d regression R^2 signal (strictly causal)
+    r3_targets = np.zeros((n, 2), dtype=float)
+    r3_rebal = np.zeros(n, dtype=bool)
+    r3_hold_hist: list[str] = []
+    cur_hold = "V"  # warmup default 50/50 until idx >= 24
+    last_g_stats: SeriesStats | None = None
+    last_v_stats: SeriesStats | None = None
+    warmup_done = False
+
+    for i in range(n):
+        if i >= 24:
+            gs = regression_r2_stats(gc[: i + 1], window=25, time_weighted=False)
+            vs = regression_r2_stats(vc[: i + 1], window=25, time_weighted=False)
+            last_g_stats, last_v_stats = gs, vs
+            should_eval = (not warmup_done) or (i in week_ends)
+            if should_eval and gs is not None and vs is not None:
+                warmup_done = True
+                if gs.score <= 0.0 and vs.score <= 0.0:
+                    nxt = "V"
+                elif gs.score >= vs.score:
+                    nxt = "G"
+                else:
+                    nxt = "V"
+                if i == 24 or nxt != cur_hold:
+                    cur_hold = nxt
+                    r3_rebal[i] = True
+            r3_targets[i] = [1.0, 0.0] if cur_hold == "G" else [0.0, 1.0]
+            r3_hold_hist.append(cur_hold)
+        else:
+            r3_targets[i] = [0.5, 0.5]
+            r3_hold_hist.append("MIX")
+
+    def _sim(targets: np.ndarray, rebal_mask: np.ndarray, start_date: str | None = None) -> tuple[pd.Series, list[dict[str, Any]]]:
+        s_idx = 0 if start_date is None else int(np.searchsorted(dates, start_date, side="left"))
+        if s_idx >= n - 1:
+            s_idx = 0
+        cost = cost_bps / 10000.0
+        eq = 1.0
+        w = targets[max(0, s_idx - 1)].copy()
+        eq *= 1.0 - float(np.sum(np.abs(w))) * cost
+        id_gf = np.array([gc[s_idx] / go[s_idx], vc[s_idx] / vo[s_idx]])
+        eq *= float(np.dot(w, id_gf))
+        w = (w * id_gf) / float(np.dot(w, id_gf))
+        nav = [eq]
+        events: list[dict[str, Any]] = []
+        pend_idx = -1
+        pend_tgt: np.ndarray | None = None
+
+        for i in range(s_idx + 1, n):
+            if pend_idx == i and pend_tgt is not None:
+                ov_gf = np.array([go[i] / gc[i - 1], vo[i] / vc[i - 1]])
+                eq *= float(np.dot(w, ov_gf))
+                pre_w = (w * ov_gf) / float(np.dot(w, ov_gf))
+                to = float(np.sum(np.abs(pend_tgt - pre_w)))
+                if to > 1e-6:
+                    eq *= 1.0 - to * cost
+                    events.append(
+                        {
+                            "date": dates[i],
+                            "signal_date": dates[i - 1],
+                            "pre_g": round(float(pre_w[0]), 4),
+                            "target_g": round(float(pend_tgt[0]), 4),
+                            "target_v": round(float(pend_tgt[1]), 4),
+                            "turnover": round(to, 4),
+                            "nav": round(eq, 4),
+                        }
+                    )
+                w = pend_tgt.copy()
+                id_gf = np.array([gc[i] / go[i], vc[i] / vo[i]])
+                eq *= float(np.dot(w, id_gf))
+                w = (w * id_gf) / float(np.dot(w, id_gf))
+                pend_idx = -1
+                pend_tgt = None
+            else:
+                gf = np.array([gc[i] / gc[i - 1], vc[i] / vc[i - 1]])
+                eq *= float(np.dot(w, gf))
+                w = (w * gf) / float(np.dot(w, gf))
+            nav.append(eq)
+            if rebal_mask[i] and i + 1 < n:
+                pend_idx = i + 1
+                pend_tgt = targets[i].copy()
+        return pd.Series(nav, index=dates[s_idx:n]), events
+
+    eq_5050 = np.tile(np.array([0.5, 0.5]), (n, 1))
+    m_mask = np.zeros(n, dtype=bool)
+    for i in month_ends:
+        m_mask[i] = True
+    q_mask = np.zeros(n, dtype=bool)
+    for i in qtr_ends:
+        q_mask[i] = True
+    grw_t = np.tile(np.array([1.0, 0.0]), (n, 1))
+    val_t = np.tile(np.array([0.0, 1.0]), (n, 1))
+    no_mask = np.zeros(n, dtype=bool)
+
+    nav_r3, ev_r3 = _sim(r3_targets, r3_rebal)
+    nav_m, ev_m = _sim(eq_5050, m_mask)
+    nav_q, ev_q = _sim(eq_5050, q_mask)
+    nav_g, _ = _sim(grw_t, no_mask)
+    nav_v, _ = _sim(val_t, no_mask)
+
+    # Enrich R3 switch history with holding days & period return
+    r3_switches = []
+    for k, ev in enumerate(ev_r3):
+        prev_nav = ev_r3[k - 1]["nav"] if k > 0 else 1.0
+        next_date = ev_r3[k + 1]["date"] if k + 1 < len(ev_r3) else dates[-1]
+        next_nav = ev_r3[k + 1]["nav"] if k + 1 < len(ev_r3) else float(nav_r3.iloc[-1])
+        hd = (date.fromisoformat(next_date) - date.fromisoformat(ev["date"])).days
+        seg_ret = next_nav / ev["nav"] - 1.0 if ev["nav"] > 0 else 0.0
+        direction = "G_TO_V" if ev["target_v"] > 0.5 and ev["pre_g"] > 0.5 else "V_TO_G" if ev["target_g"] > 0.5 and ev["pre_g"] < 0.5 else ("INIT_G" if ev["target_g"] > 0.5 else "INIT_V")
+        r3_switches.append(
+            {
+                "date": ev["date"],
+                "signal_date": ev["signal_date"],
+                "direction": direction,
+                "target": g_label if ev["target_g"] > 0.5 else v_label,
+                "target_code": g_code if ev["target_g"] > 0.5 else v_code,
+                "holding_days": hd,
+                "segment_return": round(seg_ret, 5),
+                "prior_nav": round(prev_nav, 4),
+                "nav": ev["nav"],
+            }
+        )
+
+    # Drift calculator for 50/50 monthly & quarterly
+    def _drift(end_set: set[int]) -> dict[str, Any]:
+        last_idx = max((i for i in end_set if i < n - 1), default=0)
+        g_mult = gc[-1] / gc[last_idx]
+        v_mult = vc[-1] / vc[last_idx]
+        wg = g_mult / (g_mult + v_mult)
+        wv = v_mult / (g_mult + v_mult)
+        return {
+            "last_rebal_date": dates[last_idx],
+            "drifted_growth_weight": round(float(wg), 4),
+            "drifted_value_weight": round(float(wv), 4),
+            "drift_pct": round(float(wg - 0.5), 4),
+            "growth_since_rebal": round(float(g_mult - 1.0), 5),
+            "value_since_rebal": round(float(v_mult - 1.0), 5),
+        }
+
+    # Latest 25d live stats (even on non-Friday)
+    live_gs = regression_r2_stats(gc, window=25, time_weighted=False) or last_g_stats
+    live_vs = regression_r2_stats(vc, window=25, time_weighted=False) or last_v_stats
+    both_neg = bool(live_gs and live_vs and live_gs.score <= 0.0 and live_vs.score <= 0.0)
+    last_sw = r3_switches[-1]["date"] if r3_switches else dates[0]
+
+    # Build period windows
+    def _window_pack(start_dt: str | None, max_pts: int = 360) -> dict[str, Any]:
+        idx_dates = dates if start_dt is None else [d for d in dates if d >= start_dt]
+        if len(idx_dates) < 2:
+            idx_dates = dates
+        def _reb(s: pd.Series) -> np.ndarray:
+            sub = s.reindex(idx_dates).to_numpy(dtype=float)
+            return sub / sub[0]
+        arrs = {
+            "R3": _reb(nav_r3),
+            "M50": _reb(nav_m),
+            "Q50": _reb(nav_q),
+            "GRW": _reb(nav_g),
+            "VAL": _reb(nav_v),
+        }
+        return {
+            "start_date": idx_dates[0],
+            "end_date": idx_dates[-1],
+            "curve": _downsample_curve(idx_dates, arrs, max_points=max_pts),
+            "metrics": {
+                "R3_REGRESS_MOM": _metrics_from_nav(pd.Series(arrs["R3"], index=idx_dates)),
+                "B_5050_M": _metrics_from_nav(pd.Series(arrs["M50"], index=idx_dates)),
+                "B_5050_Q": _metrics_from_nav(pd.Series(arrs["Q50"], index=idx_dates)),
+                "B_GRW": _metrics_from_nav(pd.Series(arrs["GRW"], index=idx_dates)),
+                "B_VAL": _metrics_from_nav(pd.Series(arrs["VAL"], index=idx_dates)),
+            },
+        }
+
+    windows: dict[str, Any] = {"full": _window_pack(None)}
+    if basis_id == "index_basis":
+        windows["post_revision"] = _window_pack("2024-10-29")
+        windows["etf_live"] = _window_pack("2025-08-28")
+
+    return {
+        "basis_id": basis_id,
+        "growth_code": g_code,
+        "value_code": v_code,
+        "growth_label": g_label,
+        "value_label": v_label,
+        "latest_date": dates[-1],
+        "start_date": dates[0],
+        "days": n,
+        "live_signal": {
+            "current_side": "G" if cur_hold == "G" else "V",
+            "current_code": g_code if cur_hold == "G" else v_code,
+            "current_label": g_label if cur_hold == "G" else v_label,
+            "both_negative_defense": both_neg,
+            "last_switch_date": last_sw,
+            "next_check_date": _next_rebalance_date_estimate(dates[-1], "weekly"),
+            "latest_daily_return_growth": round(float(gc[-1] / gc[-2] - 1.0), 5) if n >= 2 else 0.0,
+            "latest_daily_return_value": round(float(vc[-1] / vc[-2] - 1.0), 5) if n >= 2 else 0.0,
+            "growth_25d": {
+                "annualized_slope": round(live_gs.annualized_slope, 5) if live_gs else 0.0,
+                "r_squared": round(live_gs.r_squared, 4) if live_gs else 0.0,
+                "score": round(live_gs.score, 5) if live_gs else 0.0,
+            },
+            "value_25d": {
+                "annualized_slope": round(live_vs.annualized_slope, 5) if live_vs else 0.0,
+                "r_squared": round(live_vs.r_squared, 4) if live_vs else 0.0,
+                "score": round(live_vs.score, 5) if live_vs else 0.0,
+            },
+            "score_gap": round((live_gs.score - live_vs.score), 5) if (live_gs and live_vs) else 0.0,
+        },
+        "rebalance_assistant": {
+            "monthly_5050": {
+                **_drift(month_ends),
+                "next_rebal_date": _next_rebalance_date_estimate(dates[-1], "monthly"),
+            },
+            "quarterly_5050": {
+                **_drift(qtr_ends),
+                "next_rebal_date": _next_rebalance_date_estimate(dates[-1], "quarterly"),
+            },
+        },
+        "windows": windows,
+        "switch_history": {
+            "R3_REGRESS_MOM": list(reversed(r3_switches[-40:])),
+            "B_5050_M": list(reversed(ev_m[-24:])),
+            "B_5050_Q": list(reversed(ev_q[-24:])),
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
+# Focus 7 Strategies (exact causal rules matching live platform)
+# ---------------------------------------------------------------------------
+
+def _to_bars_dict(dfs: dict[str, pd.DataFrame]) -> dict[str, tuple[list[str], np.ndarray, np.ndarray]]:
+    out: dict[str, tuple[list[str], np.ndarray, np.ndarray]] = {}
+    for sym, df in dfs.items():
+        if df is None or df.empty:
+            continue
+        out[sym] = (
+            df["trade_date"].tolist(),
+            df["open"].to_numpy(dtype=float),
+            df["close"].to_numpy(dtype=float),
+        )
+    return out
+
+
+def _causal_t2_prem_map(raw_513100: pd.DataFrame | None, nav_map: dict[str, float]) -> dict[str, float]:
+    if raw_513100 is None or raw_513100.empty or not nav_map:
+        return {}
+    dates = raw_513100["trade_date"].tolist()
+    closes = raw_513100["close"].to_numpy(dtype=float)
+    nav_dates = sorted(nav_map.keys())
+    raw_prem: dict[str, float] = {}
+    for dt, c in zip(dates, closes, strict=True):
+        if dt in nav_map and nav_map[dt] > 0:
+            raw_prem[dt] = c / nav_map[dt] - 1.0
+        else:
+            pos = bisect_right(nav_dates, dt) - 1
+            if pos >= 0 and nav_map[nav_dates[pos]] > 0:
+                raw_prem[dt] = c / nav_map[nav_dates[pos]] - 1.0
+    # Strict T-2 shift
+    out: dict[str, float] = {}
+    for i, dt in enumerate(dates):
+        if i >= 2 and dates[i - 2] in raw_prem:
+            out[dt] = raw_prem[dates[i - 2]]
+    return out
+
+
+def _simulate_focus(
+    strategy_id: str,
+    meta: dict[str, Any],
+    bars: dict[str, tuple[list[str], np.ndarray, np.ndarray]],
+    universe: list[str],
+    signal_fn: Callable[[dict[str, tuple[list[str], np.ndarray, np.ndarray]], list[str]], list[dict[str, float]]],
+    *,
+    start_date: str = "2020-01-02",
+    cost_bps: float = 4.0,
+    rebalance_threshold: float = 0.01,
+) -> dict[str, Any]:
+    date_sets = [set(bars[s][0]) for s in universe if s in bars]
+    if not date_sets:
+        raise ValueError(f"{strategy_id}: missing all data")
+    # Build aligned union calendar from start_date using active symbols that have bars on that day
+    union_dates = sorted(set.union(*date_sets))
+    # Require the benchmark/defensive core dates to exist
+    core_start = max(start_date, min(union_dates))
+    cal = [d for d in union_dates if d >= core_start]
+    # Use full universe intersection tail if available, else ffill prices per symbol on union dates
+    idx_maps = {s: {d: i for i, d in enumerate(bars[s][0])} for s in universe if s in bars}
+
+    # Build dense close/open arrays aligned to full union_dates (forward-filled only for non-trading holidays)
+    full_cal = union_dates
+    opens_m: dict[str, np.ndarray] = {}
+    closes_m: dict[str, np.ndarray] = {}
+    for s in universe:
+        if s not in bars:
+            continue
+        _sd, so, sc = bars[s]
+        o_arr = np.full(len(full_cal), np.nan, dtype=float)
+        c_arr = np.full(len(full_cal), np.nan, dtype=float)
+        smap = idx_maps[s]
+        last_c = np.nan
+        for i, dt in enumerate(full_cal):
+            if dt in smap:
+                j = smap[dt]
+                o_arr[i] = so[j]
+                c_arr[i] = sc[j]
+                last_c = sc[j]
+            elif math.isfinite(last_c):
+                o_arr[i] = last_c
+                c_arr[i] = last_c
+        opens_m[s] = o_arr
+        closes_m[s] = c_arr
+
+    # Call signal generator on raw bars (each strategy respects actual per-symbol listing dates)
+    raw_weights = signal_fn(bars, full_cal)
+    # Trim to start_date
+    s_idx = int(np.searchsorted(full_cal, cal[0], side="left"))
+    cost = cost_bps / 10000.0
+    eq = 1.0
+    cur_w: dict[str, float] = {}
+    nav_list: list[float] = []
+    out_dates: list[str] = []
+    switches: list[dict[str, Any]] = []
+    pend_idx = -1
+    pend_w: dict[str, float] | None = None
+
+    for i in range(s_idx, len(full_cal)):
+        dt = full_cal[i]
+        if i == s_idx:
+            tgt = raw_weights[max(0, i - 1)]
+            if tgt:
+                eq *= 1.0 - sum(tgt.values()) * cost
+                cur_w = dict(tgt)
+        elif pend_idx == i and pend_w is not None:
+            # Overnight mark-to-market
+            ov_factors = {s: (opens_m[s][i] / closes_m[s][i - 1]) if (s in closes_m and math.isfinite(closes_m[s][i - 1]) and closes_m[s][i - 1] > 0) else 1.0 for s in cur_w}
+            ov_mult = sum(cur_w[s] * ov_factors[s] for s in cur_w) + max(0.0, 1.0 - sum(cur_w.values()))
+            eq *= ov_mult
+            pre_w = {s: cur_w[s] * ov_factors[s] / ov_mult for s in cur_w} if ov_mult > 0 else {}
+            all_k = set(pre_w) | set(pend_w)
+            to = sum(abs(pend_w.get(k, 0.0) - pre_w.get(k, 0.0)) for k in all_k)
+            if to > rebalance_threshold:
+                eq *= 1.0 - to * cost
+                switches.append(
+                    {
+                        "date": dt,
+                        "signal_date": full_cal[i - 1],
+                        "from": _fmt_weights_list(pre_w),
+                        "to": _fmt_weights_list(pend_w),
+                        "turnover": round(to, 4),
+                    }
+                )
+                cur_w = dict(pend_w)
+            else:
+                cur_w = pre_w
+            id_mult = sum(cur_w[s] * (closes_m[s][i] / opens_m[s][i] if opens_m[s][i] > 0 else 1.0) for s in cur_w) + max(0.0, 1.0 - sum(cur_w.values()))
+            eq *= id_mult
+            cur_w = {s: cur_w[s] * (closes_m[s][i] / opens_m[s][i] if opens_m[s][i] > 0 else 1.0) / id_mult for s in cur_w} if id_mult > 0 else {}
+            pend_idx = -1
+            pend_w = None
+        else:
+            d_mult = sum(cur_w[s] * (closes_m[s][i] / closes_m[s][i - 1] if (math.isfinite(closes_m[s][i - 1]) and closes_m[s][i - 1] > 0) else 1.0) for s in cur_w) + max(0.0, 1.0 - sum(cur_w.values()))
+            eq *= d_mult
+            cur_w = {s: cur_w[s] * (closes_m[s][i] / closes_m[s][i - 1] if (math.isfinite(closes_m[s][i - 1]) and closes_m[s][i - 1] > 0) else 1.0) / d_mult for s in cur_w} if d_mult > 0 else {}
+
+        nav_list.append(eq)
+        out_dates.append(dt)
+
+        tgt = raw_weights[i]
+        diff = sum(abs(tgt.get(k, 0.0) - cur_w.get(k, 0.0)) for k in (set(tgt) | set(cur_w)))
+        if diff > rebalance_threshold and i + 1 < len(full_cal):
+            pend_idx = i + 1
+            pend_w = dict(tgt)
+
+    nav_s = pd.Series(nav_list, index=out_dates)
+    metrics_all = _metrics_from_nav(nav_s)
+    # 1y window
+    d_end = date.fromisoformat(out_dates[-1])
+    d_1y = (d_end - timedelta(days=365)).isoformat()
+    sub_1y = nav_s[nav_s.index >= d_1y]
+    metrics_1y = _metrics_from_nav(sub_1y / sub_1y.iloc[0]) if len(sub_1y) >= 2 else metrics_all
+
+    latest_tgt = raw_weights[-1]
+    prev_tgt = raw_weights[-2] if len(raw_weights) >= 2 else latest_tgt
+    changed_today = any(abs(latest_tgt.get(k, 0.0) - prev_tgt.get(k, 0.0)) > 0.01 for k in (set(latest_tgt) | set(prev_tgt)))
+    daily_ret = float(nav_s.iloc[-1] / nav_s.iloc[-2] - 1.0) if len(nav_s) >= 2 else 0.0
+
+    # Last actual symbol switch date
+    last_sw_date = switches[-1]["date"] if switches else out_dates[0]
+
+    return {
+        **meta,
+        "id": strategy_id,
+        "latest_date": out_dates[-1],
+        "latest_daily_return": round(daily_ret, 5),
+        "changed_today": changed_today,
+        "last_switch_date": last_sw_date,
+        "current_weights": _fmt_weights_list(latest_tgt),
+        "previous_weights": _fmt_weights_list(prev_tgt),
+        "metrics_full": metrics_all,
+        "metrics_1y": metrics_1y,
+        "recent_switches": list(reversed(switches[-12:])),
+        "curve": _downsample_curve(out_dates, {"nav": nav_s.to_numpy(dtype=float)}, max_points=260),
+    }
+
+
+def _fmt_weights_list(w: dict[str, float]) -> list[dict[str, Any]]:
+    items = [
+        {"symbol": sym, "code": sym[-6:] if len(sym) >= 6 and sym[-6:].isdigit() else sym, "name": ETF_NAMES.get(sym, sym), "weight": round(float(val), 4)}
+        for sym, val in sorted(w.items(), key=lambda x: -x[1])
+        if val >= 0.005
+    ]
+    return items
+
+
+def _make_hierarchical_fn(deprem_map: dict[str, float] | None) -> Callable:
+    upper = ["USZJ159915", "USHJ518880", "USHJ513100", "USZJ159985"]
+    lower = [
+        "USZJ159915", "USZJ159949", "USHJ588000", "USHJ512480", "USHJ515880",
+        "USHJ512690", "USHJ515030", "USHJ515220", "USHJ512800", "USZJ159928",
+    ]
+    def_sym = "USHJ511010"
+
+    def _fn(bars, full_cal):
+        d2i = {s: {d: i for i, d in enumerate(bars[s][0])} for s in bars}
+        sc: dict[str, np.ndarray] = {}
+        for s in set(upper) | set(lower) | {def_sym}:
+            if s not in bars:
+                continue
+            sd, _, closes = bars[s]
+            if deprem_map and s == "USHJ513100":
+                sc[s] = np.array([c / max(0.1, 1.0 + deprem_map.get(d, 0.0)) for d, c in zip(sd, closes, strict=True)], dtype=float)
+            else:
+                sc[s] = closes
+        out = []
+        last_w = {def_sym: 1.0}
+        for dt in full_cal:
+            up_scores: dict[str, float] = {}
+            for s in upper:
+                if s not in d2i or dt not in d2i[s]:
+                    continue
+                idx = d2i[s][dt]
+                if idx < 25:
+                    continue
+                st = regression_r2_stats(sc[s][: idx + 1], window=25, time_weighted=True)
+                if st is not None:
+                    up_scores[s] = st.score
+            if len(up_scores) < 3:
+                out.append(dict(last_w))
+                continue
+            top_u, top_u_sc = max(up_scores.items(), key=lambda x: x[1])
+            if top_u_sc <= 0.0:
+                last_w = {def_sym: 1.0}
+            elif top_u == "USZJ159915":
+                lo_scores: dict[str, float] = {}
+                for s in lower:
+                    if s not in d2i or dt not in d2i[s]:
+                        continue
+                    idx = d2i[s][dt]
+                    if idx < 25:
+                        continue
+                    raw_c = bars[s][2]
+                    if raw_c[idx] / raw_c[idx - 5] - 1.0 >= 0.14:
+                        continue
+                    st = regression_r2_stats(sc[s][: idx + 1], window=20, time_weighted=True)
+                    if st is not None and st.score > 0.0:
+                        lo_scores[s] = st.score
+                pick = max(lo_scores, key=lo_scores.get) if lo_scores else "USZJ159915"
+                last_w = {pick: 1.0}
+            else:
+                last_w = {top_u: 1.0}
+            out.append(dict(last_w))
+        return out
+    return _fn
+
+
+def _make_r2_momentum_fn(pool: list[str], lookback: int, freq: str, abs_mom: bool, def_sym: str | None) -> Callable:
+    def _fn(bars, full_cal):
+        d2i = {s: {d: i for i, d in enumerate(bars[s][0])} for s in pool if s in bars}
+        ends = _period_end_indices(full_cal, freq) if freq != "daily" else set(range(len(full_cal)))
+        out = []
+        last_w: dict[str, float] = {def_sym: 1.0} if def_sym else {}
+        for i, dt in enumerate(full_cal):
+            if i in ends or not last_w:
+                scores: dict[str, float] = {}
+                for s in pool:
+                    if s not in d2i or dt not in d2i[s]:
+                        continue
+                    idx = d2i[s][dt]
+                    if idx < lookback:
+                        continue
+                    st = regression_r2_stats(bars[s][2][: idx + 1], window=lookback, time_weighted=False)
+                    if st is not None and (not abs_mom or st.score > 0.0):
+                        scores[s] = st.score
+                if scores:
+                    pick = max(scores, key=scores.get)
+                    last_w = {pick: 1.0}
+                elif def_sym:
+                    last_w = {def_sym: 1.0}
+            out.append(dict(last_w))
+        return out
+    return _fn
+
+
+def _make_b2_6_fn(pool: list[str], def_sym: str = "USHJ511010") -> Callable:
+    fast = _make_r2_momentum_fn(pool, 25, "daily", True, def_sym)
+    slow = _make_r2_momentum_fn(pool, 60, "weekly", True, def_sym)
+    def _fn(bars, full_cal):
+        wf = fast(bars, full_cal)
+        ws = slow(bars, full_cal)
+        out = []
+        for a, b in zip(wf, ws, strict=True):
+            comb: dict[str, float] = {}
+            for k, v in a.items():
+                comb[k] = comb.get(k, 0.0) + 0.5 * v
+            for k, v in b.items():
+                comb[k] = comb.get(k, 0.0) + 0.5 * v
+            out.append(comb)
+        return out
+    return _fn
+
+
+def _make_b2_5_fn() -> Callable:
+    cn_pool = ["USZJ159915", "USHJ510300", "USHJ518880", "USHJ512800"]
+    cn_core = _make_b2_6_fn(cn_pool, "USHJ511010")
+    pairs = [("QQQ", "TQQQ", 0.25), ("SOXX", "SOXL", 0.32)]
+    us_def = ["TLT", "BIL"]
+
+    def _fn(bars, full_cal):
+        wc = cn_core(bars, full_cal)
+        d2i = {s: {d: i for i, d in enumerate(bars[s][0])} for s in bars}
+        ends = _period_end_indices(full_cal, "weekly")
+        us_pick = "TLT"
+        out = []
+        for i, dt in enumerate(full_cal):
+            if i in ends:
+                passed: list[tuple[float, str]] = []
+                for native, lev, vol_cap in pairs:
+                    if native not in d2i or lev not in d2i or dt not in d2i[native]:
+                        continue
+                    idx = d2i[native][dt]
+                    if idx < 200:
+                        continue
+                    c = bars[native][2]
+                    sma200 = float(np.mean(c[idx - 199 : idx + 1]))
+                    rets = c[idx - 19 : idx + 1] / c[idx - 20 : idx] - 1.0
+                    vol20 = float(np.std(rets, ddof=1) * math.sqrt(252))
+                    if c[idx] > sma200 and vol20 < vol_cap:
+                        r63 = float(c[idx] / c[idx - 63] - 1.0)
+                        passed.append((r63, lev))
+                if passed:
+                    passed.sort(reverse=True)
+                    us_pick = passed[0][1]
+                else:
+                    best_d = (-1e9, "BIL")
+                    for ds in us_def:
+                        if ds in d2i and dt in d2i[ds]:
+                            idx = d2i[ds][dt]
+                            if idx >= 60:
+                                r60 = float(bars[ds][2][idx] / bars[ds][2][idx - 60] - 1.0)
+                                if r60 > best_d[0]:
+                                    best_d = (r60, ds)
+                    us_pick = best_d[1]
+            comb = {k: 0.65 * v for k, v in wc[i].items()}
+            comb[us_pick] = comb.get(us_pick, 0.0) + 0.35
+            out.append(comb)
+        return out
+    return _fn
+
+
+def _make_paa_fn() -> Callable:
+    off = ["USHJ510050", "USHJ510300", "USZJ159915", "USHJ513100", "SPY", "QQQ", "USHJ512400", "USHJ515030", "USHJ512660", "USHJ515170"]
+    defn = ["USHJ511010", "USHJ518880"]
+    threshold = 5
+    top_n = 6
+
+    def _fn(bars, full_cal):
+        d2i = {s: {d: i for i, d in enumerate(bars[s][0])} for s in bars}
+        ends = _period_end_indices(full_cal, "monthly")
+        last_w: dict[str, float] = {"USHJ511010": 1.0}
+        out = []
+        for i, dt in enumerate(full_cal):
+            if i in ends:
+                off_sc: dict[str, float] = {}
+                for s in off:
+                    if s in d2i and dt in d2i[s]:
+                        idx = d2i[s][dt]
+                        if idx >= 251:
+                            c = bars[s][2]
+                            sma = float(np.mean(c[idx - 251 : idx + 1]))
+                            if sma > 0:
+                                off_sc[s] = float(c[idx] / sma - 1.0)
+                def_sc: dict[str, float] = {}
+                for s in defn:
+                    if s in d2i and dt in d2i[s]:
+                        idx = d2i[s][dt]
+                        if idx >= 251:
+                            c = bars[s][2]
+                            sma = float(np.mean(c[idx - 251 : idx + 1]))
+                            if sma > 0:
+                                def_sc[s] = float(c[idx] / sma - 1.0)
+                if off_sc:
+                    bad = sum(v <= 0.0 for v in off_sc.values())
+                    cash_frac = min(1.0, bad / threshold)
+                    risk_slots = max(0, top_n - round(cash_frac * top_n))
+                    sel = [k for k, v in sorted(off_sc.items(), key=lambda x: -x[1]) if v > 0.0][:risk_slots]
+                    w: dict[str, float] = {s: 1.0 / top_n for s in sel}
+                    used_frac = sum(w.values())
+                    def_frac = max(0.0, 1.0 - used_frac)
+                    if def_frac > 0 and def_sc:
+                        bd = max(def_sc, key=def_sc.get)
+                        w[bd] = w.get(bd, 0.0) + def_frac
+                    last_w = w
+            out.append(dict(last_w))
+        return out
+    return _fn
+
+
+def build_snapshot(client: httpx.Client) -> dict[str, Any]:
+    now_bj = datetime.now(UTC).astimezone(BEIJING_TZ)
+    end_iso = now_bj.strftime("%Y-%m-%d")
+    end_compact = now_bj.strftime("%Y%m%d")
+
+    # 1. Official CNIndex total-return + price indices
+    idx_g_tr = fetch_cnindex(client, "480080", end_iso)
+    idx_v_tr = fetch_cnindex(client, "480081", end_iso)
+    idx_g_px = fetch_cnindex(client, "980080", end_iso)
+    idx_v_px = fetch_cnindex(client, "980081", end_iso)
+
+    # 2. Public CN ETFs (EastMoney push2his with automatic Tencent fqkline fallback)
+    fetch_state: dict[str, bool] = {"em_down": False}
+    cn_dfs: dict[str, pd.DataFrame] = {}
+    for sym, secid in FOCUS_CN_SECIDS.items():
+        beg = "20250101" if sym in {"USZJ159259", "USZJ159263"} else "20180101"
+        cn_dfs[sym] = fetch_cn_etf(client, sym, secid, fqt=2, beg_compact=beg, end_compact=end_compact, state=fetch_state)
+
+    # Unadjusted quotes for 159259 / 159263 (local 100-lot calculator) & 513100 (V3_3 T-2 de-prem)
+    etf_g_unadj = fetch_cn_etf(client, "USZJ159259", "0.159259", fqt=0, beg_compact="20250101", end_compact=end_compact, state=fetch_state)
+    etf_v_unadj = fetch_cn_etf(client, "USZJ159263", "0.159263", fqt=0, beg_compact="20250101", end_compact=end_compact, state=fetch_state)
+    etf_513100_unadj = fetch_cn_etf(client, "USHJ513100", "1.513100", fqt=0, beg_compact="20180101", end_compact=end_compact, state=fetch_state)
+    nav_513100 = fetch_513100_nav_map(client)
+    t2_prem_513100 = _causal_t2_prem_map(etf_513100_unadj, nav_513100)
+
+    # 3. Public Yahoo Finance US ETFs (for B2_5 / B2_4 / PAA)
+    us_dfs: dict[str, pd.DataFrame] = {}
+    us_errors: dict[str, str] = {}
+    for sym in US_SYMBOLS:
+        try:
+            us_dfs[sym] = fetch_yahoo(client, sym)
+        except Exception as exc:  # noqa: BLE001
+            us_errors[sym] = type(exc).__name__
+
+    # 4. Run GV100 on BOTH ETF basis (primary default) & Index basis (supplementary ref)
+    etf_basis = run_gv100_basis(
+        cn_dfs["USZJ159259"],
+        cn_dfs["USZJ159263"],
+        basis_id="etf_basis",
+        g_code="159259",
+        v_code="159263",
+        g_label="成长100 ETF",
+        v_label="价值100 ETF",
+        cost_bps=8.0,
+    )
+    index_basis = run_gv100_basis(
+        idx_g_tr,
+        idx_v_tr,
+        basis_id="index_basis",
+        g_code="480080",
+        v_code="480081",
+        g_label="成长100R 指数",
+        v_label="价值100R 指数",
+        cost_bps=8.0,
+    )
+
+    # 5. Market regime & tracking diagnostics
+    merged_idx = idx_g_tr[["trade_date", "close"]].merge(
+        idx_v_tr[["trade_date", "close"]], on="trade_date", suffixes=("_g", "_v")
+    ).sort_values("trade_date").reset_index(drop=True)
+    ratio_s = merged_idx["close_g"] / merged_idx["close_v"]
+    cur_ratio = float(ratio_s.iloc[-1])
+    ratio_pctile = float((ratio_s <= cur_ratio).mean())
+    rg = merged_idx["close_g"].pct_change()
+    rv = merged_idx["close_v"].pct_change()
+    roll252 = rg.rolling(252).corr(rv).dropna()
+    post_mask = merged_idx["trade_date"] >= "2024-10-29"
+    post_corr = float(rg[post_mask].corr(rv[post_mask])) if post_mask.sum() > 10 else 0.0
+
+    def _track(etf_df: pd.DataFrame, tr_df: pd.DataFrame, px_df: pd.DataFrame, code: str) -> dict[str, Any]:
+        m = etf_df[["trade_date", "close"]].merge(
+            tr_df[["trade_date", "close"]].rename(columns={"close": "tr"}), on="trade_date"
+        ).merge(px_df[["trade_date", "close"]].rename(columns={"close": "px"}), on="trade_date").sort_values("trade_date")
+        re_ = m["close"].pct_change().dropna()
+        rt_ = m["tr"].pct_change().dropna()
+        te = float((re_ - rt_).std(ddof=1) * math.sqrt(252)) if len(re_) > 2 else 0.0
+        return {
+            "code": code,
+            "start_date": str(m["trade_date"].iloc[0]),
+            "end_date": str(m["trade_date"].iloc[-1]),
+            "etf_cum": round(float(m["close"].iloc[-1] / m["close"].iloc[0] - 1.0), 5),
+            "tr_cum": round(float(m["tr"].iloc[-1] / m["tr"].iloc[0] - 1.0), 5),
+            "px_cum": round(float(m["px"].iloc[-1] / m["px"].iloc[0] - 1.0), 5),
+            "cum_gap_vs_tr": round(float((m["close"].iloc[-1] / m["close"].iloc[0]) - (m["tr"].iloc[-1] / m["tr"].iloc[0])), 5),
+            "ann_tracking_error": round(te, 5),
+            "daily_corr": round(float(re_.corr(rt_)), 4) if len(re_) > 2 else 0.0,
+        }
+
+    # 6. Focus 7 strategies
+    all_bars = _to_bars_dict({**cn_dfs, **us_dfs})
+    focus_specs = [
+        ("V3_3", {"priority": 1, "tag": "纯境内主攻冠军", "title": "境内宏观与行业轮动·T-2去溢价版", "summary": "两层轮动（25日宏观选强+20日科技行业），纳指513100严格T-2因果去溢价", "market_type": "CN"},
+         ["USZJ159915", "USHJ518880", "USHJ513100", "USZJ159985", "USZJ159949", "USHJ588000", "USHJ512480", "USHJ515880", "USHJ512690", "USHJ515030", "USHJ515220", "USHJ512800", "USZJ159928", "USHJ511010"],
+         _make_hierarchical_fn(t2_prem_513100), True),
+        ("M5_1", {"priority": 2, "tag": "纯境内两层轮动", "title": "境内宏观与高弹性行业两层轮动", "summary": "与V3_3同构两层轮动（未启用纳指T-2去溢价），用于实盘对照", "market_type": "CN"},
+         ["USZJ159915", "USHJ518880", "USHJ513100", "USZJ159985", "USZJ159949", "USHJ588000", "USHJ512480", "USHJ515880", "USHJ512690", "USHJ515030", "USHJ515220", "USHJ512800", "USZJ159928", "USHJ511010"],
+         _make_hierarchical_fn(None), True),
+        ("B2_6", {"priority": 3, "tag": "A股双周期稳健", "title": "纯A股五资产双周期分散轮动", "summary": "50%快25日+50%慢60日回归动量，零汇率滞后、弱市切国债", "market_type": "CN"},
+         ["USZJ159915", "USHJ510300", "USHJ518880", "USHJ512800", "USHJ511010"],
+         _make_b2_6_fn(["USZJ159915", "USHJ510300", "USHJ518880", "USHJ512800", "USHJ511010"]), True),
+        ("B2_5", {"priority": 4, "tag": "跨境高收益主攻", "title": "200日趋势控波双引擎（35%美股+65%A股）", "summary": "65%纯A股核心+35%美股200日均线控波卫星（含TQQQ/SOXL条件切换）", "market_type": "US+CN"},
+         ["QQQ", "TQQQ", "SOXX", "SOXL", "TLT", "BIL", "USZJ159915", "USHJ510300", "USHJ518880", "USHJ512800", "USHJ511010"],
+         _make_b2_5_fn(), False),
+        ("B2_4", {"priority": 5, "tag": "无杠杆宏观参照", "title": "全球六大类无杠杆宏观轮动", "summary": "创业板/标普500/黄金/商品/美债/国债每日25日回归轮动，弱市切国债", "market_type": "US+CN"},
+         ["USZJ159915", "SPY", "USHJ518880", "DBC", "TLT", "USHJ511010"],
+         _make_r2_momentum_fn(["USZJ159915", "SPY", "USHJ518880", "DBC", "TLT", "USHJ511010"], 25, "daily", True, "USHJ511010"), False),
+        ("PAA", {"priority": 6, "tag": "熊市防守底仓", "title": "半数下跌避险轮动（PAA）", "summary": "10只进攻资产跌破252日均线过半即切国债/黄金防守（月度）", "market_type": "US+CN"},
+         ["USHJ510050", "USHJ510300", "USZJ159915", "USHJ513100", "SPY", "QQQ", "USHJ512400", "USHJ515030", "USHJ512660", "USHJ515170", "USHJ511010", "USHJ518880"],
+         _make_paa_fn(), False),
+        ("REF25", {"priority": 7, "tag": "A股日频对照", "title": "四大类25日强势轮动（严格版）", "summary": "沪深300/创业板/纳指/黄金，每日25日回归斜率×R²选最强Top1", "market_type": "CN"},
+         ["USZJ159915", "USHJ518880", "USHJ510300", "USHJ513100"],
+         _make_r2_momentum_fn(["USZJ159915", "USHJ518880", "USHJ510300", "USHJ513100"], 25, "daily", False, None), True),
+    ]
+
+    focus_results: list[dict[str, Any]] = []
+    for fid, meta, uni, fn, required in focus_specs:
+        if any(s not in all_bars for s in uni):
+            if required:
+                raise RuntimeError(f"Required CN Focus strategy {fid} missing symbols: {[s for s in uni if s not in all_bars]}")
+            continue
+        focus_results.append(_simulate_focus(fid, meta, all_bars, uni, fn, start_date="2020-01-02"))
+
+    # Agreement badge between ETF live basis & TR index reference
+    signals_match = etf_basis["live_signal"]["current_side"] == index_basis["live_signal"]["current_side"]
+
+    snapshot: dict[str, Any] = {
+        "meta": {
+            "generated_at": now_bj.isoformat(),
+            "latest_trade_date": etf_basis["latest_date"],
+            "index_latest_date": index_basis["latest_date"],
+            "sources": ["cnindex_official", "tencent_fqkline" if fetch_state["em_down"] else "eastmoney_push2his", "yahoo_finance"],
+            "signal_rule_version": "gv100-public-v1",
+            "default_basis": "etf_basis",
+            "qdii_deprem_days": len(t2_prem_513100),
+            "us_fetch_errors": us_errors,
+            "focus_count": len(focus_results),
+        },
+        "signal_alignment": {
+            "etf_side": etf_basis["live_signal"]["current_side"],
+            "index_side": index_basis["live_signal"]["current_side"],
+            "aligned": signals_match,
+        },
+        "etf_spot_prices": {
+            "159259": {"date": str(etf_g_unadj["trade_date"].iloc[-1]), "close": round(float(etf_g_unadj["close"].iloc[-1]), 4), "name": "成长ETF易方达"},
+            "159263": {"date": str(etf_v_unadj["trade_date"].iloc[-1]), "close": round(float(etf_v_unadj["close"].iloc[-1]), 4), "name": "价值ETF易方达"},
+        },
+        "gv100": {
+            "etf_basis": etf_basis,
+            "index_basis": index_basis,
+        },
+        "market_regime": {
+            "gv_ratio": round(cur_ratio, 4),
+            "gv_ratio_min": round(float(ratio_s.min()), 4),
+            "gv_ratio_max": round(float(ratio_s.max()), 4),
+            "gv_ratio_percentile": round(ratio_pctile, 4),
+            "rolling_252d_corr": round(float(roll252.iloc[-1]), 4) if len(roll252) else 0.0,
+            "daily_corr_14y": round(float(rg.corr(rv)), 4),
+            "daily_corr_post_rev": round(post_corr, 4),
+            "etf_tracking": {
+                "159259": _track(cn_dfs["USZJ159259"], idx_g_tr, idx_g_px, "159259"),
+                "159263": _track(cn_dfs["USZJ159263"], idx_v_tr, idx_v_px, "159263"),
+            },
+        },
+        "focus_strategies": focus_results,
+    }
+    return snapshot
+
+
+def write_snapshot_atomic(snapshot: dict[str, Any], target_path: Path = OUTPUT_PATH) -> None:
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    # Fail-closed guard: never regress latest_trade_date if an existing snapshot is valid
+    if target_path.exists():
+        try:
+            old = json.loads(target_path.read_text(encoding="utf-8"))
+            old_dt = str((old.get("meta") or {}).get("latest_trade_date") or "")
+            new_dt = str((snapshot.get("meta") or {}).get("latest_trade_date") or "")
+            if old_dt and new_dt and new_dt < old_dt:
+                raise RuntimeError(f"Refusing to regress snapshot date from {old_dt} to {new_dt}")
+        except json.JSONDecodeError:
+            pass
+    tmp = target_path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    tmp.replace(target_path)
+
+
+def main() -> int:
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+        "Referer": "https://quote.eastmoney.com/",
+        "Connection": "close",
+    }
+    with httpx.Client(timeout=25.0, headers=headers) as client:
+        snapshot = build_snapshot(client)
+    write_snapshot_atomic(snapshot, OUTPUT_PATH)
+    size_kb = OUTPUT_PATH.stat().st_size / 1024.0
+    etf_sig = snapshot["gv100"]["etf_basis"]["live_signal"]
+    idx_sig = snapshot["gv100"]["index_basis"]["live_signal"]
+    print(f"[OK] Wrote {OUTPUT_PATH} ({size_kb:.1f} KB) latest={snapshot['meta']['latest_trade_date']}")
+    print(f"[GV100 ETF BASIS] hold={etf_sig['current_label']} ({etf_sig['current_code']}) G={etf_sig['growth_25d']['score']:.4f} V={etf_sig['value_25d']['score']:.4f}")
+    print(f"[GV100 IDX BASIS] hold={idx_sig['current_label']} ({idx_sig['current_code']}) G={idx_sig['growth_25d']['score']:.4f} V={idx_sig['value_25d']['score']:.4f} aligned={snapshot['signal_alignment']['aligned']}")
+    print(f"[FOCUS] count={len(snapshot['focus_strategies'])} us_errors={snapshot['meta']['us_fetch_errors']}")
+    for fs in snapshot["focus_strategies"]:
+        ws = ", ".join(f"{w['name']} {w['weight']*100:.0f}%" for w in fs["current_weights"])
+        print(f"  - {fs['id']:5s} ({fs['latest_date']}) hold=[{ws}] 1d={fs['latest_daily_return']*100:+.2f}% 1y={fs['metrics_1y']['cagr']*100:+.1f}%")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,141 @@
+import type { BasisKey, GvBasisPack } from '../types';
+import { daysUntil, fmtNum, fmtPct, retTone } from '../format';
+
+interface Props {
+  activeBasis: BasisKey;
+  pack: GvBasisPack;
+  otherPack: GvBasisPack;
+  aligned: boolean;
+  onSwitchBasis: (basis: BasisKey) => void;
+}
+
+export function HeroSignalCard({
+  activeBasis,
+  pack,
+  otherPack,
+  aligned,
+  onSwitchBasis,
+}: Props) {
+  const sig = pack.live_signal;
+  const isGrowth = sig.current_side === 'G';
+  const gScore = sig.growth_25d.score;
+  const vScore = sig.value_25d.score;
+  const absTotal = Math.max(Math.abs(gScore) + Math.abs(vScore), 0.01);
+  const gShare = Math.min(95, Math.max(5, 50 + ((gScore - vScore) / (absTotal * 1.5)) * 50));
+  const checkDays = daysUntil(sig.next_check_date, pack.latest_date);
+  const otherSig = otherPack.live_signal;
+  const isEtfView = activeBasis === 'etf_basis';
+
+  return (
+    <section className={`card hero-card ${isGrowth ? 'is-growth' : ''}`} aria-label="R3当前信号">
+      <div className="hero-top">
+        <div className="signal-badge-wrap">
+          <span className="eyebrow">
+            R3 · 25日回归动量周检信号（{isEtfView ? '场内实盘口径 · 默认' : '全收益指数口径 · 14年研究基准'}）
+          </span>
+          <div className="hero-holding">
+            <span className={`holding-pill ${isGrowth ? 'growth' : 'value'}`}>
+              当前持有：{sig.current_label}
+              <span className="code-chip">{sig.current_code}</span>
+            </span>
+            {sig.both_negative_defense && (
+              <span className="defense-tag">双负防守触发 → 切价值100</span>
+            )}
+          </div>
+        </div>
+        <div className="hero-meta-grid">
+          <div className="hero-meta-item">
+            <span>最新收盘日</span>
+            <strong className="tabular">{pack.latest_date}</strong>
+          </div>
+          <div className="hero-meta-item">
+            <span>上次切换日</span>
+            <strong className="tabular">{sig.last_switch_date}</strong>
+          </div>
+          <div className="hero-meta-item">
+            <span>下次周检（估计）</span>
+            <strong className="tabular">
+              {sig.next_check_date} ({checkDays}天)
+            </strong>
+          </div>
+        </div>
+      </div>
+
+      <div className="score-grid">
+        <div className={`score-box ${isGrowth ? 'winner-g' : ''}`}>
+          <div className="score-box-top">
+            <span className="score-title">
+              {pack.growth_label}
+              <span className="code-chip">{pack.growth_code}</span>
+            </span>
+            <span className={`tabular ${retTone(sig.latest_daily_return_growth)}`} style={{ fontWeight: 700, fontSize: 13 }}>
+              日涨跌 {fmtPct(sig.latest_daily_return_growth, 2, true)}
+            </span>
+          </div>
+          <div className={`score-main-val tabular ${retTone(gScore)}`}>
+            得分 {fmtNum(gScore, 3)}
+          </div>
+          <div className="score-sub-row tabular">
+            <span>25日年化斜率：{fmtPct(sig.growth_25d.annualized_slope, 1, true)}</span>
+            <span>趋势稳定性 R²：{fmtNum(sig.growth_25d.r_squared, 3)}</span>
+          </div>
+        </div>
+
+        <div className={`score-box ${!isGrowth ? 'winner-v' : ''}`}>
+          <div className="score-box-top">
+            <span className="score-title">
+              {pack.value_label}
+              <span className="code-chip">{pack.value_code}</span>
+            </span>
+            <span className={`tabular ${retTone(sig.latest_daily_return_value)}`} style={{ fontWeight: 700, fontSize: 13 }}>
+              日涨跌 {fmtPct(sig.latest_daily_return_value, 2, true)}
+            </span>
+          </div>
+          <div className={`score-main-val tabular ${retTone(vScore)}`}>
+            得分 {fmtNum(vScore, 3)}
+          </div>
+          <div className="score-sub-row tabular">
+            <span>25日年化斜率：{fmtPct(sig.value_25d.annualized_slope, 1, true)}</span>
+            <span>趋势稳定性 R²：{fmtNum(sig.value_25d.r_squared, 3)}</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="gap-row">
+        <div className="gap-labels tabular">
+          <span>
+            领先方：<strong>{sig.score_gap >= 0 ? pack.growth_label : pack.value_label}</strong>
+          </span>
+          <span>
+            综合得分差（成长 - 价值）：<strong>{sig.score_gap > 0 ? '+' : ''}{fmtNum(sig.score_gap, 3)}</strong>
+          </span>
+        </div>
+        <div className="gap-track" title="得分倾向可视化条">
+          <div
+            className={sig.score_gap >= 0 ? 'gap-fill-g' : 'gap-fill-v'}
+            style={{ width: `${Math.round(sig.score_gap >= 0 ? gShare : 100 - gShare)}%` }}
+          />
+        </div>
+      </div>
+
+      <div className={`ref-strip ${aligned ? 'aligned' : 'diverged'}`}>
+        <div>
+          <strong>
+            {isEtfView ? '全收益指数补充参考（480080/480081）' : '场内实盘参考（159259/159263）'}：
+          </strong>
+          {otherSig.current_label}（{otherSig.current_code}），得分 成长{' '}
+          <span className="tabular">{fmtNum(otherSig.growth_25d.score, 3)}</span> vs 价值{' '}
+          <span className="tabular">{fmtNum(otherSig.value_25d.score, 3)}</span> ·{' '}
+          <strong>{aligned ? '与当前口径一致 ✓' : '存在信号分歧，请注意折溢价与跟踪误差 ⚠'}</strong>
+        </div>
+        <button
+          type="button"
+          className="ref-strip-btn"
+          onClick={() => onSwitchBasis(isEtfView ? 'index_basis' : 'etf_basis')}
+        >
+          {isEtfView ? '查看 14 年指数完整数据 →' : '切回场内 ETF 实盘口径 →'}
+        </button>
+      </div>
+    </section>
+  );
+}

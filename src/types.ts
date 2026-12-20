@@ -1,0 +1,186 @@
+export type BasisKey = 'etf_basis' | 'index_basis';
+export type GvWindowKey = 'full' | 'post_revision' | 'etf_live';
+export type StrategyKey = 'R3_REGRESS_MOM' | 'B_5050_M' | 'B_5050_Q' | 'B_GRW' | 'B_VAL';
+
+export interface Score25d {
+  annualized_slope: number;
+  r_squared: number;
+  score: number;
+}
+
+export interface LiveSignal {
+  current_side: 'G' | 'V';
+  current_code: string;
+  current_label: string;
+  both_negative_defense: boolean;
+  last_switch_date: string;
+  next_check_date: string;
+  latest_daily_return_growth: number;
+  latest_daily_return_value: number;
+  growth_25d: Score25d;
+  value_25d: Score25d;
+  score_gap: number;
+}
+
+export interface DriftState {
+  last_rebal_date: string;
+  drifted_growth_weight: number;
+  drifted_value_weight: number;
+  drift_pct: number;
+  growth_since_rebal: number;
+  value_since_rebal: number;
+  next_rebal_date: string;
+}
+
+export interface StrategyMetrics {
+  start_date: string;
+  end_date: string;
+  total_return: number;
+  cagr: number;
+  mdd: number;
+  sharpe: number;
+  ann_vol: number;
+  calmar: number;
+  yearly_returns: Record<string, number>;
+}
+
+export interface GvCurvePoint {
+  d: string;
+  R3: number;
+  M50: number;
+  Q50: number;
+  GRW: number;
+  VAL: number;
+}
+
+export interface GvWindowPack {
+  start_date: string;
+  end_date: string;
+  curve: GvCurvePoint[];
+  metrics: Record<StrategyKey, StrategyMetrics>;
+}
+
+export interface R3SwitchEvent {
+  date: string;
+  signal_date: string;
+  direction: 'G_TO_V' | 'V_TO_G' | 'INIT_G' | 'INIT_V';
+  target: string;
+  target_code: string;
+  holding_days: number;
+  segment_return: number;
+  prior_nav: number;
+  nav: number;
+}
+
+export interface RebalEvent {
+  date: string;
+  signal_date: string;
+  pre_g: number;
+  target_g: number;
+  target_v: number;
+  turnover: number;
+  nav: number;
+}
+
+export interface GvBasisPack {
+  basis_id: BasisKey;
+  growth_code: string;
+  value_code: string;
+  growth_label: string;
+  value_label: string;
+  latest_date: string;
+  start_date: string;
+  days: number;
+  live_signal: LiveSignal;
+  rebalance_assistant: {
+    monthly_5050: DriftState;
+    quarterly_5050: DriftState;
+  };
+  windows: Partial<Record<GvWindowKey, GvWindowPack>>;
+  switch_history: {
+    R3_REGRESS_MOM: R3SwitchEvent[];
+    B_5050_M: RebalEvent[];
+    B_5050_Q: RebalEvent[];
+  };
+}
+
+export interface TrackingInfo {
+  code: string;
+  start_date: string;
+  end_date: string;
+  etf_cum: number;
+  tr_cum: number;
+  px_cum: number;
+  cum_gap_vs_tr: number;
+  ann_tracking_error: number;
+  daily_corr: number;
+}
+
+export interface WeightItem {
+  symbol: string;
+  code: string;
+  name: string;
+  weight: number;
+}
+
+export interface FocusSwitch {
+  date: string;
+  signal_date: string;
+  from: WeightItem[];
+  to: WeightItem[];
+  turnover: number;
+}
+
+export interface FocusStrategy {
+  id: string;
+  priority: number;
+  tag: string;
+  title: string;
+  summary: string;
+  market_type: 'CN' | 'US+CN';
+  latest_date: string;
+  latest_daily_return: number;
+  changed_today: boolean;
+  last_switch_date: string;
+  current_weights: WeightItem[];
+  previous_weights: WeightItem[];
+  metrics_full: StrategyMetrics;
+  metrics_1y: StrategyMetrics;
+  recent_switches: FocusSwitch[];
+  curve: Array<{ d: string; nav: number }>;
+}
+
+export interface SnapshotData {
+  meta: {
+    generated_at: string;
+    latest_trade_date: string;
+    index_latest_date: string;
+    sources: string[];
+    signal_rule_version: string;
+    default_basis: BasisKey;
+    qdii_deprem_days: number;
+    us_fetch_errors: Record<string, string>;
+    focus_count: number;
+  };
+  signal_alignment: {
+    etf_side: 'G' | 'V';
+    index_side: 'G' | 'V';
+    aligned: boolean;
+  };
+  etf_spot_prices: Record<'159259' | '159263', { date: string; close: number; name: string }>;
+  gv100: {
+    etf_basis: GvBasisPack;
+    index_basis: GvBasisPack;
+  };
+  market_regime: {
+    gv_ratio: number;
+    gv_ratio_min: number;
+    gv_ratio_max: number;
+    gv_ratio_percentile: number;
+    rolling_252d_corr: number;
+    daily_corr_14y: number;
+    daily_corr_post_rev: number;
+    etf_tracking: Record<'159259' | '159263', TrackingInfo>;
+  };
+  focus_strategies: FocusStrategy[];
+}

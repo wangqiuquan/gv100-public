@@ -1,0 +1,47 @@
+name: Daily GV100 & Focus Snapshot Update
+
+on:
+  schedule:
+    # A股收盘后主更：北京时间周一至周五 16:15 (UTC 08:15) 与 18:00 (UTC 10:00)
+    - cron: "15 8 * * 1-5"
+    - cron: "0 10 * * 1-5"
+    # 美股收盘后补更：北京时间周二至周六 08:35 (UTC 00:35)
+    - cron: "35 0 * * 2-6"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: scripts/requirements.txt
+
+      - name: Install Python dependencies
+        run: pip install -r scripts/requirements.txt
+
+      - name: Fetch public market data & rebuild snapshot
+        run: python scripts/update_snapshot.py
+
+      - name: Commit updated snapshot if changed
+        run: |
+          if git diff --quiet public/data/gv100-snapshot.json; then
+            echo "Snapshot unchanged; nothing to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data/gv100-snapshot.json
+          DATE_STR=$(python -c "import json; print(json.load(open('public/data/gv100-snapshot.json'))['meta']['latest_trade_date'])")
+          git commit -m "data: update gv100 & focus snapshot (${DATE_STR})"
+          git push
