@@ -6,6 +6,21 @@ on:
     - cron: "30 8 * * 1-5"
     - cron: "15 10 * * 1-5"
   workflow_dispatch:
+    inputs:
+      force_notify:
+        description: "强制发送一次测试通知（无视去重）"
+        required: false
+        default: false
+        type: boolean
+      notify_mode:
+        description: "通知频率模式"
+        required: false
+        default: "daily"
+        type: choice
+        options:
+          - daily
+          - action_only
+          - action_and_weekly
 
 permissions:
   contents: write
@@ -35,15 +50,38 @@ jobs:
       - name: Fetch mainboard quotes & update M3 snapshot
         run: python scripts/update_m3_snapshot.py
 
+      - name: Send M3 signal notifications (if secrets configured)
+        continue-on-error: true
+        env:
+          M3_NOTIFY_MODE: ${{ github.event.inputs.notify_mode || vars.M3_NOTIFY_MODE || 'daily' }}
+          OPENCLAW_WEBHOOK_URL: ${{ secrets.OPENCLAW_WEBHOOK_URL }}
+          OPENCLAW_WEBHOOK_TOKEN: ${{ secrets.OPENCLAW_WEBHOOK_TOKEN }}
+          SERVERCHAN_SENDKEY: ${{ secrets.SERVERCHAN_SENDKEY }}
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+          WXPUSHER_APP_TOKEN: ${{ secrets.WXPUSHER_APP_TOKEN }}
+          WXPUSHER_UID: ${{ secrets.WXPUSHER_UID }}
+          WECOM_WEBHOOK_URL: ${{ secrets.WECOM_WEBHOOK_URL }}
+          FEISHU_WEBHOOK_URL: ${{ secrets.FEISHU_WEBHOOK_URL }}
+          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+          FEISHU_RECEIVE_ID: ${{ secrets.FEISHU_RECEIVE_ID }}
+          FEISHU_RECEIVE_ID_TYPE: ${{ secrets.FEISHU_RECEIVE_ID_TYPE }}
+        run: |
+          if [ "${{ github.event.inputs.force_notify }}" = "true" ]; then
+            python scripts/notify_m3_signal.py --force --mode "$M3_NOTIFY_MODE"
+          else
+            python scripts/notify_m3_signal.py --mode "$M3_NOTIFY_MODE"
+          fi
+
       - name: Commit updated M3 artifacts if changed
         run: |
-          if git diff --quiet public/data/m3-snapshot.json public/data/m3-klines.json data/m3/; then
+          if git diff --quiet public/data/m3-snapshot.json public/data/m3-klines.json public/data/m3-signal.json data/m3/; then
             echo "M3 snapshot unchanged; nothing to commit."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/data/m3-snapshot.json public/data/m3-klines.json data/m3/m3_rolling_bars.parquet data/m3/m3_fundamentals.parquet data/m3/m3_forward_state.json
+          git add public/data/m3-snapshot.json public/data/m3-klines.json public/data/m3-signal.json data/m3/m3_rolling_bars.parquet data/m3/m3_fundamentals.parquet data/m3/m3_forward_state.json data/m3/m3_notify_state.json
           DATE_STR=$(python -c "import json; print(json.load(open('public/data/m3-snapshot.json'))['meta']['latest_trade_date'])")
           git commit -m "data: update m3 mainboard sniper snapshot (${DATE_STR})"
           git push

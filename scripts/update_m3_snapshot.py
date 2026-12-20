@@ -35,8 +35,18 @@ APP_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = APP_ROOT / "data" / "m3"
 PUBLIC_DATA_DIR = APP_ROOT / "public" / "data"
 SNAPSHOT_OUT = PUBLIC_DATA_DIR / "m3-snapshot.json"
+SIGNAL_OUT = PUBLIC_DATA_DIR / "m3-signal.json"
 KLINES_OUT = PUBLIC_DATA_DIR / "m3-klines.json"
+DASHBOARD_M3_URL = "https://wangqiuquan.github.io/gv100-public/#m3"
 BEIJING_TZ = timezone(timedelta(hours=8))
+
+REASON_ZH: dict[str, str] = {
+    "BREADTH_NORM": "宽度修复止盈",
+    "THESIS_INVALID": "基本面证伪",
+    "CATASTROPHIC_STOP": "-25%极端熔断",
+    "MAX_HOLD": "35日到期退出",
+    "DELIST": "退市清算",
+}
 
 RELEASE_DATE = "2026-12-20"
 ROLLING_BAR_DAYS = 140
@@ -997,6 +1007,181 @@ def _extend_benchmarks(
     return out
 
 
+def build_m3_signal_digest(
+    snapshot: dict[str, Any],
+    state: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build a compact (~1.5-2.5 KB) signal feed for ClawBot & push notifiers."""
+    meta = snapshot["meta"]
+    breadth = snapshot["breadth"]
+    latest_date = str(meta["latest_trade_date"])
+    pct_b = float(breadth["latest_pct_above_ma20"])
+    pct_b_100 = round(pct_b * 100.0, 2)
+    ew_ret_1d = float(breadth["latest_ew_ret_1d_pct"])
+    buy_th = float(breadth.get("buy_threshold", 0.12)) * 100.0
+    harvest_th = float(breadth.get("harvest_threshold", 0.60)) * 100.0
+
+    ref_id = "M3_BOND70_GOLD30" if "M3_BOND70_GOLD30" in snapshot["strategies"] else snapshot["selected_strategies"][0]
+    ref = snapshot["strategies"][ref_id]
+    action = ref["action"]
+    action_code = str(action["code"])
+    held_raw = ref.get("held_stocks", [])
+    held_name_map = {str(h["symbol"]): str(h.get("name") or h["symbol"]) for h in held_raw}
+
+    queued_buys = [
+        {
+            "symbol": str(q["symbol"]),
+            "code": str(q["symbol"])[-6:],
+            "name": str(q.get("name") or q["symbol"]),
+            "close": round(float(q["close"]), 3),
+            "ep": round(float(q["ep"]), 4),
+            "roe": round(float(q["roe"]), 2),
+            "dist_ma20_pct": round(float(q["dist_ma20"]) * 100.0, 2),
+        }
+        for q in action.get("queued_buys", [])
+    ]
+    queued_sells = [
+        {
+            "symbol": str(q["symbol"]),
+            "code": str(q["symbol"])[-6:],
+            "name": held_name_map.get(str(q["symbol"]), str(q["symbol"])),
+            "reason": str(q.get("reason", "")),
+            "reason_zh": REASON_ZH.get(str(q.get("reason", "")), str(q.get("reason", ""))),
+        }
+        for q in action.get("queued_sells", [])
+    ]
+    held_stocks = [
+        {
+            "symbol": str(h["symbol"]),
+            "code": str(h["symbol"])[-6:],
+            "name": str(h.get("name") or h["symbol"]),
+            "entry_date": str(h["entry_date"]),
+            "entry_px": round(float(h["entry_px"]), 3),
+            "current_px": round(float(h["current_px"]), 3),
+            "hold_days": int(h["hold_days"]),
+            "unrealized_ret_pct": round(float(h["unrealized_ret_pct"]), 2),
+            "queued_sell_reason": h.get("queued_sell_reason"),
+        }
+        for h in held_raw
+    ]
+
+    strategies_compact: list[dict[str, Any]] = []
+    rebalance_ids: list[str] = []
+    for sid in snapshot["selected_strategies"]:
+        sv = snapshot["strategies"][sid]
+        queued_etf_tgt = None
+        if state is not None:
+            queued_etf_tgt = (state.get("strategies", {}).get(sid) or {}).get("queued_etf_target_next")
+        etf_rebal = queued_etf_tgt is not None and not queued_buys and len(held_raw) == 0
+        if etf_rebal:
+            rebalance_ids.append(sid)
+        strategies_compact.append(
+            {
+                "id": sid,
+                "title": sv["title"],
+                "latest_nav": round(float(sv["latest_nav"]), 5),
+                "action_code": str(sv["action"]["code"]),
+                "defensive_weights": {
+                    ETF_META.get(k, k) + f"({k[-6:]})": round(float(v) * 100.0, 1)
+                    for k, v in sv.get("target_weights", {}).items()
+                },
+                "queued_etf_rebalance": etf_rebal,
+                "queued_etf_target": queued_etf_tgt if isinstance(queued_etf_tgt, dict) else None,
+            }
+        )
+
+    has_trade_action = bool(queued_buys or queued_sells or rebalance_ids)
+    if has_trade_action:
+        urgency = "ACTION_REQUIRED"
+    elif held_stocks:
+        urgency = "HOLD_BASKET"
+    else:
+        urgency = "HOLD_IDLE"
+
+    buy_codes = ",".join(sorted(x["code"] for x in queued_buys))
+    sell_codes = ",".join(sorted(x["code"] for x in queued_sells))
+    rebal_str = ",".join(sorted(rebalance_ids))
+    signal_id = f"{latest_date}|{action_code}|B:{buy_codes}|S:{sell_codes}|R:{rebal_str}"
+
+    if queued_buys:
+        summary_title = f"【M3买入提醒】{latest_date} 触发冰点买入 {len(queued_buys)} 只"
+    elif queued_sells:
+        summary_title = f"【M3卖出提醒】{latest_date} 次日开盘卖出 {len(queued_sells)} 只"
+    elif rebalance_ids:
+        summary_title = f"【M3底仓调仓】{latest_date} 防守ETF触发再平衡"
+    elif held_stocks:
+        summary_title = f"【M3持有中】{latest_date} 宽度 {pct_b_100:.1f}% · 持有 {len(held_stocks)} 只"
+    else:
+        summary_title = f"【M3空窗期】{latest_date} 宽度 {pct_b_100:.1f}% · 持有防守ETF"
+
+    lines = [
+        f"**{summary_title}**",
+        f"- 交易日：`{latest_date}`｜站上MA20宽度：**{pct_b_100:.2f}%**（冰点线 `{buy_th:.0f}%` / 收割线 `{harvest_th:.0f}%`）｜当日等权：`{ew_ret_1d:+.2f}%`",
+        f"- 动作说明：{action['detail']}",
+    ]
+
+    if queued_buys:
+        lines.append("")
+        lines.append("**次一交易日（T+1）开盘执行：** 先卖出防守ETF，再按总资金÷10等权（100股整手）买入：")
+        for b in queued_buys:
+            lines.append(
+                f"- 买入 `{b['code']}` {b['name']}（参考收 ¥{b['close']:.2f}｜超跌 {b['dist_ma20_pct']:+.1f}%｜EP {b['ep']*100:.1f}%｜ROE {b['roe']:.1f}%）"
+            )
+    if queued_sells:
+        lines.append("")
+        lines.append("**次一交易日（T+1）开盘卖出：**")
+        for s in queued_sells:
+            lines.append(f"- 卖出 `{s['code']}` {s['name']}（{s['reason_zh']}）")
+        if len(queued_sells) >= len(held_stocks) and held_stocks:
+            lines.append("- 个股清仓后，按所选方案比例切回防守 ETF 底仓。")
+    if rebalance_ids:
+        lines.append("")
+        lines.append(f"**防守ETF漂移再平衡：** {', '.join(rebalance_ids)} 权重偏离 ≥5%，次日开盘再平衡至目标比例。")
+    if held_stocks and not queued_sells:
+        lines.append("")
+        lines.append(f"**当前持仓（{len(held_stocks)}只）：**")
+        for h in held_stocks[:10]:
+            lines.append(f"- `{h['code']}` {h['name']}｜浮盈 `{h['unrealized_ret_pct']:+.2f}%`｜持仓 `{h['hold_days']}` 天")
+
+    lines.append("")
+    lines.append("**三套策略最新净值与底仓配置：**")
+    for sc in strategies_compact:
+        w_str = " / ".join(f"{k} {v:g}%" for k, v in sc["defensive_weights"].items())
+        lines.append(f"- {sc['title']}：净值 `{sc['latest_nav']:.4f}`（{w_str}）")
+
+    lines.append("")
+    lines.append(f"查看K线与买卖点：{DASHBOARD_M3_URL}")
+    lines.append("（仅作信号参考，未启用自动实盘交易）")
+
+    return {
+        "schema_version": 1,
+        "signal_id": signal_id,
+        "generated_at": str(meta["generated_at"]),
+        "latest_trade_date": latest_date,
+        "release_date": str(meta["release_date"]),
+        "dashboard_url": DASHBOARD_M3_URL,
+        "urgency": urgency,
+        "has_trade_action": has_trade_action,
+        "action_code": action_code,
+        "action_label": str(action["label"]),
+        "action_detail": str(action["detail"]),
+        "breadth": {
+            "pct_above_ma20": pct_b,
+            "pct_above_ma20_100": pct_b_100,
+            "buy_threshold_100": buy_th,
+            "harvest_threshold_100": harvest_th,
+            "ew_ret_1d_pct": ew_ret_1d,
+        },
+        "queued_buys": queued_buys,
+        "queued_sells": queued_sells,
+        "held_stocks": held_stocks,
+        "rebalance_strategy_ids": rebalance_ids,
+        "strategies": strategies_compact,
+        "summary_title": summary_title,
+        "summary_markdown": "\n".join(lines),
+    }
+
+
 def validate_m3_snapshot(snapshot: dict[str, Any]) -> None:
     if snapshot["meta"]["release_date"] != RELEASE_DATE:
         raise ValueError("Invalid release_date")
@@ -1329,6 +1514,10 @@ def main() -> None:
 
     # Atomic fail-closed writes
     write_m3_snapshot_atomic(snapshot, SNAPSHOT_OUT)
+    signal_digest = build_m3_signal_digest(snapshot, state)
+    sig_tmp = SIGNAL_OUT.with_suffix(".json.tmp")
+    sig_tmp.write_text(json.dumps(signal_digest, ensure_ascii=False, indent=2), encoding="utf-8")
+    sig_tmp.replace(SIGNAL_OUT)
     kl_tmp = KLINES_OUT.with_suffix(".json.tmp")
     kl_tmp.write_text(json.dumps(merged_klines, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     kl_tmp.replace(KLINES_OUT)
@@ -1342,6 +1531,7 @@ def main() -> None:
     print(
         f"[update_m3] Done in {time.monotonic()-t0:.1f}s | latest={state['as_of_date']} | "
         f"breadth={latest_pct_b*100:.1f}% | snap={SNAPSHOT_OUT.stat().st_size/1e3:.0f}KB | "
+        f"sig={SIGNAL_OUT.stat().st_size:.0f}B ({signal_digest['urgency']}) | "
         f"klines={KLINES_OUT.stat().st_size/1e6:.2f}MB ({len(merged_klines)} charts)",
         flush=True,
     )

@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "signal_id": "2026-12-18|HOLD_DEFENSIVE|B:|S:|R:",
+  "generated_at": "2026-12-20T23:09:47+08:00",
+  "latest_trade_date": "2026-12-18",
+  "release_date": "2026-12-20",
+  "dashboard_url": "https://wangqiuquan.github.io/gv100-public/#m3",
+  "urgency": "HOLD_IDLE",
+  "has_trade_action": false,
+  "action_code": "HOLD_DEFENSIVE",
+  "action_label": "空窗期 · 持有防守 ETF 底仓",
+  "action_detail": "暂未达到冰点（当前宽度 62.6%，距 12% 触发线还高 50.6pp），继续持有防守底仓。",
+  "breadth": {
+    "pct_above_ma20": 0.6265,
+    "pct_above_ma20_100": 62.65,
+    "buy_threshold_100": 12.0,
+    "harvest_threshold_100": 60.0,
+    "ew_ret_1d_pct": -0.31
+  },
+  "queued_buys": [],
+  "queued_sells": [],
+  "held_stocks": [],
+  "rebalance_strategy_ids": [],
+  "strategies": [
+    {
+      "id": "M3_BOND_100",
+      "title": "M3 冰点狙击 × 国债 100%",
+      "latest_nav": 3.20337,
+      "action_code": "HOLD_DEFENSIVE",
+      "defensive_weights": {
+        "国债ETF(511010)": 100.0
+      },
+      "queued_etf_rebalance": false,
+      "queued_etf_target": null
+    },
+    {
+      "id": "M3_BOND70_GOLD30",
+      "title": "M3 冰点狙击 × 70债30金",
+      "latest_nav": 3.38026,
+      "action_code": "HOLD_DEFENSIVE",
+      "defensive_weights": {
+        "国债ETF(511010)": 70.0,
+        "黄金ETF(518880)": 30.0
+      },
+      "queued_etf_rebalance": false,
+      "queued_etf_target": null
+    },
+    {
+      "id": "M3_BOND50_GOLD25_NDX25",
+      "title": "M3 冰点狙击 × 50债25金25纳",
+      "latest_nav": 4.40053,
+      "action_code": "HOLD_DEFENSIVE",
+      "defensive_weights": {
+        "国债ETF(511010)": 50.0,
+        "黄金ETF(518880)": 25.0,
+        "纳指ETF(513100)": 25.0
+      },
+      "queued_etf_rebalance": false,
+      "queued_etf_target": null
+    }
+  ],
+  "summary_title": "【M3空窗期】2026-12-18 宽度 62.6% · 持有防守ETF",
+  "summary_markdown": "**【M3空窗期】2026-12-18 宽度 62.6% · 持有防守ETF**\n- 交易日：`2026-12-18`｜站上MA20宽度：**62.65%**（冰点线 `12%` / 收割线 `60%`）｜当日等权：`-0.31%`\n- 动作说明：暂未达到冰点（当前宽度 62.6%，距 12% 触发线还高 50.6pp），继续持有防守底仓。\n\n**三套策略最新净值与底仓配置：**\n- M3 冰点狙击 × 国债 100%：净值 `3.2034`（国债ETF(511010) 100%）\n- M3 冰点狙击 × 70债30金：净值 `3.3803`（国债ETF(511010) 70% / 黄金ETF(518880) 30%）\n- M3 冰点狙击 × 50债25金25纳：净值 `4.4005`（国债ETF(511010) 50% / 黄金ETF(518880) 25% / 纳指ETF(513100) 25%）\n\n查看K线与买卖点：https://wangqiuquan.github.io/gv100-public/#m3\n（仅作信号参考，未启用自动实盘交易）"
+}

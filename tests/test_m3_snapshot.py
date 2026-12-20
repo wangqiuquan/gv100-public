@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
+import httpx
 import numpy as np
 import pandas as pd
 import pytest
@@ -15,9 +18,14 @@ SCRIPTS = APP_ROOT / "scripts"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
+from notify_m3_signal import (  # noqa: E402
+    _serverchan_url,
+    dispatch_notifications,
+)
 from update_m3_snapshot import (  # noqa: E402
     RELEASE_DATE,
     SELECTED_STRATS,
+    build_m3_signal_digest,
     compute_weekly_dist_warn,
     validate_m3_snapshot,
 )
@@ -91,3 +99,146 @@ def test_weekly_dist_warn_strictly_causal() -> None:
     )
     assert isinstance(compute_weekly_dist_warn(df1), bool)
     assert compute_weekly_dist_warn(df1.head(15)) is False
+
+
+def test_m3_signal_json_compact_and_consistent() -> None:
+    snap = json.loads((APP_ROOT / "public" / "data" / "m3-snapshot.json").read_text(encoding="utf-8"))
+    sig_path = APP_ROOT / "public" / "data" / "m3-signal.json"
+    assert sig_path.is_file(), "m3-signal.json missing"
+    assert sig_path.stat().st_size < 15_000
+    sig = json.loads(sig_path.read_text(encoding="utf-8"))
+    assert sig["latest_trade_date"] == snap["meta"]["latest_trade_date"]
+    assert isinstance(sig["has_trade_action"], bool)
+    assert sig["summary_markdown"].strip()
+    assert len(sig["strategies"]) == 3
+
+
+def test_build_m3_signal_digest_buy_and_sell_actions() -> None:
+    base_snap = json.loads((APP_ROOT / "public" / "data" / "m3-snapshot.json").read_text(encoding="utf-8"))
+    idle_sig = build_m3_signal_digest(base_snap)
+    assert idle_sig["urgency"] == "HOLD_IDLE"
+    assert idle_sig["has_trade_action"] is False
+
+    buy_snap = copy.deepcopy(base_snap)
+    buy_snap["breadth"]["latest_pct_above_ma20"] = 0.085
+    buy_snap["strategies"]["M3_BOND70_GOLD30"]["action"] = {
+        "code": "ENTER_M3_PANIC",
+        "label": "触发冰点买入（2只）",
+        "detail": "冰点触发",
+        "queued_buys": [
+            {"symbol": "sh.600519", "name": "贵州茅台", "close": 1400.0, "ep": 0.05, "roe": 25.0, "dist_ma20": -0.11},
+            {"symbol": "sz.000858", "name": "五粮液", "close": 130.0, "ep": 0.07, "roe": 22.0, "dist_ma20": -0.13},
+        ],
+        "queued_sells": [],
+    }
+    buy_sig = build_m3_signal_digest(buy_snap)
+    assert buy_sig["has_trade_action"] is True
+    assert buy_sig["urgency"] == "ACTION_REQUIRED"
+    assert buy_sig["signal_id"] != idle_sig["signal_id"]
+    assert "600519" in buy_sig["summary_markdown"]
+    assert "000858" in buy_sig["summary_markdown"]
+
+    sell_snap = copy.deepcopy(base_snap)
+    sell_snap["strategies"]["M3_BOND70_GOLD30"]["held_stocks"] = [
+        {
+            "symbol": "sz.000430",
+            "name": "张家界",
+            "entry_date": "2026-11-23",
+            "entry_px": 5.18,
+            "current_px": 6.39,
+            "hold_days": 13,
+            "unrealized_ret_pct": 23.06,
+            "queued_sell_reason": "BREADTH_NORM",
+        }
+    ]
+    sell_snap["strategies"]["M3_BOND70_GOLD30"]["action"] = {
+        "code": "EXIT_TO_DEFENSIVE",
+        "label": "触发宽度修复 · 整篮子止盈切换",
+        "detail": "情绪修复",
+        "queued_buys": [],
+        "queued_sells": [{"symbol": "sz.000430", "signal_date": "2026-12-18", "reason": "BREADTH_NORM"}],
+    }
+    sell_sig = build_m3_signal_digest(sell_snap)
+    assert sell_sig["has_trade_action"] is True
+    assert sell_sig["urgency"] == "ACTION_REQUIRED"
+    assert sell_sig["signal_id"] != buy_sig["signal_id"]
+    assert "000430" in sell_sig["summary_markdown"]
+    assert "宽度修复止盈" in sell_sig["summary_markdown"]
+
+
+def test_notify_m3_signal_channels_dedup_and_modes(tmp_path: Path) -> None:
+    calls: list[tuple[str, dict[str, Any], dict[str, str]]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content.decode("utf-8"))
+        calls.append((str(req.url), body, dict(req.headers)))
+        url = str(req.url)
+        if "pushplus" in url:
+            return httpx.Response(200, json={"code": 200})
+        if "wxpusher" in url:
+            return httpx.Response(200, json={"code": 1000})
+        if "qyapi.weixin" in url:
+            return httpx.Response(200, json={"errcode": 0})
+        return httpx.Response(200, json={"code": 0})
+
+    transport = httpx.MockTransport(handler)
+    state_file = tmp_path / "notify_state.json"
+
+    idle_signal = {
+        "signal_id": "2026-12-18|HOLD_DEFENSIVE|B:|S:|R:",
+        "latest_trade_date": "2026-12-18",
+        "has_trade_action": False,
+        "summary_title": "【M3空窗期】2026-12-18",
+        "summary_markdown": "**空窗期**",
+    }
+    action_signal = {
+        "signal_id": "2026-12-21|ENTER_M3_PANIC|B:600519|S:|R:",
+        "latest_trade_date": "2026-12-21",
+        "has_trade_action": True,
+        "summary_title": "【M3买入提醒】2026-12-21",
+        "summary_markdown": "**买入 600519**",
+    }
+
+    # 1. No channels configured
+    res_none = dispatch_notifications(idle_signal, state_path=state_file, env={})
+    assert res_none["sent"] == []
+    assert calls == []
+
+    env = {
+        "OPENCLAW_WEBHOOK_URL": "https://claw.example.com/hook",
+        "OPENCLAW_WEBHOOK_TOKEN": "tok-123",
+        "SERVERCHAN_SENDKEY": "sctp12345tabc",
+        "PUSHPLUS_TOKEN": "pp-tok",
+        "WXPUSHER_APP_TOKEN": "AT_xxx",
+        "WXPUSHER_UID": "UID_xxx",
+        "WECOM_WEBHOOK_URL": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=k",
+        "FEISHU_WEBHOOK_URL": "https://open.feishu.cn/open-apis/bot/v2/hook/h",
+    }
+    assert _serverchan_url("SCT999") == "https://sctapi.ftqq.com/SCT999.send"
+    assert _serverchan_url("sctp12345tabc") == "https://12345.push.ft07.com/send/sctp12345tabc.send"
+
+    with httpx.Client(transport=transport) as client:
+        # 2. action_only skips idle signal
+        r_skip = dispatch_notifications(idle_signal, state_path=state_file, env=env, mode="action_only", client=client)
+        assert r_skip["sent"] == []
+        assert len(r_skip["skipped"]) == 6
+        assert calls == []
+
+        # 3. action signal sends to all 6 channels
+        r_send = dispatch_notifications(action_signal, state_path=state_file, env=env, mode="action_only", client=client)
+        assert len(r_send["sent"]) == 6
+        assert len(calls) == 6
+        claw_call = next(c for c in calls if "claw.example.com" in c[0])
+        assert claw_call[2].get("authorization") == "Bearer tok-123"
+        assert claw_call[1]["signal"]["signal_id"] == action_signal["signal_id"]
+
+        # 4. Duplicate signal_id is skipped per channel
+        r_dup = dispatch_notifications(action_signal, state_path=state_file, env=env, mode="daily", client=client)
+        assert r_dup["sent"] == []
+        assert len(r_dup["skipped"]) == 6
+        assert len(calls) == 6
+
+        # 5. force=True bypasses dedup & mode
+        r_force = dispatch_notifications(idle_signal, state_path=state_file, env=env, mode="action_only", force=True, client=client)
+        assert len(r_force["sent"]) == 6
+        assert len(calls) == 12
