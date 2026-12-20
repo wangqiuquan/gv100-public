@@ -150,6 +150,23 @@ export interface FocusStrategy {
   curve: Array<{ d: string; nav: number }>;
 }
 
+export interface SpotPriceItem {
+  symbol: string;
+  code: string;
+  name: string;
+  date: string;
+  close: number;
+  currency: 'CNY' | 'USD';
+  lot_size: number;
+  market: 'CN' | 'US';
+  adjusted_fallback?: boolean;
+}
+
+export interface FxSpot {
+  date: string;
+  rate: number;
+}
+
 export interface SnapshotData {
   meta: {
     generated_at: string;
@@ -168,6 +185,8 @@ export interface SnapshotData {
     aligned: boolean;
   };
   etf_spot_prices: Record<'159259' | '159263', { date: string; close: number; name: string }>;
+  spot_prices?: Record<string, SpotPriceItem>;
+  fx_usdcny?: FxSpot | null;
   gv100: {
     etf_basis: GvBasisPack;
     index_basis: GvBasisPack;

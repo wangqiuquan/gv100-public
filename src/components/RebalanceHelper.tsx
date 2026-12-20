@@ -5,9 +5,10 @@ import { daysUntil, fmtPct, retTone } from '../format';
 interface Props {
   pack: GvBasisPack;
   spotPrices: SnapshotData['etf_spot_prices'];
+  onOpenPlanner?: () => void;
 }
 
-export function RebalanceHelper({ pack, spotPrices }: Props) {
+export function RebalanceHelper({ pack, spotPrices, onOpenPlanner }: Props) {
   const [capital, setCapital] = useState<number>(100000);
   const m = pack.rebalance_assistant.monthly_5050;
   const q = pack.rebalance_assistant.quarterly_5050;
@@ -53,6 +54,11 @@ export function RebalanceHelper({ pack, spotPrices }: Props) {
           <h2>50/50 定期再平衡助手</h2>
           <p className="card-desc">追踪自上次月末 / 季末调仓后的实际权重漂移（严格按收盘价计算）。</p>
         </div>
+        {onOpenPlanner && (
+          <button type="button" className="btn-ghost" onClick={onOpenPlanner}>
+            发工资加仓 / 结合已有持仓计算 →
+          </button>
+        )}
       </div>
 
       <div className="grid-2">

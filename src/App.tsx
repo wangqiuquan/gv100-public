@@ -7,15 +7,23 @@ import { PerformanceChart } from './components/PerformanceChart';
 import { SwitchTimeline } from './components/SwitchTimeline';
 import { MarketRegimeStrip } from './components/MarketRegimeStrip';
 import { FocusMonitorBoard } from './components/FocusMonitorBoard';
+import { CashInflowPlanner } from './components/CashInflowPlanner';
 import { DisclaimerFooter } from './components/DisclaimerFooter';
 
-type MainTab = 'gv100' | 'focus';
+type MainTab = 'gv100' | 'focus' | 'planner';
 
 export function App() {
   const [data, setData] = useState<SnapshotData | null>(null);
   const [error, setError] = useState<string>('');
   const [mainTab, setMainTab] = useState<MainTab>('gv100');
   const [basis, setBasis] = useState<BasisKey>('etf_basis');
+  const [plannerStrategyId, setPlannerStrategyId] = useState<string>('GV100_5050_M');
+
+  const openPlanner = (strategyId: string) => {
+    setPlannerStrategyId(strategyId);
+    setMainTab('planner');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -84,6 +92,13 @@ export function App() {
             >
               实盘精选（{data.focus_strategies.length}只）
             </button>
+            <button
+              type="button"
+              className={`nav-tab ${mainTab === 'planner' ? 'active' : ''}`}
+              onClick={() => setMainTab('planner')}
+            >
+              发工资 / 加仓计算
+            </button>
           </nav>
 
           <div className="freshness-pill tabular">
@@ -126,7 +141,11 @@ export function App() {
               onSwitchBasis={setBasis}
             />
 
-            <RebalanceHelper pack={activePack} spotPrices={data.etf_spot_prices} />
+            <RebalanceHelper
+              pack={activePack}
+              spotPrices={data.etf_spot_prices}
+              onOpenPlanner={() => openPlanner('GV100_5050_M')}
+            />
 
             <PerformanceChart
               activeBasis={basis}
@@ -138,10 +157,17 @@ export function App() {
 
             <MarketRegimeStrip regime={data.market_regime} />
           </>
-        ) : (
+        ) : mainTab === 'focus' ? (
           <FocusMonitorBoard
             strategies={data.focus_strategies}
             usFetchErrors={data.meta.us_fetch_errors}
+            onOpenPlanner={openPlanner}
+          />
+        ) : (
+          <CashInflowPlanner
+            data={data}
+            initialStrategyId={plannerStrategyId}
+            onSelectStrategyId={setPlannerStrategyId}
           />
         )}
       </main>

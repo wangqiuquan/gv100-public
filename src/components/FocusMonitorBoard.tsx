@@ -5,6 +5,7 @@ import { fmtNum, fmtPct, retTone } from '../format';
 interface Props {
   strategies: FocusStrategy[];
   usFetchErrors: Record<string, string>;
+  onOpenPlanner?: (strategyId: string) => void;
 }
 
 const RANGE_OPTIONS = [
@@ -14,7 +15,7 @@ const RANGE_OPTIONS = [
   { id: 'all', label: '全部', days: 0 },
 ] as const;
 
-export function FocusMonitorBoard({ strategies, usFetchErrors }: Props) {
+export function FocusMonitorBoard({ strategies, usFetchErrors, onOpenPlanner }: Props) {
   const [selectedId, setSelectedId] = useState<string>(strategies[0]?.id ?? '');
   const [rangeId, setRangeId] = useState<(typeof RANGE_OPTIONS)[number]['id']>('1y');
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -121,17 +122,28 @@ export function FocusMonitorBoard({ strategies, usFetchErrors }: Props) {
                 {selected.summary} · 最新行情 {selected.latest_date} · 上次调仓 {selected.last_switch_date}
               </p>
             </div>
-            <div className="segmented">
-              {RANGE_OPTIONS.map((r) => (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              {onOpenPlanner && (
                 <button
-                  key={r.id}
                   type="button"
-                  className={rangeId === r.id ? 'active' : ''}
-                  onClick={() => { setRangeId(r.id); setHoverIdx(null); }}
+                  className="btn-ghost"
+                  onClick={() => onOpenPlanner(selected.id)}
                 >
-                  {r.label}
+                  计算该策略发工资怎么买 →
                 </button>
-              ))}
+              )}
+              <div className="segmented">
+                {RANGE_OPTIONS.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    className={rangeId === r.id ? 'active' : ''}
+                    onClick={() => { setRangeId(r.id); setHoverIdx(null); }}
+                  >
+                    {r.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 

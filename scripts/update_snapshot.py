@@ -318,10 +318,87 @@ def fetch_yahoo(client: httpx.Client, symbol: str) -> pd.DataFrame:
         h_val = float(highs[i]) * scale if (i < len(highs) and highs[i] is not None and highs[i] > 0) else max(o_val, float(a))
         lo_val = float(lows[i]) * scale if (i < len(lows) and lows[i] is not None and lows[i] > 0) else min(o_val, float(a))
         dt = datetime.fromtimestamp(float(ts), tz=UTC).strftime("%Y-%m-%d")
-        rows.append({"trade_date": dt, "open": o_val, "high": h_val, "low": lo_val, "close": float(a)})
+        rows.append({"trade_date": dt, "open": o_val, "high": h_val, "low": lo_val, "close": float(a), "raw_close": float(c)})
     df = pd.DataFrame(rows).drop_duplicates(subset=["trade_date"], keep="last").sort_values("trade_date").reset_index(drop=True)
     validate_ohlc(df, symbol, max_daily_jump=0.50 if symbol in {"TQQQ", "SOXL"} else 0.35)
     return df
+
+
+def fetch_usdcny_spot(client: httpx.Client) -> dict[str, Any] | None:
+    """Fetch latest USD/CNY reference rate from Yahoo public chart endpoint."""
+    try:
+        url = (
+            "https://query1.finance.yahoo.com/v8/finance/chart/USDCNY=X"
+            "?range=1mo&interval=1d"
+        )
+        resp = _http_get_with_retry(client, url, retries=2)
+        res_list = ((resp.json().get("chart") or {}).get("result")) or []
+        if not res_list:
+            return None
+        item = res_list[0]
+        timestamps = item.get("timestamp") or []
+        closes = (((item.get("indicators") or {}).get("quote") or [{}])[0]).get("close") or []
+        latest: tuple[str, float] | None = None
+        for ts, c in zip(timestamps, closes):
+            if c is None or float(c) <= 0 or not math.isfinite(float(c)):
+                continue
+            dt = datetime.fromtimestamp(float(ts), tz=UTC).strftime("%Y-%m-%d")
+            latest = (dt, round(float(c), 4))
+        if latest is None:
+            return None
+        return {"date": latest[0], "rate": latest[1]}
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def build_spot_prices(
+    cn_unadj_dfs: dict[str, pd.DataFrame],
+    cn_adj_dfs: dict[str, pd.DataFrame],
+    us_dfs: dict[str, pd.DataFrame],
+    *,
+    adjusted_fallback_symbols: set[str] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Build unadjusted spot quote map for order/lot calculation (CN: 100-lot CNY, US: 1-share USD)."""
+    fallback = adjusted_fallback_symbols or set()
+    spot_prices: dict[str, dict[str, Any]] = {}
+    for sym in FOCUS_CN_SECIDS:
+        src_df = cn_unadj_dfs.get(sym)
+        used_fallback = False
+        if src_df is None or src_df.empty:
+            src_df = cn_adj_dfs.get(sym)
+            used_fallback = True
+        if src_df is None or src_df.empty:
+            continue
+        code = sym[4:] if sym.startswith(("USHJ", "USZJ")) else sym
+        item: dict[str, Any] = {
+            "symbol": sym,
+            "code": code,
+            "name": ETF_NAMES.get(sym, sym),
+            "date": str(src_df["trade_date"].iloc[-1]),
+            "close": round(float(src_df["close"].iloc[-1]), 4),
+            "currency": "CNY",
+            "lot_size": 100,
+            "market": "CN",
+        }
+        if used_fallback or sym in fallback:
+            item["adjusted_fallback"] = True
+        spot_prices[sym] = item
+
+    for sym, df in us_dfs.items():
+        if df is None or df.empty:
+            continue
+        px_col = "raw_close" if "raw_close" in df.columns else "close"
+        spot_prices[sym] = {
+            "symbol": sym,
+            "code": sym,
+            "name": ETF_NAMES.get(sym, sym),
+            "date": str(df["trade_date"].iloc[-1]),
+            "close": round(float(df[px_col].iloc[-1]), 4),
+            "currency": "USD",
+            "lot_size": 1,
+            "market": "US",
+        }
+    return spot_prices
 
 
 # ---------------------------------------------------------------------------
@@ -1164,10 +1241,28 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
     etf_g_unadj = fetch_cn_etf(client, "USZJ159259", "0.159259", fqt=0, beg_compact="20250101", end_compact=end_compact, state=fetch_state)
     etf_v_unadj = fetch_cn_etf(client, "USZJ159263", "0.159263", fqt=0, beg_compact="20250101", end_compact=end_compact, state=fetch_state)
     etf_513100_unadj = fetch_cn_etf(client, "USHJ513100", "1.513100", fqt=0, beg_compact="20180101", end_compact=end_compact, state=fetch_state)
+    # Recent unadjusted quotes (last 45 days) for all remaining CN ETFs (order/lot calculator)
+    cn_unadj_dfs: dict[str, pd.DataFrame] = {
+        "USZJ159259": etf_g_unadj,
+        "USZJ159263": etf_v_unadj,
+        "USHJ513100": etf_513100_unadj,
+    }
+    cn_unadj_fallback: set[str] = set()
+    beg_spot = (now_bj - timedelta(days=45)).strftime("%Y%m%d")
+    for sym, secid in FOCUS_CN_SECIDS.items():
+        if sym in cn_unadj_dfs:
+            continue
+        try:
+            cn_unadj_dfs[sym] = fetch_cn_etf(
+                client, sym, secid, fqt=0, beg_compact=beg_spot, end_compact=end_compact, state=fetch_state
+            )
+        except Exception:  # noqa: BLE001
+            cn_unadj_dfs[sym] = cn_dfs[sym]
+            cn_unadj_fallback.add(sym)
     nav_513100 = fetch_513100_nav_map(client)
     t2_prem_513100 = _causal_t2_prem_map(etf_513100_unadj, nav_513100)
 
-    # 3. Public Yahoo Finance US ETFs (for B2_5 / B2_4 / PAA)
+    # 3. Public Yahoo Finance US ETFs (for B2_5 / B2_4 / PAA) + USD/CNY reference rate
     us_dfs: dict[str, pd.DataFrame] = {}
     us_errors: dict[str, str] = {}
     for sym in US_SYMBOLS:
@@ -1175,6 +1270,8 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
             us_dfs[sym] = fetch_yahoo(client, sym)
         except Exception as exc:  # noqa: BLE001
             us_errors[sym] = type(exc).__name__
+    fx_usdcny = fetch_usdcny_spot(client)
+    spot_prices = build_spot_prices(cn_unadj_dfs, cn_dfs, us_dfs, adjusted_fallback_symbols=cn_unadj_fallback)
 
     # 4. Run GV100 on BOTH ETF basis (primary default) & Index basis (supplementary ref)
     etf_basis = run_gv100_basis(
@@ -1288,6 +1385,8 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
             "159259": {"date": str(etf_g_unadj["trade_date"].iloc[-1]), "close": round(float(etf_g_unadj["close"].iloc[-1]), 4), "name": "成长ETF易方达"},
             "159263": {"date": str(etf_v_unadj["trade_date"].iloc[-1]), "close": round(float(etf_v_unadj["close"].iloc[-1]), 4), "name": "价值ETF易方达"},
         },
+        "spot_prices": spot_prices,
+        "fx_usdcny": fx_usdcny,
         "gv100": {
             "etf_basis": etf_basis,
             "index_basis": index_basis,

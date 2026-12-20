@@ -16,7 +16,7 @@ SNAPSHOT_PATH = APP_ROOT / "public" / "data" / "gv100-snapshot.json"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from update_snapshot import run_gv100_basis, validate_ohlc, write_snapshot_atomic
+from update_snapshot import build_spot_prices, run_gv100_basis, validate_ohlc, write_snapshot_atomic
 
 
 def test_snapshot_schema_and_all_10_strategies() -> None:
@@ -88,3 +88,41 @@ def test_fail_closed_guard_preserves_existing_snapshot(tmp_path: Path) -> None:
     bad_df = pd.DataFrame({"trade_date": ["2026-01-01", "2026-01-02"], "open": [1.0, -2.0], "close": [1.0, 1.0]})
     with pytest.raises(ValueError, match="non-positive"):
         validate_ohlc(bad_df, "TEST")
+
+
+def test_build_spot_prices_uses_unadjusted_quotes_and_lot_sizes() -> None:
+    cn_unadj = {
+        "USZJ159259": pd.DataFrame({"trade_date": ["2026-12-18"], "close": [0.877]}),
+    }
+    cn_adj = {
+        "USZJ159259": pd.DataFrame({"trade_date": ["2026-12-18"], "close": [1.023]}),
+        "USHJ510300": pd.DataFrame({"trade_date": ["2026-12-18"], "close": [4.112]}),
+    }
+    us_dfs = {
+        "TLT": pd.DataFrame({"trade_date": ["2026-12-18"], "close": [87.5], "raw_close": [90.25]}),
+    }
+    spot = build_spot_prices(cn_unadj, cn_adj, us_dfs)
+    assert spot["USZJ159259"]["close"] == 0.877
+    assert spot["USZJ159259"]["currency"] == "CNY"
+    assert spot["USZJ159259"]["lot_size"] == 100
+    assert spot["USZJ159259"]["code"] == "159259"
+    assert "adjusted_fallback" not in spot["USZJ159259"]
+
+    assert spot["USHJ510300"]["close"] == 4.112
+    assert spot["USHJ510300"]["adjusted_fallback"] is True
+
+    assert spot["TLT"]["close"] == 90.25
+    assert spot["TLT"]["currency"] == "USD"
+    assert spot["TLT"]["lot_size"] == 1
+    assert spot["TLT"]["market"] == "US"
+
+
+def test_snapshot_exports_spot_prices_and_optional_fx() -> None:
+    data = json.loads(SNAPSHOT_PATH.read_text(encoding="utf-8"))
+    spot = data.get("spot_prices") or {}
+    assert "USZJ159259" in spot and spot["USZJ159259"]["lot_size"] == 100
+    assert "USZJ159263" in spot and spot["USZJ159263"]["currency"] == "CNY"
+    assert "USHJ511010" in spot and "USHJ518880" in spot
+    fx = data.get("fx_usdcny")
+    if fx is not None:
+        assert fx["rate"] > 0 and len(fx["date"]) == 10
