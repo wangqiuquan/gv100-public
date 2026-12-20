@@ -1,3 +1,10 @@
 {
-  "channels": {}
+  "channels": {
+    "serverchan": {
+      "last_signal_id": "2026-12-18|HOLD_DEFENSIVE|B:|S:|R:",
+      "last_trade_date": "2026-12-18",
+      "last_sent_at": "2026-12-20T23:27:39+08:00",
+      "last_status": "code=0"
+    }
+  }
 }
