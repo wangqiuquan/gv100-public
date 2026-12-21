@@ -9,6 +9,7 @@ interface Props {
 
 const ETF_LABELS: Record<string, string> = {
   USHJ511010: '国债ETF(511010)',
+  USHJ511220: '城投债ETF(511220)',
   USHJ518880: '黄金ETF(518880)',
   USHJ513100: '纳指ETF(513100)',
 };
@@ -16,7 +17,7 @@ const ETF_LABELS: Record<string, string> = {
 const REASON_SHORT: Record<string, string> = {
   BREADTH_NORM: '宽度修复',
   THESIS_INVALID: '基本面证伪',
-  CATASTROPHIC_STOP: '-25%熔断',
+  CATASTROPHIC_STOP: '极端熔断',
   MAX_HOLD: '35日到期',
   DELIST: '退市清算',
 };
@@ -26,20 +27,59 @@ function fmtPct(v: number, digits = 2): string {
 }
 
 export function M3SniperBoard({ data, klines }: Props) {
-  const [stratId, setStratId] = useState<string>(data.selected_strategies[1] || data.selected_strategies[0]);
+  const groups = useMemo(() => {
+    if (data.strategy_groups && data.strategy_groups.length > 0) return data.strategy_groups;
+    return [
+      {
+        id: 'standard' as const,
+        label: '标准版 · 10只（3套）',
+        short_label: '标准 10只',
+        default_strategy_id: data.selected_strategies[1] || data.selected_strategies[0],
+        default_capital: 200000,
+        max_slots: 10,
+        strategy_ids: data.selected_strategies,
+      },
+    ];
+  }, [data.strategy_groups, data.selected_strategies]);
+
+  const initialGroup = groups[0];
+  const [groupId, setGroupId] = useState<string>(initialGroup.id);
+  const [stratId, setStratId] = useState<string>(initialGroup.default_strategy_id || data.selected_strategies[0]);
   const [rangeKey, setRangeKey] = useState<'all' | '3y' | '1y'>('all');
-  const [capitalInput, setCapitalInput] = useState<string>('200000');
+  const [capitalInput, setCapitalInput] = useState<string>(String(initialGroup.default_capital));
   const [copied, setCopied] = useState(false);
   const [viewMode, setViewMode] = useState<'live' | 'history'>(() =>
-    data.strategies[data.selected_strategies[0]]?.held_stocks.length > 0 ? 'live' : 'history'
+    data.strategies[initialGroup.default_strategy_id || data.selected_strategies[0]]?.held_stocks.length > 0 ? 'live' : 'history'
   );
   const [selectedCampaignId, setSelectedCampaignId] = useState<string>('all');
   const [selectedKlineKey, setSelectedKlineKey] = useState<string>('');
 
-  const strat = data.strategies[stratId];
+  const activeGroup = groups.find((g) => g.id === groupId) || groups[0];
+  const strat = data.strategies[stratId] || data.strategies[activeGroup.default_strategy_id] || data.strategies[data.selected_strategies[0]];
   const bench = strat.benchmark_id ? data.benchmarks[strat.benchmark_id] : null;
   const latestBreadthPct = data.breadth.latest_pct_above_ma20 * 100;
-  const releaseDate = data.meta.release_date;
+  const releaseDate = strat.release_date || data.meta.release_date;
+  const maxSlots = strat.max_slots || activeGroup.max_slots || 10;
+  const stopPctLabel = Math.round((strat.catastrophic_stop_pct ?? (strat.group === 'standard' || !strat.group ? 0.25 : 0.20)) * 100);
+  const reasonLabel = (r: string) => (r === 'CATASTROPHIC_STOP' ? `-${stopPctLabel}%熔断` : REASON_SHORT[r] || r);
+  const cashCurveSource = (strat.cash_baseline_id && data.cash_baselines?.[strat.cash_baseline_id]) || data.cash_baseline_curve;
+  const cashBaselineLabel =
+    strat.group === 'small_5k'
+      ? 'S14 5千原版（0% 现金）'
+      : strat.group === 'small_10k'
+        ? 'S14 1万原版（0% 现金）'
+        : 'M3 原版（0% 现金）';
+
+  const handleSelectGroup = (gid: string) => {
+    const nextGrp = groups.find((g) => g.id === gid);
+    if (!nextGrp) return;
+    setGroupId(nextGrp.id);
+    setStratId(nextGrp.default_strategy_id);
+    setCapitalInput(String(nextGrp.default_capital));
+    setSelectedKlineKey('');
+    setSelectedCampaignId('all');
+    setViewMode(data.strategies[nextGrp.default_strategy_id]?.held_stocks.length > 0 ? 'live' : 'history');
+  };
 
   // Compute filtered equity curves
   const chartData = useMemo(() => {
@@ -56,7 +96,7 @@ export function M3SniperBoard({ data, klines }: Props) {
     const slicedMain = main.filter((p) => p[0] >= cutoffDate);
     if (slicedMain.length < 2) return null;
     const baseNav = slicedMain[0][1];
-    const cashMap = new Map(data.cash_baseline_curve.map((p) => [p[0], p[1]]));
+    const cashMap = new Map(cashCurveSource.map((p) => [p[0], p[1]]));
     const benchMap = new Map((bench?.curve || []).map((p) => [p[0], p[1]]));
     const cashBase = cashMap.get(slicedMain[0][0]) || baseNav;
     const benchBase = benchMap.get(slicedMain[0][0]) || baseNav;
@@ -119,7 +159,7 @@ export function M3SniperBoard({ data, klines }: Props) {
       relAfterEnd,
       yTicks,
     };
-  }, [strat, bench, data.cash_baseline_curve, rangeKey, releaseDate]);
+  }, [strat, bench, cashCurveSource, rangeKey, releaseDate]);
 
   // Compute filtered trades list
   const visibleTrades = useMemo(() => {
@@ -196,27 +236,55 @@ export function M3SniperBoard({ data, klines }: Props) {
     return `${activeMarker.symbol}|${activeMarker.entryDate}|${activeMarker.exitDate}`;
   }, [activeMarker, data.meta.latest_trade_date]);
 
-  // Position sizing helper
+  // Position sizing helper (supports 1 / 2 / 10 slots + exact 100-share ETF lot sizing)
   const capital = Math.max(0, Number(capitalInput) || 0);
   const orderPlanLines = useMemo(() => {
     if (strat.action.queued_buys.length > 0) {
-      const slot = capital / 10;
+      const slot = capital / maxSlots;
       return strat.action.queued_buys.map((q) => {
         const shares = Math.floor(slot / (q.close * 100)) * 100;
-        return `${q.name}(${q.symbol.slice(3)}) 买入 ${shares} 股 @≈¥${q.close.toFixed(2)} (目标 ¥${Math.round(slot).toLocaleString()})`;
+        const note = shares > 0 ? `买入 ${shares} 股 @≈¥${q.close.toFixed(2)}` : `⚠ 预算不足1手（1手约 ¥${Math.round(q.close * 100).toLocaleString()}）`;
+        return `${q.name}(${q.symbol.slice(3)}) ${note} (单槽目标 ¥${Math.round(slot).toLocaleString()})`;
       });
     }
     if (strat.held_stocks.length > 0) {
-      const slot = capital / 10;
+      const slot = capital / maxSlots;
       return strat.held_stocks.map((h) => {
         const shares = Math.floor(slot / (h.current_px * 100)) * 100;
-        return `${h.name}(${h.symbol.slice(3)}) ${h.queued_sell_reason ? '明日卖出' : '继续持有'} ${shares} 股 (现价 ¥${h.current_px.toFixed(2)})`;
+        const act = h.queued_sell_reason ? '明日卖出' : '继续持有';
+        return shares > 0
+          ? `${h.name}(${h.symbol.slice(3)}) ${act} ${shares} 股 (现价 ¥${h.current_px.toFixed(2)})`
+          : `${h.name}(${h.symbol.slice(3)}) ${act} (现价 ¥${h.current_px.toFixed(2)} · 预算不足1手)`;
       });
     }
-    return Object.entries(strat.target_weights).map(([sym, w]) => {
-      return `${ETF_LABELS[sym] || sym} 目标仓位 ${(w * 100).toFixed(0)}% (约 ¥${Math.round(capital * w).toLocaleString()})`;
+    const entries = Object.entries(strat.target_weights);
+    if (entries.length === 0) {
+      return [`空仓现金保留 ¥${Math.round(capital).toLocaleString()}（无防守 ETF 底仓）`];
+    }
+    const spotMap = data.etf_latest_prices || {};
+    let allocated = 0;
+    const lines = entries.map(([sym, w]) => {
+      const tgt = capital * w;
+      const rawPx = spotMap[sym]?.close;
+      const label = ETF_LABELS[sym] || sym;
+      if (rawPx && rawPx > 0) {
+        const lots = Math.floor(tgt / (rawPx * 100));
+        const shares = lots * 100;
+        const est = shares * rawPx;
+        allocated += est;
+        if (lots > 0) {
+          return `${label} 买入 ${lots} 手 (${shares}股) @≈¥${rawPx.toFixed(3)} · 约 ¥${Math.round(est).toLocaleString()} (目标 ${(w * 100).toFixed(0)}%)`;
+        }
+        return `${label} 目标 ${(w * 100).toFixed(0)}% (¥${Math.round(tgt).toLocaleString()}) · ⚠ 1手约 ¥${Math.round(rawPx * 100).toLocaleString()}，资金不足1手`;
+      }
+      return `${label} 目标仓位 ${(w * 100).toFixed(0)}% (约 ¥${Math.round(tgt).toLocaleString()})`;
     });
-  }, [strat, capital]);
+    if (allocated > 0) {
+      const remain = Math.max(0, capital - allocated);
+      lines.push(`合计已配 ≈¥${Math.round(allocated).toLocaleString()} · 剩余零钱现金 ≈¥${Math.round(remain).toLocaleString()}`);
+    }
+    return lines;
+  }, [strat, capital, maxSlots, data.etf_latest_prices]);
 
   const handleCopy = () => {
     const header = `【${strat.title} · ${data.meta.latest_trade_date}】${strat.action.label}\n总资金 ¥${capital.toLocaleString()}\n`;
@@ -232,7 +300,9 @@ export function M3SniperBoard({ data, klines }: Props) {
       <section className={`card m3-hero m3-hero-${strat.action.code.toLowerCase()}`}>
         <div className="m3-hero-top">
           <div>
-            <div className="eyebrow">纯沪深主板 · 零紧止损冰点狙击 · 发布日 {releaseDate}</div>
+            <div className="eyebrow">
+              纯沪深主板 · {maxSlots}槽冰点狙击 · {(strat.min_commission ?? 5) === 0 ? '免最低5元佣金' : '标准万2.5最低5元'} · -{stopPctLabel}%熔断 · 发布日 {releaseDate}
+            </div>
             <h2 className="m3-action-heading">{strat.action.label}</h2>
             <p className="m3-action-detail">{strat.action.detail}</p>
           </div>
@@ -264,11 +334,34 @@ export function M3SniperBoard({ data, klines }: Props) {
         </div>
       </section>
 
-      {/* 2. 3-Strategy Selector Cards */}
+      {/* 2. Capital-Tier Segmented Selector + 3-Strategy Cards */}
+      {groups.length > 1 && (
+        <div className="basis-bar">
+          <div className="segmented" role="group" aria-label="资金体量分组切换">
+            {groups.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                className={groupId === g.id ? 'active' : ''}
+                onClick={() => handleSelectGroup(g.id)}
+              >
+                {g.label}
+              </button>
+            ))}
+          </div>
+          <span className="card-desc tabular">
+            {activeGroup.id === 'standard'
+              ? '标准版 10 槽（空窗期 511010/518880/513100）'
+              : `小资金 ${activeGroup.max_slots} 槽（免最低5元 · 空窗期 511220 城投债一手约 ¥${Math.round((data.etf_latest_prices?.USHJ511220?.close || 10.1) * 100)}）`}
+          </span>
+        </div>
+      )}
+
       <section className="m3-strat-grid">
-        {data.selected_strategies.map((sid) => {
+        {activeGroup.strategy_ids.map((sid) => {
           const s = data.strategies[sid];
-          const active = sid === stratId;
+          if (!s) return null;
+          const active = sid === strat.id;
           return (
             <button
               key={sid}
@@ -376,7 +469,7 @@ export function M3SniperBoard({ data, klines }: Props) {
             </svg>
             <div className="m3-kline-legend">
               <span><i style={{ background: '#b45309' }} /> {strat.title}</span>
-              <span><i style={{ background: '#0d9488' }} /> M3 原版（0% 现金）</span>
+              <span><i style={{ background: '#0d9488' }} /> {cashBaselineLabel}</span>
               {bench && <span><i style={{ background: '#94a3b8' }} /> 纯防守底仓基准</span>}
               <span><i style={{ background: '#d97706' }} /> 发布日实盘前向起点</span>
             </div>
@@ -406,8 +499,8 @@ export function M3SniperBoard({ data, klines }: Props) {
               资金（元）
               <input
                 type="number"
-                min="10000"
-                step="10000"
+                min="1000"
+                step={activeGroup.id === 'standard' ? '10000' : '1000'}
                 value={capitalInput}
                 onChange={(e) => setCapitalInput(e.target.value)}
                 className="m3-cap-input tabular"
@@ -507,7 +600,7 @@ export function M3SniperBoard({ data, klines }: Props) {
                       <td>¥{h.current_px.toFixed(2)}</td>
                       <td>{h.hold_days} 天</td>
                       <td className={h.unrealized_ret_pct >= 0 ? 'up' : 'down'}>{fmtPct(h.unrealized_ret_pct)}</td>
-                      <td>{h.queued_sell_reason ? `明日卖出(${REASON_SHORT[h.queued_sell_reason] || h.queued_sell_reason})` : '持有待修复'}</td>
+                      <td>{h.queued_sell_reason ? `明日卖出(${reasonLabel(h.queued_sell_reason)})` : '持有待修复'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -539,7 +632,7 @@ export function M3SniperBoard({ data, klines }: Props) {
                     <td>¥{t.entry_px.toFixed(2)} → ¥{t.exit_px.toFixed(2)}</td>
                     <td>{t.hold_days}天</td>
                     <td className={t.net_ret_pct >= 0 ? 'up' : 'down'}><strong>{fmtPct(t.net_ret_pct)}</strong></td>
-                    <td>{REASON_SHORT[t.reason] || t.reason}</td>
+                    <td>{reasonLabel(t.reason)}</td>
                   </tr>
                 ))}
               </tbody>

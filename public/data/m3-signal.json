@@ -1,7 +1,7 @@
 {
-  "schema_version": 1,
-  "signal_id": "2026-12-18|HOLD_DEFENSIVE|B:|S:|R:",
-  "generated_at": "2026-12-20T23:09:47+08:00",
+  "schema_version": 2,
+  "signal_id": "2026-12-18|HOLD_DEFENSIVE|B:|S:|R:|S10:HOLD_DEFENSIVE:|S5:HOLD_DEFENSIVE:",
+  "generated_at": "2026-12-21T09:40:28+08:00",
   "latest_trade_date": "2026-12-18",
   "release_date": "2026-12-20",
   "dashboard_url": "https://wangqiuquan.github.io/gv100-public/#m3",
@@ -20,10 +20,71 @@
   "queued_buys": [],
   "queued_sells": [],
   "held_stocks": [],
+  "small_capital_10k": {
+    "ref_id": "S14_10K_CB70_G30",
+    "capital": 10000.0,
+    "max_slots": 2,
+    "action_code": "HOLD_DEFENSIVE",
+    "latest_nav": 5.5679,
+    "queued_buys": [],
+    "queued_sells": [],
+    "held_count": 0,
+    "held_summary": [],
+    "rebalance_ids": [],
+    "idle_etf_lots": [
+      {
+        "code": "511220",
+        "name": "城投债ETF",
+        "weight_pct": 70.0,
+        "lots": 6,
+        "shares": 600,
+        "est_cny": 6063.0
+      },
+      {
+        "code": "518880",
+        "name": "黄金ETF",
+        "weight_pct": 30.0,
+        "lots": 3,
+        "shares": 300,
+        "est_cny": 2257.0
+      }
+    ]
+  },
+  "small_capital_5k": {
+    "ref_id": "S14_5K_CB70_G30",
+    "capital": 5000.0,
+    "max_slots": 1,
+    "action_code": "HOLD_DEFENSIVE",
+    "latest_nav": 6.6483,
+    "queued_buys": [],
+    "queued_sells": [],
+    "held_count": 0,
+    "held_summary": [],
+    "rebalance_ids": [],
+    "idle_etf_lots": [
+      {
+        "code": "511220",
+        "name": "城投债ETF",
+        "weight_pct": 70.0,
+        "lots": 3,
+        "shares": 300,
+        "est_cny": 3032.0
+      },
+      {
+        "code": "518880",
+        "name": "黄金ETF",
+        "weight_pct": 30.0,
+        "lots": 1,
+        "shares": 100,
+        "est_cny": 752.0
+      }
+    ]
+  },
   "rebalance_strategy_ids": [],
   "strategies": [
     {
       "id": "M3_BOND_100",
+      "group": "standard",
       "title": "M3 冰点狙击 × 国债 100%",
       "latest_nav": 3.20337,
       "action_code": "HOLD_DEFENSIVE",
@@ -35,6 +96,7 @@
     },
     {
       "id": "M3_BOND70_GOLD30",
+      "group": "standard",
       "title": "M3 冰点狙击 × 70债30金",
       "latest_nav": 3.38026,
       "action_code": "HOLD_DEFENSIVE",
@@ -47,6 +109,7 @@
     },
     {
       "id": "M3_BOND50_GOLD25_NDX25",
+      "group": "standard",
       "title": "M3 冰点狙击 × 50债25金25纳",
       "latest_nav": 4.40053,
       "action_code": "HOLD_DEFENSIVE",
@@ -57,8 +120,82 @@
       },
       "queued_etf_rebalance": false,
       "queued_etf_target": null
+    },
+    {
+      "id": "S14_5K_CASH",
+      "group": "small_5k",
+      "title": "S14 5千1槽 · 纯现金空窗",
+      "latest_nav": 4.25825,
+      "action_code": "HOLD_DEFENSIVE",
+      "defensive_weights": {},
+      "queued_etf_rebalance": false,
+      "queued_etf_target": null
+    },
+    {
+      "id": "S14_5K_CB70_G30",
+      "group": "small_5k",
+      "title": "S14 5千1槽 × 70城投债30金",
+      "latest_nav": 6.64834,
+      "action_code": "HOLD_DEFENSIVE",
+      "defensive_weights": {
+        "城投债ETF(511220)": 70.0,
+        "黄金ETF(518880)": 30.0
+      },
+      "queued_etf_rebalance": false,
+      "queued_etf_target": null
+    },
+    {
+      "id": "S14_5K_CB50_G25_N25",
+      "group": "small_5k",
+      "title": "S14 5千1槽 × 50城投债25金25纳",
+      "latest_nav": 8.13852,
+      "action_code": "HOLD_DEFENSIVE",
+      "defensive_weights": {
+        "城投债ETF(511220)": 50.0,
+        "黄金ETF(518880)": 25.0,
+        "纳指ETF(513100)": 25.0
+      },
+      "queued_etf_rebalance": false,
+      "queued_etf_target": null
+    },
+    {
+      "id": "S14_10K_CASH",
+      "group": "small_10k",
+      "title": "S14 1万2槽 · 纯现金空窗",
+      "latest_nav": 3.56971,
+      "action_code": "HOLD_DEFENSIVE",
+      "defensive_weights": {},
+      "queued_etf_rebalance": false,
+      "queued_etf_target": null
+    },
+    {
+      "id": "S14_10K_CB70_G30",
+      "group": "small_10k",
+      "title": "S14 1万2槽 × 70城投债30金",
+      "latest_nav": 5.5679,
+      "action_code": "HOLD_DEFENSIVE",
+      "defensive_weights": {
+        "城投债ETF(511220)": 70.0,
+        "黄金ETF(518880)": 30.0
+      },
+      "queued_etf_rebalance": false,
+      "queued_etf_target": null
+    },
+    {
+      "id": "S14_10K_CB50_G25_N25",
+      "group": "small_10k",
+      "title": "S14 1万2槽 × 50城投债25金25纳",
+      "latest_nav": 6.85813,
+      "action_code": "HOLD_DEFENSIVE",
+      "defensive_weights": {
+        "城投债ETF(511220)": 50.0,
+        "黄金ETF(518880)": 25.0,
+        "纳指ETF(513100)": 25.0
+      },
+      "queued_etf_rebalance": false,
+      "queued_etf_target": null
     }
   ],
-  "summary_title": "【M3空窗期】2026-12-18 宽度 62.6% · 持有防守ETF",
-  "summary_markdown": "**【M3空窗期】2026-12-18 宽度 62.6% · 持有防守ETF**\n- 交易日：`2026-12-18`｜站上MA20宽度：**62.65%**（冰点线 `12%` / 收割线 `60%`）｜当日等权：`-0.31%`\n- 动作说明：暂未达到冰点（当前宽度 62.6%，距 12% 触发线还高 50.6pp），继续持有防守底仓。\n\n**三套策略最新净值与底仓配置：**\n- M3 冰点狙击 × 国债 100%：净值 `3.2034`（国债ETF(511010) 100%）\n- M3 冰点狙击 × 70债30金：净值 `3.3803`（国债ETF(511010) 70% / 黄金ETF(518880) 30%）\n- M3 冰点狙击 × 50债25金25纳：净值 `4.4005`（国债ETF(511010) 50% / 黄金ETF(518880) 25% / 纳指ETF(513100) 25%）\n\n查看K线与买卖点：https://wangqiuquan.github.io/gv100-public/#m3\n（仅作信号参考，未启用自动实盘交易）"
+  "summary_title": "【M3/S14空窗期】2026-12-18 宽度 62.6% · 持有防守ETF",
+  "summary_markdown": "**【M3/S14空窗期】2026-12-18 宽度 62.6% · 持有防守ETF**\n- 交易日：`2026-12-18`｜站上MA20宽度：**62.65%**（冰点线 `12%` / 收割线 `60%`）｜等权：`-0.31%`\n- 状态：暂未达到冰点（当前宽度 62.6%，距 12% 触发线还高 50.6pp），继续持有防守底仓。\n\n**1万·2槽推荐（S14_1B 70城投债+30金）**（净值 `5.5679`）\n- 空窗期底仓参考：511220城投债ETF 6手 / 518880黄金ETF 3手\n\n**5千·1槽推荐（S14_1B 70城投债+30金）**（净值 `6.6483`）\n- 空窗期底仓参考：511220城投债ETF 3手 / 518880黄金ETF 1手\n\n**标准版10槽 M3 动作：**\n- 空窗期持有 511010/518880/513100 防守底仓。\n\n**9套策略最新净值一览：**\n- M3 冰点狙击 × 国债 100%：`3.2034`\n- M3 冰点狙击 × 70债30金：`3.3803`\n- M3 冰点狙击 × 50债25金25纳：`4.4005`\n- S14 5千1槽 · 纯现金空窗：`4.2583`\n- S14 5千1槽 × 70城投债30金：`6.6483`\n- S14 5千1槽 × 50城投债25金25纳：`8.1385`\n- S14 1万2槽 · 纯现金空窗：`3.5697`\n- S14 1万2槽 × 70城投债30金：`5.5679`\n- S14 1万2槽 × 50城投债25金25纳：`6.8581`\n\n查看K线与手数计算：https://wangqiuquan.github.io/gv100-public/#m3\n（仅作信号参考，未启用自动实盘交易）"
 }

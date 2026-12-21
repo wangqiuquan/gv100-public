@@ -978,6 +978,588 @@
         "sz.000430": "2026-12-11",
         "sh.603173": "2026-12-11"
       }
+    },
+    "S14_5K_CASH": {
+      "as_of_date": "2026-12-18",
+      "cash": 21291.23,
+      "held_stocks": [],
+      "etf_held": {},
+      "etf_cost_basis": {},
+      "etf_last_mark": {},
+      "queued_sell_next": [],
+      "queued_buy_next": [],
+      "queued_etf_target_next": null,
+      "cur_campaign": null,
+      "forward_nav_points": [
+        [
+          "2026-12-08",
+          4.33871
+        ],
+        [
+          "2026-12-09",
+          4.33071
+        ],
+        [
+          "2026-12-10",
+          4.38831
+        ],
+        [
+          "2026-12-11",
+          4.25825
+        ],
+        [
+          "2026-12-14",
+          4.25825
+        ],
+        [
+          "2026-12-15",
+          4.25825
+        ],
+        [
+          "2026-12-16",
+          4.25825
+        ],
+        [
+          "2026-12-17",
+          4.25825
+        ],
+        [
+          "2026-12-18",
+          4.25825
+        ]
+      ],
+      "forward_closed_trades": [
+        {
+          "symbol": "sh.601899",
+          "name": "紫金矿业",
+          "pub_date": "2026-10-24",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 24.034,
+          "exit_px": 24.366,
+          "hold_days": 13,
+          "net_ret_pct": 1.28,
+          "net_pnl": 245.46,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sh.601899|2026-11-23|2026-12-11"
+        }
+      ],
+      "forward_closed_campaigns": [
+        {
+          "start_date": "2026-11-23",
+          "end_date": "2026-12-11",
+          "holding_bars": 13,
+          "n_trades": 1,
+          "campaign_ret_pct": 1.17,
+          "campaign_pnl": 245.46
+        }
+      ],
+      "forward_breadth_points": [],
+      "etf_realized_pnl": 0.0,
+      "last_exit_dates": {
+        "sh.601899": "2026-12-11"
+      }
+    },
+    "S14_5K_CB70_G30": {
+      "as_of_date": "2026-12-18",
+      "cash": 167.78,
+      "held_stocks": [],
+      "etf_held": {
+        "USHJ511220": 2300,
+        "USHJ518880": 1300
+      },
+      "etf_cost_basis": {
+        "USHJ511220": 23432.82168536375,
+        "USHJ518880": 9883.261872561476
+      },
+      "etf_last_mark": {
+        "USHJ511220": 10.128,
+        "USHJ518880": 7.5227
+      },
+      "queued_sell_next": [],
+      "queued_buy_next": [],
+      "queued_etf_target_next": null,
+      "cur_campaign": null,
+      "forward_nav_points": [
+        [
+          "2026-12-08",
+          6.82753
+        ],
+        [
+          "2026-12-09",
+          6.81453
+        ],
+        [
+          "2026-12-10",
+          6.90813
+        ],
+        [
+          "2026-12-11",
+          6.69677
+        ],
+        [
+          "2026-12-14",
+          6.68718
+        ],
+        [
+          "2026-12-15",
+          6.67798
+        ],
+        [
+          "2026-12-16",
+          6.67063
+        ],
+        [
+          "2026-12-17",
+          6.66372
+        ],
+        [
+          "2026-12-18",
+          6.64834
+        ]
+      ],
+      "forward_closed_trades": [
+        {
+          "symbol": "sh.601899",
+          "name": "紫金矿业",
+          "pub_date": "2026-10-24",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 24.034,
+          "exit_px": 24.366,
+          "hold_days": 13,
+          "net_ret_pct": 1.28,
+          "net_pnl": 398.87,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sh.601899|2026-11-23|2026-12-11"
+        }
+      ],
+      "forward_closed_campaigns": [
+        {
+          "start_date": "2026-11-23",
+          "end_date": "2026-12-11",
+          "holding_bars": 13,
+          "n_trades": 1,
+          "campaign_ret_pct": 1.21,
+          "campaign_pnl": 398.87
+        }
+      ],
+      "forward_breadth_points": [],
+      "etf_realized_pnl": 168.46,
+      "last_exit_dates": {
+        "sh.601899": "2026-12-11"
+      }
+    },
+    "S14_5K_CB50_G25_N25": {
+      "as_of_date": "2026-12-18",
+      "cash": 2017.39,
+      "held_stocks": [],
+      "etf_held": {
+        "USHJ511220": 1900,
+        "USHJ518880": 1300,
+        "USHJ513100": 900
+      },
+      "etf_cost_basis": {
+        "USHJ511220": 19357.54834877875,
+        "USHJ518880": 9883.261872561476,
+        "USHJ513100": 9374.801886449997
+      },
+      "etf_last_mark": {
+        "USHJ511220": 10.128,
+        "USHJ518880": 7.5227,
+        "USHJ513100": 10.725
+      },
+      "queued_sell_next": [],
+      "queued_buy_next": [],
+      "queued_etf_target_next": null,
+      "cur_campaign": null,
+      "forward_nav_points": [
+        [
+          "2026-12-08",
+          8.27747
+        ],
+        [
+          "2026-12-09",
+          8.26247
+        ],
+        [
+          "2026-12-10",
+          8.37047
+        ],
+        [
+          "2026-12-11",
+          8.1266
+        ],
+        [
+          "2026-12-14",
+          8.12518
+        ],
+        [
+          "2026-12-15",
+          8.1153
+        ],
+        [
+          "2026-12-16",
+          8.10221
+        ],
+        [
+          "2026-12-17",
+          8.11948
+        ],
+        [
+          "2026-12-18",
+          8.13852
+        ]
+      ],
+      "forward_closed_trades": [
+        {
+          "symbol": "sh.601899",
+          "name": "紫金矿业",
+          "pub_date": "2026-10-24",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 24.034,
+          "exit_px": 24.366,
+          "hold_days": 13,
+          "net_ret_pct": 1.28,
+          "net_pnl": 460.24,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sh.601899|2026-11-23|2026-12-11"
+        }
+      ],
+      "forward_closed_campaigns": [
+        {
+          "start_date": "2026-11-23",
+          "end_date": "2026-12-11",
+          "holding_bars": 13,
+          "n_trades": 1,
+          "campaign_ret_pct": 1.15,
+          "campaign_pnl": 460.24
+        }
+      ],
+      "forward_breadth_points": [],
+      "etf_realized_pnl": 601.25,
+      "last_exit_dates": {
+        "sh.601899": "2026-12-11"
+      }
+    },
+    "S14_10K_CASH": {
+      "as_of_date": "2026-12-18",
+      "cash": 35697.06,
+      "held_stocks": [],
+      "etf_held": {},
+      "etf_cost_basis": {},
+      "etf_last_mark": {},
+      "queued_sell_next": [],
+      "queued_buy_next": [],
+      "queued_etf_target_next": null,
+      "cur_campaign": null,
+      "forward_nav_points": [
+        [
+          "2026-12-08",
+          3.66097
+        ],
+        [
+          "2026-12-09",
+          3.6398
+        ],
+        [
+          "2026-12-10",
+          3.665
+        ],
+        [
+          "2026-12-11",
+          3.56971
+        ],
+        [
+          "2026-12-14",
+          3.56971
+        ],
+        [
+          "2026-12-15",
+          3.56971
+        ],
+        [
+          "2026-12-16",
+          3.56971
+        ],
+        [
+          "2026-12-17",
+          3.56971
+        ],
+        [
+          "2026-12-18",
+          3.56971
+        ]
+      ],
+      "forward_closed_trades": [
+        {
+          "symbol": "sh.601899",
+          "name": "紫金矿业",
+          "pub_date": "2026-10-24",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 24.034,
+          "exit_px": 24.366,
+          "hold_days": 13,
+          "net_ret_pct": 1.28,
+          "net_pnl": 214.78,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sh.601899|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000612",
+          "name": "焦作万方",
+          "pub_date": "2026-10-30",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 8.058,
+          "exit_px": 7.902,
+          "hold_days": 13,
+          "net_ret_pct": -2.03,
+          "net_pnl": -360.71,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000612|2026-11-23|2026-12-11"
+        }
+      ],
+      "forward_closed_campaigns": [
+        {
+          "start_date": "2026-11-23",
+          "end_date": "2026-12-11",
+          "holding_bars": 13,
+          "n_trades": 2,
+          "campaign_ret_pct": -0.41,
+          "campaign_pnl": -145.93
+        }
+      ],
+      "forward_breadth_points": [],
+      "etf_realized_pnl": 0.0,
+      "last_exit_dates": {
+        "sh.601899": "2026-12-11",
+        "sz.000612": "2026-12-11"
+      }
+    },
+    "S14_10K_CB70_G30": {
+      "as_of_date": "2026-12-18",
+      "cash": 642.7,
+      "held_stocks": [],
+      "etf_held": {
+        "USHJ511220": 3800,
+        "USHJ518880": 2200
+      },
+      "etf_cost_basis": {
+        "USHJ511220": 38715.0966975575,
+        "USHJ518880": 16725.520092027113
+      },
+      "etf_last_mark": {
+        "USHJ511220": 10.128,
+        "USHJ518880": 7.5227
+      },
+      "queued_sell_next": [],
+      "queued_buy_next": [],
+      "queued_etf_target_next": null,
+      "cur_campaign": null,
+      "forward_nav_points": [
+        [
+          "2026-12-08",
+          5.75284
+        ],
+        [
+          "2026-12-09",
+          5.71923
+        ],
+        [
+          "2026-12-10",
+          5.75883
+        ],
+        [
+          "2026-12-11",
+          5.60833
+        ],
+        [
+          "2026-12-14",
+          5.60025
+        ],
+        [
+          "2026-12-15",
+          5.5926
+        ],
+        [
+          "2026-12-16",
+          5.58644
+        ],
+        [
+          "2026-12-17",
+          5.58079
+        ],
+        [
+          "2026-12-18",
+          5.5679
+        ]
+      ],
+      "forward_closed_trades": [
+        {
+          "symbol": "sh.601899",
+          "name": "紫金矿业",
+          "pub_date": "2026-10-24",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 24.034,
+          "exit_px": 24.366,
+          "hold_days": 13,
+          "net_ret_pct": 1.28,
+          "net_pnl": 337.51,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sh.601899|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000612",
+          "name": "焦作万方",
+          "pub_date": "2026-10-30",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 8.058,
+          "exit_px": 7.902,
+          "hold_days": 13,
+          "net_ret_pct": -2.03,
+          "net_pnl": -573.86,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000612|2026-11-23|2026-12-11"
+        }
+      ],
+      "forward_closed_campaigns": [
+        {
+          "start_date": "2026-11-23",
+          "end_date": "2026-12-11",
+          "holding_bars": 13,
+          "n_trades": 2,
+          "campaign_ret_pct": -0.42,
+          "campaign_pnl": -236.35
+        }
+      ],
+      "forward_breadth_points": [],
+      "etf_realized_pnl": 327.81,
+      "last_exit_dates": {
+        "sh.601899": "2026-12-11",
+        "sz.000612": "2026-12-11"
+      }
+    },
+    "S14_10K_CB50_G25_N25": {
+      "as_of_date": "2026-12-18",
+      "cash": 1448.97,
+      "held_stocks": [],
+      "etf_held": {
+        "USHJ511220": 3300,
+        "USHJ518880": 2200,
+        "USHJ513100": 1600
+      },
+      "etf_cost_basis": {
+        "USHJ511220": 33621.00502682625,
+        "USHJ518880": 16725.520092027113,
+        "USHJ513100": 16666.314464799998
+      },
+      "etf_last_mark": {
+        "USHJ511220": 10.128,
+        "USHJ518880": 7.5227,
+        "USHJ513100": 10.725
+      },
+      "queued_sell_next": [],
+      "queued_buy_next": [],
+      "queued_etf_target_next": null,
+      "cur_campaign": null,
+      "forward_nav_points": [
+        [
+          "2026-12-08",
+          7.01858
+        ],
+        [
+          "2026-12-09",
+          6.97836
+        ],
+        [
+          "2026-12-10",
+          7.02516
+        ],
+        [
+          "2026-12-11",
+          6.84618
+        ],
+        [
+          "2026-12-14",
+          6.84528
+        ],
+        [
+          "2026-12-15",
+          6.83673
+        ],
+        [
+          "2026-12-16",
+          6.82532
+        ],
+        [
+          "2026-12-17",
+          6.84072
+        ],
+        [
+          "2026-12-18",
+          6.85813
+        ]
+      ],
+      "forward_closed_trades": [
+        {
+          "symbol": "sh.601899",
+          "name": "紫金矿业",
+          "pub_date": "2026-10-24",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 24.034,
+          "exit_px": 24.366,
+          "hold_days": 13,
+          "net_ret_pct": 1.28,
+          "net_pnl": 398.87,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sh.601899|2026-11-23|2026-12-11"
+        },
+        {
+          "symbol": "sz.000612",
+          "name": "焦作万方",
+          "pub_date": "2026-10-30",
+          "signal_date": "2026-11-20",
+          "entry_date": "2026-11-23",
+          "exit_date": "2026-12-11",
+          "entry_px": 8.058,
+          "exit_px": 7.902,
+          "hold_days": 13,
+          "net_ret_pct": -2.03,
+          "net_pnl": -688.63,
+          "reason": "BREADTH_NORM",
+          "kline_key": "sz.000612|2026-11-23|2026-12-11"
+        }
+      ],
+      "forward_closed_campaigns": [
+        {
+          "start_date": "2026-11-23",
+          "end_date": "2026-12-11",
+          "holding_bars": 13,
+          "n_trades": 2,
+          "campaign_ret_pct": -0.42,
+          "campaign_pnl": -289.76
+        }
+      ],
+      "forward_breadth_points": [],
+      "etf_realized_pnl": 966.56,
+      "last_exit_dates": {
+        "sh.601899": "2026-12-11",
+        "sz.000612": "2026-12-11"
+      }
     }
   }
 }

@@ -23,8 +23,9 @@ from notify_m3_signal import (  # noqa: E402
     dispatch_notifications,
 )
 from update_m3_snapshot import (  # noqa: E402
+    ALL_DISPLAY_STRATS,
     RELEASE_DATE,
-    SELECTED_STRATS,
+    SMALL_STRATS,
     build_m3_signal_digest,
     compute_weekly_dist_warn,
     validate_m3_snapshot,
@@ -42,13 +43,17 @@ def test_m3_snapshot_and_klines_schema_and_continuity() -> None:
 
     validate_m3_snapshot(snap)
     assert snap["meta"]["release_date"] == RELEASE_DATE
-    assert tuple(snap["selected_strategies"]) == SELECTED_STRATS
+    assert tuple(snap["selected_strategies"]) == ALL_DISPLAY_STRATS
+    assert len(snap["selected_strategies"]) == 9
+    assert len(snap["strategy_groups"]) == 3
+    assert set(snap["etf_latest_prices"].keys()) >= {"USHJ511010", "USHJ511220", "USHJ518880", "USHJ513100"}
     assert snap["meta"]["latest_trade_date"] >= "2026-12-07"
 
-    for sid in SELECTED_STRATS:
+    for sid in ALL_DISPLAY_STRATS:
         sv = snap["strategies"][sid]
         assert len(sv["curve"]) >= 2000
-        assert len(sv["trades"]) >= 200
+        min_tr = 15 if sid in SMALL_STRATS else 200
+        assert len(sv["trades"]) >= min_tr
         bid = sv["benchmark_id"]
         if bid:
             bcurve = snap["benchmarks"][bid]["curve"]
@@ -78,7 +83,7 @@ def test_validate_m3_snapshot_fail_closed() -> None:
     bad2 = {
         "meta": {"release_date": RELEASE_DATE},
         "breadth": {"latest_pct_above_ma20": 1.5},
-        "strategies": {s: {"curve": [["2026-01-01", 1.0]]} for s in SELECTED_STRATS},
+        "strategies": {s: {"curve": [["2026-01-01", 1.0]]} for s in ALL_DISPLAY_STRATS},
     }
     with pytest.raises(ValueError, match="breadth"):
         validate_m3_snapshot(bad2)
@@ -110,7 +115,12 @@ def test_m3_signal_json_compact_and_consistent() -> None:
     assert sig["latest_trade_date"] == snap["meta"]["latest_trade_date"]
     assert isinstance(sig["has_trade_action"], bool)
     assert sig["summary_markdown"].strip()
-    assert len(sig["strategies"]) == 3
+    assert len(sig["strategies"]) == 9
+    assert sig["small_capital_10k"] is not None
+    assert sig["small_capital_5k"] is not None
+    assert "511220" in sig["summary_markdown"]
+    assert "1万" in sig["summary_markdown"]
+    assert "5千" in sig["summary_markdown"]
 
 
 def test_build_m3_signal_digest_buy_and_sell_actions() -> None:

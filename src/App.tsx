@@ -149,7 +149,7 @@ export function App() {
               className={`nav-tab ${mainTab === 'm3' ? 'active' : ''}`}
               onClick={() => selectMainTab('m3')}
             >
-              主板 M3 狙击（3套）
+              主板 M3 狙击（9套）
             </button>
             <button
               type="button"

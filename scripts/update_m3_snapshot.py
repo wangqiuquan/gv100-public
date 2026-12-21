@@ -43,12 +43,13 @@ BEIJING_TZ = timezone(timedelta(hours=8))
 REASON_ZH: dict[str, str] = {
     "BREADTH_NORM": "宽度修复止盈",
     "THESIS_INVALID": "基本面证伪",
-    "CATASTROPHIC_STOP": "-25%极端熔断",
+    "CATASTROPHIC_STOP": "极端熔断止损",
     "MAX_HOLD": "35日到期退出",
     "DELIST": "退市清算",
 }
 
 RELEASE_DATE = "2026-12-20"
+S14_RELEASE_DATE = "2026-12-21"
 ROLLING_BAR_DAYS = 140
 MAX_SLOTS = 10
 MIN_HOLD_DAYS = 3
@@ -61,6 +62,7 @@ DRIFT_THRESHOLD = 0.05
 
 ETF_META: dict[str, str] = {
     "USHJ511010": "国债ETF",
+    "USHJ511220": "城投债ETF",
     "USHJ518880": "黄金ETF",
     "USHJ513100": "纳指ETF",
 }
@@ -70,13 +72,61 @@ SELECTED_STRATS: tuple[str, ...] = (
     "M3_BOND70_GOLD30",
     "M3_BOND50_GOLD25_NDX25",
 )
-TRACKED_WITH_CASH: tuple[str, ...] = (*SELECTED_STRATS, "M3_CASH_0")
+SMALL_5K_STRATS: tuple[str, ...] = (
+    "S14_5K_CASH",
+    "S14_5K_CB70_G30",
+    "S14_5K_CB50_G25_N25",
+)
+SMALL_10K_STRATS: tuple[str, ...] = (
+    "S14_10K_CASH",
+    "S14_10K_CB70_G30",
+    "S14_10K_CB50_G25_N25",
+)
+SMALL_STRATS: tuple[str, ...] = (*SMALL_5K_STRATS, *SMALL_10K_STRATS)
+ALL_DISPLAY_STRATS: tuple[str, ...] = (*SELECTED_STRATS, *SMALL_STRATS)
+TRACKED_WITH_CASH: tuple[str, ...] = (*SELECTED_STRATS, "M3_CASH_0", *SMALL_STRATS)
+
+STRATEGY_GROUPS: list[dict[str, Any]] = [
+    {
+        "id": "small_10k",
+        "label": "1万 · 2只（3套）",
+        "short_label": "1万 2只",
+        "default_strategy_id": "S14_10K_CB70_G30",
+        "default_capital": 10000,
+        "max_slots": 2,
+        "strategy_ids": list(SMALL_10K_STRATS),
+    },
+    {
+        "id": "small_5k",
+        "label": "5千 · 1只（3套）",
+        "short_label": "5千 1只",
+        "default_strategy_id": "S14_5K_CB70_G30",
+        "default_capital": 5000,
+        "max_slots": 1,
+        "strategy_ids": list(SMALL_5K_STRATS),
+    },
+    {
+        "id": "standard",
+        "label": "标准版 · 10只（3套）",
+        "short_label": "标准 10只",
+        "default_strategy_id": "M3_BOND70_GOLD30",
+        "default_capital": 200000,
+        "max_slots": 10,
+        "strategy_ids": list(SELECTED_STRATS),
+    },
+]
 
 SLEEVE_WEIGHTS: dict[str, dict[str, float]] = {
     "M3_BOND_100": {"USHJ511010": 1.00},
     "M3_BOND70_GOLD30": {"USHJ511010": 0.70, "USHJ518880": 0.30},
     "M3_BOND50_GOLD25_NDX25": {"USHJ511010": 0.50, "USHJ518880": 0.25, "USHJ513100": 0.25},
     "M3_CASH_0": {},
+    "S14_5K_CASH": {},
+    "S14_5K_CB70_G30": {"USHJ511220": 0.70, "USHJ518880": 0.30},
+    "S14_5K_CB50_G25_N25": {"USHJ511220": 0.50, "USHJ518880": 0.25, "USHJ513100": 0.25},
+    "S14_10K_CASH": {},
+    "S14_10K_CB70_G30": {"USHJ511220": 0.70, "USHJ518880": 0.30},
+    "S14_10K_CB50_G25_N25": {"USHJ511220": 0.50, "USHJ518880": 0.25, "USHJ513100": 0.25},
 }
 
 STRATEGY_TITLES: dict[str, str] = {
@@ -84,12 +134,37 @@ STRATEGY_TITLES: dict[str, str] = {
     "M3_BOND70_GOLD30": "M3 冰点狙击 × 70债30金",
     "M3_BOND50_GOLD25_NDX25": "M3 冰点狙击 × 50债25金25纳",
     "M3_CASH_0": "M3 原版（0% 现金对照）",
+    "S14_5K_CASH": "S14 5千1槽 · 纯现金空窗",
+    "S14_5K_CB70_G30": "S14 5千1槽 × 70城投债30金",
+    "S14_5K_CB50_G25_N25": "S14 5千1槽 × 50城投债25金25纳",
+    "S14_10K_CASH": "S14 1万2槽 · 纯现金空窗",
+    "S14_10K_CB70_G30": "S14 1万2槽 × 70城投债30金",
+    "S14_10K_CB50_G25_N25": "S14 1万2槽 × 50城投债25金25纳",
 }
 
 STRATEGY_BADGES: dict[str, str] = {
     "M3_BOND_100": "纯境内 · 零溢价最稳",
     "M3_BOND70_GOLD30": "纯境内 · 债金均衡推荐",
     "M3_BOND50_GOLD25_NDX25": "全能最高 · 含25%纳指",
+    "S14_5K_CASH": "5千纯股 · 零溢价基准",
+    "S14_5K_CB70_G30": "5千推荐 · 境内城投债+金",
+    "S14_5K_CB50_G25_N25": "5千最高 · 含25%纳指",
+    "S14_10K_CASH": "1万纯股 · 零溢价基准",
+    "S14_10K_CB70_G30": "1万推荐 · 境内城投债+金",
+    "S14_10K_CB50_G25_N25": "1万最高 · 含25%纳指",
+}
+
+STRATEGY_CONFIGS: dict[str, dict[str, Any]] = {
+    "M3_BOND_100": {"family": "M3", "group": "standard", "initial_capital": 1_000_000.0, "max_slots": 10, "catastrophic_stop_pct": 0.25, "min_commission": 5.0, "release_date": RELEASE_DATE, "cash_baseline_id": "M3_CASH_0"},
+    "M3_BOND70_GOLD30": {"family": "M3", "group": "standard", "initial_capital": 1_000_000.0, "max_slots": 10, "catastrophic_stop_pct": 0.25, "min_commission": 5.0, "release_date": RELEASE_DATE, "cash_baseline_id": "M3_CASH_0"},
+    "M3_BOND50_GOLD25_NDX25": {"family": "M3", "group": "standard", "initial_capital": 1_000_000.0, "max_slots": 10, "catastrophic_stop_pct": 0.25, "min_commission": 5.0, "release_date": RELEASE_DATE, "cash_baseline_id": "M3_CASH_0"},
+    "M3_CASH_0": {"family": "M3", "group": "standard", "initial_capital": 1_000_000.0, "max_slots": 10, "catastrophic_stop_pct": 0.25, "min_commission": 5.0, "release_date": RELEASE_DATE, "cash_baseline_id": "M3_CASH_0"},
+    "S14_5K_CASH": {"family": "S14_1B", "group": "small_5k", "initial_capital": 5_000.0, "max_slots": 1, "catastrophic_stop_pct": 0.20, "min_commission": 0.0, "release_date": S14_RELEASE_DATE, "cash_baseline_id": "S14_5K_CASH"},
+    "S14_5K_CB70_G30": {"family": "S14_1B", "group": "small_5k", "initial_capital": 5_000.0, "max_slots": 1, "catastrophic_stop_pct": 0.20, "min_commission": 0.0, "release_date": S14_RELEASE_DATE, "cash_baseline_id": "S14_5K_CASH"},
+    "S14_5K_CB50_G25_N25": {"family": "S14_1B", "group": "small_5k", "initial_capital": 5_000.0, "max_slots": 1, "catastrophic_stop_pct": 0.20, "min_commission": 0.0, "release_date": S14_RELEASE_DATE, "cash_baseline_id": "S14_5K_CASH"},
+    "S14_10K_CASH": {"family": "S14_1B", "group": "small_10k", "initial_capital": 10_000.0, "max_slots": 2, "catastrophic_stop_pct": 0.20, "min_commission": 0.0, "release_date": S14_RELEASE_DATE, "cash_baseline_id": "S14_10K_CASH"},
+    "S14_10K_CB70_G30": {"family": "S14_1B", "group": "small_10k", "initial_capital": 10_000.0, "max_slots": 2, "catastrophic_stop_pct": 0.20, "min_commission": 0.0, "release_date": S14_RELEASE_DATE, "cash_baseline_id": "S14_10K_CASH"},
+    "S14_10K_CB50_G25_N25": {"family": "S14_1B", "group": "small_10k", "initial_capital": 10_000.0, "max_slots": 2, "catastrophic_stop_pct": 0.20, "min_commission": 0.0, "release_date": S14_RELEASE_DATE, "cash_baseline_id": "S14_10K_CASH"},
 }
 
 TENCENT_KLINE_URL = (
@@ -109,16 +184,24 @@ EM_FIN_URL = (
 )
 
 
-def a_share_fee(notional: float, day: date, is_sell: bool) -> float:
+def a_share_fee_custom(notional: float, day: date, is_sell: bool, min_comm: float = 5.0) -> float:
     if notional <= 0.0:
         return 0.0
     transfer = 0.00002 if day < date(2022, 4, 29) else 0.00001
     stamp_tax = 0.001 if day < date(2023, 8, 28) else 0.0005
-    return max(5.0, 0.00025 * notional) + notional * (transfer + (stamp_tax if is_sell else 0.0))
+    return max(min_comm, 0.00025 * notional) + notional * (transfer + (stamp_tax if is_sell else 0.0))
+
+
+def etf_fee_custom(notional: float, min_comm: float = 5.0) -> float:
+    return max(min_comm, 0.0001 * notional) if notional > 0.0 else 0.0
+
+
+def a_share_fee(notional: float, day: date, is_sell: bool) -> float:
+    return a_share_fee_custom(notional, day, is_sell=is_sell, min_comm=5.0)
 
 
 def etf_fee(notional: float) -> float:
-    return max(5.0, 0.0001 * notional) if notional > 0.0 else 0.0
+    return etf_fee_custom(notional, min_comm=5.0)
 
 
 def _to_tc_sym(sym: str) -> str:
@@ -517,6 +600,70 @@ def _fetch_etf_series(end_str: str) -> dict[str, dict[str, dict[str, float]]]:
     return out
 
 
+def _fetch_etf_raw_latest(fallback_date: str) -> dict[str, dict[str, Any]]:
+    """Fetch real unadjusted latest prices for 511010/511220/518880/513100 (for exact 100-share lot sizing)."""
+    headers = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64)"}
+    out: dict[str, dict[str, Any]] = {}
+    q_syms = ",".join(_etf_tc_sym(s) for s in ETF_META)
+    with httpx.Client(timeout=12.0, headers=headers) as client:
+        try:
+            r = client.get(f"https://qt.gtimg.cn/q={q_syms}")
+            r.raise_for_status()
+            for line in r.text.splitlines():
+                line = line.strip()
+                if not line.startswith("v_") or '="' not in line:
+                    continue
+                lhs, rhs = line.split('="', 1)
+                tc_key = lhs[2:].lower()
+                code = tc_key[2:]
+                ushj = f"USHJ{code}"
+                if ushj not in ETF_META:
+                    continue
+                f = rhs.rstrip('";').split("~")
+                if len(f) < 31:
+                    continue
+                px = float(f[3]) if f[3] else 0.0
+                pre_close = float(f[4]) if len(f) > 4 and f[4] else px
+                ts = f[30].strip()
+                td_str = f"{ts[:4]}-{ts[4:6]}-{ts[6:8]}" if len(ts) >= 8 and ts[:8].isdigit() else fallback_date
+                now_bj = datetime.now(BEIJING_TZ)
+                if td_str == now_bj.date().isoformat() and (now_bj.hour < 15 or (now_bj.hour == 15 and now_bj.minute < 5)):
+                    px = pre_close if pre_close > 0 else px
+                    td_str = fallback_date
+                if px > 0:
+                    out[ushj] = {
+                        "code": code,
+                        "name": ETF_META[ushj],
+                        "close": round(px, 3),
+                        "trade_date": td_str,
+                    }
+        except Exception as exc:
+            print(f"[update_m3] WARN: qt.gtimg raw ETF latest failed ({exc})", flush=True)
+        # Fail-soft Sina fallback for any missing ETF
+        for sym in ETF_META:
+            if sym in out:
+                continue
+            tc_sym = _etf_tc_sym(sym)
+            try:
+                su = f"https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/CN_MarketData.getKLineData?symbol={tc_sym}&scale=240&ma=no&datalen=5"
+                r = client.get(su, headers={"Referer": "https://finance.sina.com.cn/"})
+                r.raise_for_status()
+                rows = r.json()
+                if isinstance(rows, list) and rows:
+                    last = rows[-1]
+                    px = float(last["close"])
+                    if px > 0:
+                        out[sym] = {
+                            "code": sym[-6:],
+                            "name": ETF_META[sym],
+                            "close": round(px, 3),
+                            "trade_date": str(last.get("day") or fallback_date),
+                        }
+            except Exception:
+                pass
+    return out
+
+
 def _align_etf_prices(raw_etf: dict[str, dict[str, dict[str, float]]], anchor_marks: dict[str, float], prev_date: str) -> dict[str, dict[str, dict[str, float]]]:
     """Scale fresh ETF HFQ bars to match exact frozen backtest price level on prev_date."""
     aligned: dict[str, dict[str, dict[str, float]]] = {}
@@ -545,8 +692,10 @@ def _step_forward_day(
     state: dict[str, Any],
     recent_breadth: list[list[Any]],
     name_map: dict[str, str],
+    target_vids: list[str] | None = None,
 ) -> tuple[float, float, dict[str, list[dict[str, Any]]]]:
-    """Advance all 4 M3 strategy states by exactly ONE trading day (strictly causal)."""
+    """Advance selected M3/S14 strategy states by exactly ONE trading day (strictly causal)."""
+    active_vids = list(target_vids) if target_vids is not None else list(TRACKED_WITH_CASH)
     day_obj = date.fromisoformat(day_str)
     # Compute cross-sectional stats as of day_str
     g = bars_up_to_d.groupby("symbol", sort=False)
@@ -588,8 +737,9 @@ def _step_forward_day(
     panic_gate = (pct_ma20 <= 0.12) or (min(recent_b_vals) <= 0.10 and ew_ret_1d > 0.0)
     breadth_norm = pct_ma20 >= 0.60
 
-    # Build candidate ranking only if panic_gate fires (saves massive compute on normal days!)
-    ranked_candidates: list[dict[str, Any]] = []
+    # Build candidate rankings only if panic_gate fires (saves massive compute on normal days!)
+    ranked_m3_candidates: list[dict[str, Any]] = []
+    ranked_s14_candidates: list[dict[str, Any]] = []
     if panic_gate:
         cand_rows = []
         for sym in valid_syms:
@@ -636,6 +786,9 @@ def _step_forward_day(
                     "roe": roe,
                     "dist_ma20": dist20,
                     "adv20": av,
+                    "cap_yi": cap,
+                    "ann_np_yi": ann_np,
+                    "ann_rev_yi": ann_rev,
                 }
             )
         if cand_rows:
@@ -646,11 +799,29 @@ def _step_forward_day(
                 + 0.30 * (-cdf["dist_ma20"]).rank(pct=True)
             )
             cdf = cdf.sort_values(["score", "symbol"], ascending=[False, True])
-            ranked_candidates = cdf.to_dict("records")
+            ranked_m3_candidates = cdf.to_dict("records")
+
+            sdf = cdf.loc[(cdf["cap_yi"] >= 50.0) & (cdf["ann_np_yi"] >= 2.0) & (cdf["ann_rev_yi"] >= 10.0) & (cdf["ep"] >= 0.04)].copy()
+            if not sdf.empty:
+                sdf["score"] = (
+                    0.40 * sdf["ep"].rank(pct=True)
+                    + 0.30 * sdf["roe"].rank(pct=True)
+                    + 0.30 * (-sdf["dist_ma20"]).rank(pct=True)
+                )
+                sdf = sdf.sort_values(["score", "symbol"], ascending=[False, True])
+                ranked_s14_candidates = sdf.to_dict("records")
 
     actions_today: dict[str, list[dict[str, Any]]] = {}
 
-    for vid in TRACKED_WITH_CASH:
+    for vid in active_vids:
+        cfg = STRATEGY_CONFIGS[vid]
+        is_s14 = cfg["family"] == "S14_1B"
+        max_slots = int(cfg["max_slots"])
+        stop_pct = float(cfg["catastrophic_stop_pct"])
+        min_comm = float(cfg["min_commission"])
+        init_cap = float(cfg["initial_capital"])
+        ranked_candidates = ranked_s14_candidates if is_s14 else ranked_m3_candidates
+
         st = state["strategies"][vid]
         w_tgt = SLEEVE_WEIGHTS[vid]
         cash = float(st["cash"])
@@ -672,7 +843,7 @@ def _step_forward_day(
                 fac = float(last_bar.at[sym, "adjust_factor"])
                 ratio = fac / pos["entry_fac"] if pos["entry_fac"] > 0 else 1.0
                 notional = pos["shares_left"] * px
-                fee = a_share_fee(notional, day_obj, is_sell=True)
+                fee = a_share_fee_custom(notional, day_obj, is_sell=True, min_comm=min_comm)
                 proceeds = notional * ratio - fee
                 cash += proceeds
                 net_pnl = pos["received"] + proceeds - pos["cost"]
@@ -738,7 +909,7 @@ def _step_forward_day(
                     continue
                 px_s = etf_aligned[s][day_str]["open"] * (1.0 - SLIP)
                 notional = sell_q * px_s
-                fee = etf_fee(notional)
+                fee = etf_fee_custom(notional, min_comm=min_comm)
                 avg_c = etf_cost.get(s, 0.0) / cur_q if cur_q > 0 else 0.0
                 etf_cost[s] = etf_cost.get(s, 0.0) - avg_c * sell_q
                 st["etf_realized_pnl"] = round(st.get("etf_realized_pnl", 0.0) + (notional - fee) - avg_c * sell_q, 2)
@@ -755,12 +926,12 @@ def _step_forward_day(
                     if buy_q <= 0 or s not in etf_aligned or day_str not in etf_aligned[s]:
                         continue
                     px_b = etf_aligned[s][day_str]["open"] * (1.0 + SLIP)
-                    while buy_q > 0 and (buy_q * px_b + etf_fee(buy_q * px_b)) > cash:
+                    while buy_q > 0 and (buy_q * px_b + etf_fee_custom(buy_q * px_b, min_comm=min_comm)) > cash:
                         buy_q -= 100
                     if buy_q <= 0:
                         continue
                     notional = buy_q * px_b
-                    fee = etf_fee(notional)
+                    fee = etf_fee_custom(notional, min_comm=min_comm)
                     cash -= notional + fee
                     etf_held[s] = cur_q + buy_q
                     etf_cost[s] = etf_cost.get(s, 0.0) + notional + fee
@@ -771,7 +942,7 @@ def _step_forward_day(
         held_syms = {p_["symbol"] for p_ in held}
         for qb in st.get("queued_buy_next", []):
             sym = qb["symbol"]
-            if sym in held_syms or len(held) >= MAX_SLOTS:
+            if sym in held_syms or len(held) >= max_slots:
                 continue
             if sym not in last_bar.index or float(last_bar.at[sym, "volume"]) <= 0:
                 continue
@@ -780,12 +951,12 @@ def _step_forward_day(
                 continue
             want = 100 * floor(float(qb["budget"]) / (100.0 * px))
             q = want
-            while q > 0 and (q * px + a_share_fee(q * px, day_obj, is_sell=False)) > cash:
+            while q > 0 and (q * px + a_share_fee_custom(q * px, day_obj, is_sell=False, min_comm=min_comm)) > cash:
                 q -= 100
             if q <= 0:
                 continue
             notional = q * px
-            fee = a_share_fee(notional, day_obj, is_sell=False)
+            fee = a_share_fee_custom(notional, day_obj, is_sell=False, min_comm=min_comm)
             if cur_camp is None:
                 cur_camp = {
                     "start_date": day_str,
@@ -843,7 +1014,7 @@ def _step_forward_day(
             etf_val += q * etf_mark.get(s, 0.0)
 
         nav = cash + stock_val + etf_val
-        st["forward_nav_points"].append([day_str, round(nav / 1_000_000.0, 5)])
+        st["forward_nav_points"].append([day_str, round(nav / init_cap, 5)])
 
         # 3. End-of-day exit signal generation for next open
         queued_sells = list(st.get("queued_sell_next", []))
@@ -860,7 +1031,7 @@ def _step_forward_day(
                 or (pd.notna(fr["ann_np_yi"]) and float(fr["ann_np_yi"]) <= 0.0)
             ):
                 reason = "THESIS_INVALID"
-            elif pos["mark_hfq"] <= pos["entry_hfq"] * (1.0 - CATASTROPHIC_STOP_PCT):
+            elif pos["mark_hfq"] <= pos["entry_hfq"] * (1.0 - stop_pct):
                 reason = "CATASTROPHIC_STOP"
             elif pos["hold_days"] >= MIN_HOLD_DAYS and breadth_norm:
                 reason = "BREADTH_NORM"
@@ -873,9 +1044,10 @@ def _step_forward_day(
 
         # 4. End-of-day entry signal generation for next open
         entering = False
-        avail_slots = max(0, MAX_SLOTS - len(held))
+        avail_slots = max(0, max_slots - len(held))
         if avail_slots > 0 and not breadth_norm and panic_gate and ranked_candidates:
             picks = []
+            slot_budget = nav / max_slots
             for cand in ranked_candidates:
                 if len(picks) >= avail_slots:
                     break
@@ -885,12 +1057,14 @@ def _step_forward_day(
                 le = last_exits.get(sym)
                 if le and (day_obj - date.fromisoformat(le)).days < COOLDOWN_DAYS * 1.4:
                     continue
+                if is_s14 and (100.0 * float(cand["close"]) * (1.0 + SLIP) > slot_budget * 0.98):
+                    continue
                 picks.append(
                     {
                         "symbol": sym,
                         "name": cand["name"],
                         "signal_date": day_str,
-                        "budget": round(nav / MAX_SLOTS, 2),
+                        "budget": round(slot_budget, 2),
                         "close": round(cand["close"], 3),
                         "ep": round(cand["ep"], 5),
                         "roe": round(cand["roe"], 3),
@@ -974,19 +1148,22 @@ def _build_live_klines(
 
 def _extend_benchmarks(
     hist_benchmarks: dict[str, Any],
-    etf_aligned: dict[str, dict[str, dict[str, float]]],
+    etf_aligned_m3: dict[str, dict[str, dict[str, float]]],
+    etf_aligned_s14: dict[str, dict[str, dict[str, float]]],
     target_dates: list[str],
 ) -> dict[str, Any]:
     """Extend frozen benchmark curves forward through target_dates using aligned ETF closes."""
-    bench_weights = {
-        "BENCH_BOND_100": SLEEVE_WEIGHTS["M3_BOND_100"],
-        "BENCH_BOND70_GOLD30": SLEEVE_WEIGHTS["M3_BOND70_GOLD30"],
-        "BENCH_BOND50_GOLD25_NDX25": SLEEVE_WEIGHTS["M3_BOND50_GOLD25_NDX25"],
+    bench_specs: dict[str, tuple[dict[str, float], dict[str, dict[str, dict[str, float]]]]] = {
+        "BENCH_BOND_100": (SLEEVE_WEIGHTS["M3_BOND_100"], etf_aligned_m3),
+        "BENCH_BOND70_GOLD30": (SLEEVE_WEIGHTS["M3_BOND70_GOLD30"], etf_aligned_m3),
+        "BENCH_BOND50_GOLD25_NDX25": (SLEEVE_WEIGHTS["M3_BOND50_GOLD25_NDX25"], etf_aligned_m3),
+        "BENCH_CB70_G30": (SLEEVE_WEIGHTS["S14_5K_CB70_G30"], etf_aligned_s14),
+        "BENCH_CB50_G25_N25": (SLEEVE_WEIGHTS["S14_5K_CB50_G25_N25"], etf_aligned_s14),
     }
     out: dict[str, Any] = {}
     for bid, bobj in hist_benchmarks.items():
         curve = [list(pt) for pt in bobj.get("curve", [])]
-        w_map = bench_weights.get(bid, {})
+        w_map, e_map = bench_specs.get(bid, ({}, etf_aligned_m3))
         if curve and w_map:
             prev_d = str(curve[-1][0])
             nav = float(curve[-1][1])
@@ -995,7 +1172,7 @@ def _extend_benchmarks(
                     continue
                 port_ret = 0.0
                 for sym, w in w_map.items():
-                    s_map = etf_aligned.get(sym, {})
+                    s_map = e_map.get(sym, {})
                     p_prev = s_map.get(prev_d, {}).get("close")
                     p_cur = s_map.get(d_str, {}).get("close")
                     if p_prev and p_cur and p_prev > 0:
@@ -1007,11 +1184,106 @@ def _extend_benchmarks(
     return out
 
 
+def _summarize_tier_for_signal(
+    snapshot: dict[str, Any],
+    state: dict[str, Any] | None,
+    ref_id: str,
+    tier_strats: tuple[str, ...],
+    capital: float,
+    max_slots: int,
+) -> dict[str, Any] | None:
+    if ref_id not in snapshot["strategies"]:
+        return None
+    ref = snapshot["strategies"][ref_id]
+    act = ref["action"]
+    held_raw = ref.get("held_stocks", [])
+    held_name_map = {str(h["symbol"]): str(h.get("name") or h["symbol"]) for h in held_raw}
+    spot_map = snapshot.get("etf_latest_prices") or {}
+    buys = [
+        {
+            "code": str(q["symbol"])[-6:],
+            "name": str(q.get("name") or q["symbol"]),
+            "close": round(float(q["close"]), 3),
+            "lots": floor((capital / max_slots) / (float(q["close"]) * 100.0)) if float(q["close"]) > 0 else 0,
+        }
+        for q in act.get("queued_buys", [])
+    ]
+    sells = [
+        {
+            "code": str(q["symbol"])[-6:],
+            "name": held_name_map.get(str(q["symbol"]), str(q["symbol"])),
+            "reason_zh": REASON_ZH.get(str(q.get("reason", "")), str(q.get("reason", ""))),
+        }
+        for q in act.get("queued_sells", [])
+    ]
+    rebal_ids: list[str] = []
+    if state is not None:
+        for sid in tier_strats:
+            qt = (state.get("strategies", {}).get(sid) or {}).get("queued_etf_target_next")
+            if qt is not None and not buys and len(held_raw) == 0:
+                rebal_ids.append(sid)
+    idle_etf_lots = []
+    for sym, w in ref.get("target_weights", {}).items():
+        px = float((spot_map.get(sym) or {}).get("close") or 0.0)
+        lots = floor((capital * float(w)) / (px * 100.0)) if px > 0 else 0
+        idle_etf_lots.append(
+            {
+                "code": sym[-6:],
+                "name": ETF_META.get(sym, sym),
+                "weight_pct": round(float(w) * 100.0, 0),
+                "lots": lots,
+                "shares": lots * 100,
+                "est_cny": round(lots * 100 * px, 0) if px > 0 else 0,
+            }
+        )
+    return {
+        "ref_id": ref_id,
+        "capital": capital,
+        "max_slots": max_slots,
+        "action_code": str(act["code"]),
+        "latest_nav": round(float(ref["latest_nav"]), 4),
+        "queued_buys": buys,
+        "queued_sells": sells,
+        "held_count": len(held_raw),
+        "held_summary": [
+            {"code": str(h["symbol"])[-6:], "name": str(h.get("name") or h["symbol"]), "ret_pct": round(float(h["unrealized_ret_pct"]), 2)}
+            for h in held_raw[:3]
+        ],
+        "rebalance_ids": rebal_ids,
+        "idle_etf_lots": idle_etf_lots,
+    }
+
+
+def _format_tier_md(label: str, tier: dict[str, Any]) -> list[str]:
+    out = [f"**{label}**（净值 `{tier['latest_nav']:.4f}`）"]
+    if tier["queued_buys"]:
+        for b in tier["queued_buys"]:
+            out.append(f"- 明日买入 `{b['code']}` {b['name']} `{b['lots']}`手 ({b['lots']*100}股) @≈¥{b['close']:.2f}")
+    elif tier["queued_sells"]:
+        for s in tier["queued_sells"]:
+            out.append(f"- 明日卖出 `{s['code']}` {s['name']}（{s['reason_zh']}）")
+    elif tier["held_summary"]:
+        hs = "、".join(f"`{h['code']}`{h['name']}({h['ret_pct']:+.1f}%)" for h in tier["held_summary"])
+        out.append(f"- 持有中：{hs}")
+    else:
+        if tier["idle_etf_lots"]:
+            etf_str = " / ".join(
+                f"{e['code']}{e['name']} {e['lots']}手" if e["lots"] > 0 else f"{e['code']}不足1手"
+                for e in tier["idle_etf_lots"]
+            )
+            out.append(f"- 空窗期底仓参考：{etf_str}")
+        else:
+            out.append("- 空窗期：持有现金")
+    if tier["rebalance_ids"]:
+        out.append(f"- 防守ETF触发漂移再平衡：{', '.join(tier['rebalance_ids'])}")
+    return out
+
+
 def build_m3_signal_digest(
     snapshot: dict[str, Any],
     state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Build a compact (~1.5-2.5 KB) signal feed for ClawBot & push notifiers."""
+    """Build a compact (~1.5-2.5 KB) signal feed for ClawBot & Server酱 covering all 9 strategies."""
     meta = snapshot["meta"]
     breadth = snapshot["breadth"]
     latest_date = str(meta["latest_trade_date"])
@@ -1072,12 +1344,13 @@ def build_m3_signal_digest(
         queued_etf_tgt = None
         if state is not None:
             queued_etf_tgt = (state.get("strategies", {}).get(sid) or {}).get("queued_etf_target_next")
-        etf_rebal = queued_etf_tgt is not None and not queued_buys and len(held_raw) == 0
+        etf_rebal = queued_etf_tgt is not None and not sv["action"].get("queued_buys") and len(sv.get("held_stocks", [])) == 0
         if etf_rebal:
             rebalance_ids.append(sid)
         strategies_compact.append(
             {
                 "id": sid,
+                "group": sv.get("group", "standard"),
                 "title": sv["title"],
                 "latest_nav": round(float(sv["latest_nav"]), 5),
                 "action_code": str(sv["action"]["code"]),
@@ -1090,10 +1363,17 @@ def build_m3_signal_digest(
             }
         )
 
-    has_trade_action = bool(queued_buys or queued_sells or rebalance_ids)
+    tier_10k = _summarize_tier_for_signal(snapshot, state, "S14_10K_CB70_G30", SMALL_10K_STRATS, 10000.0, 2)
+    tier_5k = _summarize_tier_for_signal(snapshot, state, "S14_5K_CB70_G30", SMALL_5K_STRATS, 5000.0, 1)
+
+    s14_has_action = bool(
+        (tier_10k and (tier_10k["queued_buys"] or tier_10k["queued_sells"] or tier_10k["rebalance_ids"]))
+        or (tier_5k and (tier_5k["queued_buys"] or tier_5k["queued_sells"] or tier_5k["rebalance_ids"]))
+    )
+    has_trade_action = bool(queued_buys or queued_sells or rebalance_ids or s14_has_action)
     if has_trade_action:
         urgency = "ACTION_REQUIRED"
-    elif held_stocks:
+    elif held_stocks or (tier_10k and tier_10k["held_count"]) or (tier_5k and tier_5k["held_count"]):
         urgency = "HOLD_BASKET"
     else:
         urgency = "HOLD_IDLE"
@@ -1101,60 +1381,66 @@ def build_m3_signal_digest(
     buy_codes = ",".join(sorted(x["code"] for x in queued_buys))
     sell_codes = ",".join(sorted(x["code"] for x in queued_sells))
     rebal_str = ",".join(sorted(rebalance_ids))
-    signal_id = f"{latest_date}|{action_code}|B:{buy_codes}|S:{sell_codes}|R:{rebal_str}"
+    s10_tag = f"{tier_10k['action_code']}:{','.join(sorted(x['code'] for x in tier_10k['queued_buys']))}" if tier_10k else ""
+    s5_tag = f"{tier_5k['action_code']}:{','.join(sorted(x['code'] for x in tier_5k['queued_buys']))}" if tier_5k else ""
+    signal_id = f"{latest_date}|{action_code}|B:{buy_codes}|S:{sell_codes}|R:{rebal_str}|S10:{s10_tag}|S5:{s5_tag}"
 
-    if queued_buys:
-        summary_title = f"【M3买入提醒】{latest_date} 触发冰点买入 {len(queued_buys)} 只"
-    elif queued_sells:
-        summary_title = f"【M3卖出提醒】{latest_date} 次日开盘卖出 {len(queued_sells)} 只"
+    if queued_buys or (tier_10k and tier_10k["queued_buys"]) or (tier_5k and tier_5k["queued_buys"]):
+        n_b = len(queued_buys) or len((tier_10k or {}).get("queued_buys") or [])
+        summary_title = f"【冰点买入提醒】{latest_date} 宽度 {pct_b_100:.1f}% · 触发 {n_b} 只"
+    elif queued_sells or (tier_10k and tier_10k["queued_sells"]) or (tier_5k and tier_5k["queued_sells"]):
+        n_s = len(queued_sells) or len((tier_10k or {}).get("queued_sells") or [])
+        summary_title = f"【卖出提醒】{latest_date} 次日开盘卖出 {n_s} 只"
     elif rebalance_ids:
-        summary_title = f"【M3底仓调仓】{latest_date} 防守ETF触发再平衡"
-    elif held_stocks:
-        summary_title = f"【M3持有中】{latest_date} 宽度 {pct_b_100:.1f}% · 持有 {len(held_stocks)} 只"
+        summary_title = f"【底仓调仓】{latest_date} 防守ETF触发再平衡"
+    elif urgency == "HOLD_BASKET":
+        summary_title = f"【M3/S14持有中】{latest_date} 宽度 {pct_b_100:.1f}%"
     else:
-        summary_title = f"【M3空窗期】{latest_date} 宽度 {pct_b_100:.1f}% · 持有防守ETF"
+        summary_title = f"【M3/S14空窗期】{latest_date} 宽度 {pct_b_100:.1f}% · 持有防守ETF"
 
     lines = [
         f"**{summary_title}**",
-        f"- 交易日：`{latest_date}`｜站上MA20宽度：**{pct_b_100:.2f}%**（冰点线 `{buy_th:.0f}%` / 收割线 `{harvest_th:.0f}%`）｜当日等权：`{ew_ret_1d:+.2f}%`",
-        f"- 动作说明：{action['detail']}",
+        f"- 交易日：`{latest_date}`｜站上MA20宽度：**{pct_b_100:.2f}%**（冰点线 `{buy_th:.0f}%` / 收割线 `{harvest_th:.0f}%`）｜等权：`{ew_ret_1d:+.2f}%`",
+        f"- 状态：{action['detail']}",
     ]
 
-    if queued_buys:
+    if tier_10k:
         lines.append("")
-        lines.append("**次一交易日（T+1）开盘执行：** 先卖出防守ETF，再按总资金÷10等权（100股整手）买入：")
+        lines.extend(_format_tier_md("1万·2槽推荐（S14_1B 70城投债+30金）", tier_10k))
+    if tier_5k:
+        lines.append("")
+        lines.extend(_format_tier_md("5千·1槽推荐（S14_1B 70城投债+30金）", tier_5k))
+
+    lines.append("")
+    lines.append("**标准版10槽 M3 动作：**")
+    if queued_buys:
+        lines.append("- 次日开盘卖出防守ETF，按总资金÷10等权买入：")
         for b in queued_buys:
             lines.append(
-                f"- 买入 `{b['code']}` {b['name']}（参考收 ¥{b['close']:.2f}｜超跌 {b['dist_ma20_pct']:+.1f}%｜EP {b['ep']*100:.1f}%｜ROE {b['roe']:.1f}%）"
+                f"  - `{b['code']}` {b['name']}（收 ¥{b['close']:.2f}｜超跌 {b['dist_ma20_pct']:+.1f}%｜EP {b['ep']*100:.1f}%｜ROE {b['roe']:.1f}%）"
             )
-    if queued_sells:
-        lines.append("")
-        lines.append("**次一交易日（T+1）开盘卖出：**")
+    elif queued_sells:
         for s in queued_sells:
-            lines.append(f"- 卖出 `{s['code']}` {s['name']}（{s['reason_zh']}）")
+            lines.append(f"- 次日卖出 `{s['code']}` {s['name']}（{s['reason_zh']}）")
         if len(queued_sells) >= len(held_stocks) and held_stocks:
-            lines.append("- 个股清仓后，按所选方案比例切回防守 ETF 底仓。")
-    if rebalance_ids:
-        lines.append("")
-        lines.append(f"**防守ETF漂移再平衡：** {', '.join(rebalance_ids)} 权重偏离 ≥5%，次日开盘再平衡至目标比例。")
-    if held_stocks and not queued_sells:
-        lines.append("")
-        lines.append(f"**当前持仓（{len(held_stocks)}只）：**")
+            lines.append("- 清仓后切回所选防守 ETF 底仓。")
+    elif held_stocks:
         for h in held_stocks[:10]:
-            lines.append(f"- `{h['code']}` {h['name']}｜浮盈 `{h['unrealized_ret_pct']:+.2f}%`｜持仓 `{h['hold_days']}` 天")
+            lines.append(f"- `{h['code']}` {h['name']}｜浮盈 `{h['unrealized_ret_pct']:+.2f}%`｜{h['hold_days']}天")
+    else:
+        lines.append("- 空窗期持有 511010/518880/513100 防守底仓。")
 
     lines.append("")
-    lines.append("**三套策略最新净值与底仓配置：**")
+    lines.append("**9套策略最新净值一览：**")
     for sc in strategies_compact:
-        w_str = " / ".join(f"{k} {v:g}%" for k, v in sc["defensive_weights"].items())
-        lines.append(f"- {sc['title']}：净值 `{sc['latest_nav']:.4f}`（{w_str}）")
+        lines.append(f"- {sc['title']}：`{sc['latest_nav']:.4f}`")
 
     lines.append("")
-    lines.append(f"查看K线与买卖点：{DASHBOARD_M3_URL}")
+    lines.append(f"查看K线与手数计算：{DASHBOARD_M3_URL}")
     lines.append("（仅作信号参考，未启用自动实盘交易）")
 
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "signal_id": signal_id,
         "generated_at": str(meta["generated_at"]),
         "latest_trade_date": latest_date,
@@ -1175,6 +1461,8 @@ def build_m3_signal_digest(
         "queued_buys": queued_buys,
         "queued_sells": queued_sells,
         "held_stocks": held_stocks,
+        "small_capital_10k": tier_10k,
+        "small_capital_5k": tier_5k,
         "rebalance_strategy_ids": rebalance_ids,
         "strategies": strategies_compact,
         "summary_title": summary_title,
@@ -1185,8 +1473,8 @@ def build_m3_signal_digest(
 def validate_m3_snapshot(snapshot: dict[str, Any]) -> None:
     if snapshot["meta"]["release_date"] != RELEASE_DATE:
         raise ValueError("Invalid release_date")
-    if len(snapshot["strategies"]) != 3:
-        raise ValueError(f"Expected 3 M3 strategies, got {len(snapshot['strategies'])}")
+    if len(snapshot["strategies"]) != len(ALL_DISPLAY_STRATS):
+        raise ValueError(f"Expected {len(ALL_DISPLAY_STRATS)} M3/S14 strategies, got {len(snapshot['strategies'])}")
     b = snapshot["breadth"]["latest_pct_above_ma20"]
     if not (0.0 <= b <= 1.0):
         raise ValueError(f"Invalid breadth pct_above_ma20={b}")
@@ -1256,6 +1544,18 @@ def main() -> None:
     else:
         print(f"[update_m3] Fetching Tencent batch quote for {len(active_syms)} stocks...", flush=True)
         snap, consensus_dt = _fetch_tencent_batch_snapshot(active_syms)
+        now_bj = datetime.now(BEIJING_TZ)
+        is_intraday_today = (
+            consensus_dt == now_bj.date().isoformat()
+            and (now_bj.hour < 15 or (now_bj.hour == 15 and now_bj.minute < 5))
+        )
+        if is_intraday_today:
+            print(
+                f"[update_m3] Skipping intraday bar for {consensus_dt} "
+                f"(current Beijing time {now_bj.strftime('%H:%M')} < 15:05 EOD).",
+                flush=True,
+            )
+            consensus_dt = None
         if consensus_dt and consensus_dt > last_bar_date.isoformat():
             print(f"[update_m3] New trading day detected: {consensus_dt} (prev={last_bar_date})", flush=True)
             last_rows = bars_df.sort_values("trade_date").groupby("symbol", sort=False).tail(1).set_index("symbol")
@@ -1326,34 +1626,67 @@ def main() -> None:
     fund_df, new_fin_dt = _fetch_incremental_financials(fund_df, str(state.get("last_fin_date", "2026-12-07")))
     state["last_fin_date"] = new_fin_dt
 
-    # 3. Defensive ETF quotes & forward advancement
+    # 3. Defensive ETF quotes & per-strategy forward advancement
     latest_date_str = max(all_bar_dates).isoformat()
     raw_etf = _fetch_etf_series(latest_date_str)
-    anchor_marks = {}
+    etf_latest_prices = _fetch_etf_raw_latest(latest_date_str)
+
+    m3_anchor_marks: dict[str, float] = {}
     for vid in SELECTED_STRATS:
-        anchor_marks.update(state["strategies"][vid].get("etf_last_mark", {}))
-    # Fill any missing anchors from raw series
-    etf_aligned = _align_etf_prices(raw_etf, anchor_marks, last_fwd_date)
+        m3_anchor_marks.update(state["strategies"][vid].get("etf_last_mark", {}))
+    m3_anchor_dt = str(state["strategies"]["M3_BOND50_GOLD25_NDX25"]["as_of_date"])
+    etf_aligned_m3 = _align_etf_prices(raw_etf, m3_anchor_marks, m3_anchor_dt)
+
+    s14_anchor_marks: dict[str, float] = {}
+    s14_anchor_dt = last_fwd_date
+    for vid in SMALL_STRATS:
+        if vid in state["strategies"]:
+            s14_anchor_marks.update(state["strategies"][vid].get("etf_last_mark", {}))
+            s14_anchor_dt = min(s14_anchor_dt, str(state["strategies"][vid]["as_of_date"]))
+    etf_aligned_s14 = _align_etf_prices(raw_etf, s14_anchor_marks, s14_anchor_dt)
 
     combined_breadth = list(hist["breadth_history"])
     for st_pts in state["strategies"]["M3_BOND70_GOLD30"].get("forward_breadth_points", []):
-        if st_pts[0] > hist["frozen_backtest_end"]:
+        if st_pts[0] > hist["frozen_backtest_end"] and not any(x[0] == st_pts[0] for x in combined_breadth):
             combined_breadth.append(st_pts)
+    combined_breadth.sort(key=lambda x: x[0])
 
-    if new_dates:
-        for d_str in new_dates:
+    # Per-strategy catch-up: step ONLY lagging strategies (never re-step existing M3 forward days!)
+    active_tracked = [v for v in TRACKED_WITH_CASH if v in state["strategies"]]
+    min_as_of = min(str(state["strategies"][v]["as_of_date"]) for v in active_tracked)
+    pending_dates = sorted(d.isoformat() for d in all_bar_dates if d.isoformat() > min_as_of)
+
+    if pending_dates:
+        for d_str in pending_dates:
+            lagging = [v for v in active_tracked if str(state["strategies"][v]["as_of_date"]) < d_str]
+            if not lagging:
+                continue
             d_obj = date.fromisoformat(d_str)
             sub_bars = bars_df.loc[bars_df["trade_date"] <= d_obj]
-            pct_b, ew_r, _ = _step_forward_day(d_str, sub_bars, fund_df, etf_aligned, state, combined_breadth, name_map)
-            b_pt = [d_str, round(pct_b, 4), round(ew_r * 100.0, 3)]
-            combined_breadth.append(b_pt)
-            state["strategies"]["M3_BOND70_GOLD30"].setdefault("forward_breadth_points", []).append(b_pt)
-            if args.catchup_local:
-                # Increment bar_index by 1 per trading day during catch-up
+            b_before = [pt for pt in combined_breadth if pt[0] < d_str]
+            lag_m3 = [v for v in lagging if STRATEGY_CONFIGS[v]["family"] == "M3"]
+            lag_s14 = [v for v in lagging if STRATEGY_CONFIGS[v]["family"] == "S14_1B"]
+            pct_b_log = 0.0
+            ew_r_log = 0.0
+            if lag_m3:
+                pct_b_log, ew_r_log, _ = _step_forward_day(
+                    d_str, sub_bars, fund_df, etf_aligned_m3, state, b_before, name_map, target_vids=lag_m3
+                )
+                b_pt = [d_str, round(pct_b_log, 4), round(ew_r_log * 100.0, 3)]
+                if not any(x[0] == d_str for x in combined_breadth):
+                    combined_breadth.append(b_pt)
+                    state["strategies"]["M3_BOND70_GOLD30"].setdefault("forward_breadth_points", []).append(b_pt)
+            if lag_s14:
+                pct_b_s, ew_r_s, _ = _step_forward_day(
+                    d_str, sub_bars, fund_df, etf_aligned_s14, state, b_before, name_map, target_vids=lag_s14
+                )
+                if not lag_m3:
+                    pct_b_log, ew_r_log = pct_b_s, ew_r_s
+            if args.catchup_local and lag_m3:
                 traded_today = set(sub_bars.loc[(sub_bars["trade_date"] == d_obj) & (sub_bars["volume"] > 0), "symbol"].astype(str))
                 fund_df.loc[fund_df["symbol"].isin(traded_today), "bar_index"] += 1
-            print(f"[update_m3] Advanced {d_str}: pct_above_ma20={pct_b*100:.2f}% ew_ret={ew_r*100:+.2f}%", flush=True)
-        state["as_of_date"] = new_dates[-1]
+            print(f"[update_m3] Advanced {d_str} ({len(lagging)} strats): pct_above_ma20={pct_b_log*100:.2f}% ew_ret={ew_r_log*100:+.2f}%", flush=True)
+        state["as_of_date"] = max(str(state["strategies"][v]["as_of_date"]) for v in active_tracked)
 
     # 4. Build merged snapshot JSON for frontend
     latest_b = combined_breadth[-1]
@@ -1363,7 +1696,9 @@ def main() -> None:
     # Assemble live K-line windows (merge historical + live held + newly closed forward + tomorrow candidates)
     live_kline_reqs: list[tuple[str, str, str | None, str]] = []
     strategies_view: dict[str, Any] = {}
-    for vid in SELECTED_STRATS:
+    display_ids = [v for v in ALL_DISPLAY_STRATS if v in hist["strategies"] and v in state["strategies"]]
+    for vid in display_ids:
+        cfg = STRATEGY_CONFIGS[vid]
         h_s = hist["strategies"][vid]
         f_s = state["strategies"][vid]
         merged_curve = list(h_s["curve"]) + list(f_s.get("forward_nav_points", []))
@@ -1392,14 +1727,14 @@ def main() -> None:
             action_detail = "市场情绪已修复或达退出条件，次日开盘清仓个股并切回防守 ETF 底仓。"
         elif held:
             action_code = "HOLD_M3_BASKET"
-            action_label = f"持有 M3 个股篮子（{len(held)}只）"
+            action_label = f"持有个股篮子（{len(held)}只）"
             gap_pp = max(0.0, (0.60 - latest_pct_b) * 100.0)
             action_detail = f"继续持有当前 {len(held)} 只个股，等待全市场宽度回到 60%（还差 {gap_pp:.1f}pp）整篮子收割。"
         else:
             action_code = "HOLD_DEFENSIVE"
-            action_label = "空窗期 · 持有防守 ETF 底仓"
+            action_label = "空窗期 · 持有防守 ETF 底仓" if w_tgt else "空窗期 · 空仓持有现金"
             gap_pp = max(0.0, (latest_pct_b - 0.12) * 100.0)
-            action_detail = f"暂未达到冰点（当前宽度 {latest_pct_b*100:.1f}%，距 12% 触发线还高 {gap_pp:.1f}pp），继续持有防守底仓。"
+            action_detail = f"暂未达到冰点（当前宽度 {latest_pct_b*100:.1f}%，距 12% 触发线还高 {gap_pp:.1f}pp），继续{'持有防守底仓' if w_tgt else '空仓待机'}。"
 
         # Live holdings with unrealized PnL
         held_view = []
@@ -1429,12 +1764,12 @@ def main() -> None:
         for ft in f_s.get("forward_closed_trades", []):
             live_kline_reqs.append((ft["symbol"], ft["entry_date"], ft["exit_date"], ft["kline_key"]))
         for qb in q_buy:
-            kk = f"{qb['symbol']}|{state['as_of_date']}|CAND"
-            live_kline_reqs.append((qb["symbol"], state["as_of_date"], None, kk))
+            kk = f"{qb['symbol']}|{f_s['as_of_date']}|CAND"
+            live_kline_reqs.append((qb["symbol"], f_s["as_of_date"], None, kk))
 
         # ETF holdings view
         etf_view = []
-        nav_cur = merged_curve[-1][1] * 1_000_000.0
+        nav_cur = merged_curve[-1][1] * float(cfg["initial_capital"])
         for s, w in w_tgt.items():
             q_sh = int(etf_held.get(s, 0))
             px = float(etf_mark.get(s, 0.0))
@@ -1453,12 +1788,18 @@ def main() -> None:
 
         strategies_view[vid] = {
             "id": vid,
+            "group": cfg["group"],
             "title": STRATEGY_TITLES[vid],
             "badge": STRATEGY_BADGES[vid],
             "description": h_s["description"],
             "benchmark_id": h_s["benchmark_id"],
             "target_weights": w_tgt,
-            "release_date": RELEASE_DATE,
+            "release_date": cfg["release_date"],
+            "initial_capital": cfg["initial_capital"],
+            "max_slots": cfg["max_slots"],
+            "min_commission": cfg["min_commission"],
+            "catastrophic_stop_pct": cfg["catastrophic_stop_pct"],
+            "cash_baseline_id": cfg["cash_baseline_id"],
             "latest_nav": merged_curve[-1][1],
             "metrics": h_s["metrics"],
             "yearly_ret_pct": h_s["yearly_ret_pct"],
@@ -1480,16 +1821,20 @@ def main() -> None:
     fresh_klines = _build_live_klines(bars_df, list(dict.fromkeys(live_kline_reqs)))
     merged_klines = {**hist_klines, **fresh_klines}
 
-    # Cash-only reference curve for comparison
-    cash_hist = hist["strategies"]["M3_CASH_0"]
-    cash_fwd = state["strategies"]["M3_CASH_0"].get("forward_nav_points", [])
-    merged_cash_curve = list(cash_hist["curve"]) + list(cash_fwd)
-    fwd_dates = [str(pt[0]) for pt in cash_fwd]
-    merged_benchmarks = _extend_benchmarks(hist["benchmarks"], etf_aligned, fwd_dates)
+    # Cash-only reference curves for all 3 capital tiers
+    cash_baselines: dict[str, list[list[Any]]] = {}
+    for cid in ("M3_CASH_0", "S14_5K_CASH", "S14_10K_CASH"):
+        if cid in hist["strategies"] and cid in state["strategies"]:
+            cash_baselines[cid] = list(hist["strategies"][cid]["curve"]) + list(
+                state["strategies"][cid].get("forward_nav_points", [])
+            )
+    merged_cash_curve = cash_baselines.get("M3_CASH_0", [])
+    fwd_dates = [str(pt[0]) for pt in state["strategies"]["M3_CASH_0"].get("forward_nav_points", [])]
+    merged_benchmarks = _extend_benchmarks(hist["benchmarks"], etf_aligned_m3, etf_aligned_s14, fwd_dates)
 
     snapshot = {
         "meta": {
-            "schema_version": 1,
+            "schema_version": 2,
             "generated_at": datetime.now(BEIJING_TZ).isoformat(timespec="seconds"),
             "latest_trade_date": state["as_of_date"],
             "release_date": RELEASE_DATE,
@@ -1506,7 +1851,10 @@ def main() -> None:
             "recent_5": combined_breadth[-5:],
             "history": combined_breadth,
         },
-        "selected_strategies": list(SELECTED_STRATS),
+        "selected_strategies": display_ids,
+        "strategy_groups": STRATEGY_GROUPS,
+        "etf_latest_prices": etf_latest_prices,
+        "cash_baselines": cash_baselines,
         "strategies": strategies_view,
         "cash_baseline_curve": merged_cash_curve,
         "benchmarks": merged_benchmarks,

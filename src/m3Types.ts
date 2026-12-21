@@ -101,14 +101,30 @@ export interface M3MetricsBundle {
   etf_leg_pnl: number;
 }
 
+export interface M3StrategyGroup {
+  id: 'small_10k' | 'small_5k' | 'standard';
+  label: string;
+  short_label: string;
+  default_strategy_id: string;
+  default_capital: number;
+  max_slots: number;
+  strategy_ids: string[];
+}
+
 export interface M3StrategyView {
   id: string;
+  group?: 'small_10k' | 'small_5k' | 'standard';
   title: string;
   badge: string;
   description: string;
   benchmark_id: string | null;
   target_weights: Record<string, number>;
   release_date: string;
+  initial_capital?: number;
+  max_slots?: number;
+  min_commission?: number;
+  catastrophic_stop_pct?: number;
+  cash_baseline_id?: string;
   latest_nav: number;
   metrics: M3MetricsBundle;
   yearly_ret_pct: Record<string, number>;
@@ -146,6 +162,9 @@ export interface M3SnapshotData {
     history: M3BreadthPoint[];
   };
   selected_strategies: string[];
+  strategy_groups?: M3StrategyGroup[];
+  etf_latest_prices?: Record<string, { code: string; name: string; close: number; trade_date?: string }>;
+  cash_baselines?: Record<string, M3CurvePoint[]>;
   strategies: Record<string, M3StrategyView>;
   cash_baseline_curve: M3CurvePoint[];
   benchmarks: Record<
