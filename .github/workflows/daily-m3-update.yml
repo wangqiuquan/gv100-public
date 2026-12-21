@@ -75,13 +75,13 @@ jobs:
 
       - name: Commit updated M3 artifacts if changed
         run: |
-          if git diff --quiet public/data/m3-snapshot.json public/data/m3-klines.json public/data/m3-signal.json data/m3/; then
+          if git diff --quiet public/data/m3-snapshot.json public/data/m3-klines.json public/data/m3-signal.json data/m3/m3_historical_klines.json data/m3/; then
             echo "M3 snapshot unchanged; nothing to commit."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/data/m3-snapshot.json public/data/m3-klines.json public/data/m3-signal.json data/m3/m3_rolling_bars.parquet data/m3/m3_fundamentals.parquet data/m3/m3_forward_state.json data/m3/m3_notify_state.json
+          git add public/data/m3-snapshot.json public/data/m3-klines.json public/data/m3-signal.json data/m3/m3_rolling_bars.parquet data/m3/m3_fundamentals.parquet data/m3/m3_forward_state.json data/m3/m3_historical_klines.json data/m3/m3_notify_state.json
           DATE_STR=$(python -c "import json; print(json.load(open('public/data/m3-snapshot.json'))['meta']['latest_trade_date'])")
           git commit -m "data: update m3 mainboard sniper snapshot (${DATE_STR})"
           git push

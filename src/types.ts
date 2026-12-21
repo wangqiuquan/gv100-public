@@ -2,6 +2,14 @@ export type BasisKey = 'etf_basis' | 'index_basis';
 export type GvWindowKey = 'full' | 'post_revision' | 'etf_live';
 export type StrategyKey = 'R3_REGRESS_MOM' | 'B_5050_M' | 'B_5050_Q' | 'B_GRW' | 'B_VAL';
 
+export interface PeriodReturns {
+  d1: number | null;
+  m1: number | null;
+  m3: number | null;
+  y1: number | null;
+  all: number | null;
+}
+
 export interface Score25d {
   annualized_slope: number;
   r_squared: number;
@@ -93,6 +101,7 @@ export interface GvBasisPack {
   start_date: string;
   release_date?: string;
   days: number;
+  strategy_returns?: Record<StrategyKey, PeriodReturns>;
   live_signal: LiveSignal;
   rebalance_assistant: {
     monthly_5050: DriftState;
@@ -143,6 +152,7 @@ export interface FocusStrategy {
   latest_date: string;
   release_date?: string;
   latest_daily_return: number;
+  period_returns?: PeriodReturns;
   changed_today: boolean;
   last_switch_date: string;
   current_weights: WeightItem[];

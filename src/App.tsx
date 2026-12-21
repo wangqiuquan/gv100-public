@@ -9,15 +9,16 @@ import { MarketRegimeStrip } from './components/MarketRegimeStrip';
 import { FocusMonitorBoard } from './components/FocusMonitorBoard';
 import { CashInflowPlanner } from './components/CashInflowPlanner';
 import { M3SniperBoard } from './components/M3SniperBoard';
+import { DailyOverviewBoard } from './components/DailyOverviewBoard';
 import { DisclaimerFooter } from './components/DisclaimerFooter';
 import type { M3KlineMap, M3SnapshotData } from './m3Types';
 
-type MainTab = 'gv100' | 'focus' | 'm3' | 'planner';
+type MainTab = 'overview' | 'gv100' | 'focus' | 'm3' | 'planner';
 
 function readTabFromHash(): MainTab {
   if (typeof window === 'undefined') return 'gv100';
   const h = window.location.hash.replace(/^#/, '');
-  if (h === 'focus' || h === 'planner' || h === 'gv100' || h === 'm3') return h;
+  if (h === 'overview' || h === 'focus' || h === 'planner' || h === 'gv100' || h === 'm3') return h;
   return 'gv100';
 }
 
@@ -30,6 +31,8 @@ export function App() {
   const [mainTab, setMainTab] = useState<MainTab>(() => readTabFromHash());
   const [basis, setBasis] = useState<BasisKey>('etf_basis');
   const [plannerStrategyId, setPlannerStrategyId] = useState<string>('GV100_5050_M');
+  const [focusStrategyId, setFocusStrategyId] = useState<string>('');
+  const [m3StrategyId, setM3StrategyId] = useState<string>('');
 
   const selectMainTab = (tab: MainTab) => {
     setMainTab(tab);
@@ -41,6 +44,16 @@ export function App() {
   const openPlanner = (strategyId: string) => {
     setPlannerStrategyId(strategyId);
     selectMainTab('planner');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const jumpToStrategy = (tab: 'gv100' | 'focus' | 'm3', strategyId: string) => {
+    if (tab === 'focus') {
+      setFocusStrategyId(strategyId);
+    } else if (tab === 'm3') {
+      setM3StrategyId(strategyId);
+    }
+    selectMainTab(tab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -71,23 +84,20 @@ export function App() {
     };
   }, []);
 
+  const needsM3Snapshot = mainTab === 'overview' || mainTab === 'm3';
+
   useEffect(() => {
-    if (mainTab !== 'm3' || m3Data) return;
+    if (!needsM3Snapshot || m3Data) return;
     let cancelled = false;
-    Promise.all([
-      fetch('./data/m3-snapshot.json', { cache: 'no-store' }).then((r) => {
+    setM3Error('');
+    fetch('./data/m3-snapshot.json', { cache: 'no-store' })
+      .then((r) => {
         if (!r.ok) throw new Error(`M3 snapshot HTTP ${r.status}`);
         return r.json() as Promise<M3SnapshotData>;
-      }),
-      fetch('./data/m3-klines.json', { cache: 'no-store' }).then((r) => {
-        if (!r.ok) throw new Error(`M3 klines HTTP ${r.status}`);
-        return r.json() as Promise<M3KlineMap>;
-      }),
-    ])
-      .then(([snap, kl]) => {
+      })
+      .then((snap) => {
         if (!cancelled) {
           setM3Data(snap);
-          setM3Klines(kl);
         }
       })
       .catch((err) => {
@@ -96,7 +106,30 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [mainTab, m3Data]);
+  }, [needsM3Snapshot, m3Data]);
+
+  useEffect(() => {
+    if (mainTab !== 'm3' || m3Klines) return;
+    let cancelled = false;
+    fetch('./data/m3-klines.json', { cache: 'no-store' })
+      .then((r) => {
+        if (!r.ok) throw new Error(`M3 klines HTTP ${r.status}`);
+        return r.json() as Promise<M3KlineMap>;
+      })
+      .then((kl) => {
+        if (!cancelled) {
+          setM3Klines(kl);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          console.warn('M3 klines fetch failed:', err);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mainTab, m3Klines]);
 
   if (error) {
     return (
@@ -132,31 +165,38 @@ export function App() {
           <nav className="nav-tabs" aria-label="主视图切换">
             <button
               type="button"
+              className={`nav-tab ${mainTab === 'overview' ? 'active' : ''}`}
+              onClick={() => selectMainTab('overview')}
+            >
+              每日涨跌
+            </button>
+            <button
+              type="button"
               className={`nav-tab ${mainTab === 'gv100' ? 'active' : ''}`}
               onClick={() => selectMainTab('gv100')}
             >
-              成长 × 价值（3套）
+              成长×价值
             </button>
             <button
               type="button"
               className={`nav-tab ${mainTab === 'focus' ? 'active' : ''}`}
               onClick={() => selectMainTab('focus')}
             >
-              实盘精选（{data.focus_strategies.length}只）
+              实盘精选
             </button>
             <button
               type="button"
               className={`nav-tab ${mainTab === 'm3' ? 'active' : ''}`}
               onClick={() => selectMainTab('m3')}
             >
-              主板 M3 狙击（9套）
+              主板狙击<span className="hide-mobile">（9套）</span>
             </button>
             <button
               type="button"
               className={`nav-tab ${mainTab === 'planner' ? 'active' : ''}`}
               onClick={() => selectMainTab('planner')}
             >
-              发工资 / 加仓计算
+              发工资<span className="hide-mobile">/加仓</span>
             </button>
           </nav>
 
@@ -168,7 +208,16 @@ export function App() {
       </header>
 
       <main>
-        {mainTab === 'gv100' ? (
+        {mainTab === 'overview' ? (
+          <DailyOverviewBoard
+            data={data}
+            m3Data={m3Data}
+            m3Error={m3Error}
+            activeBasis={basis}
+            onSwitchBasis={setBasis}
+            onJumpToStrategy={jumpToStrategy}
+          />
+        ) : mainTab === 'gv100' ? (
           <>
             <div className="basis-bar">
               <div className="segmented" role="group" aria-label="信号口径切换">
@@ -220,13 +269,14 @@ export function App() {
           <FocusMonitorBoard
             strategies={data.focus_strategies}
             usFetchErrors={data.meta.us_fetch_errors}
+            initialStrategyId={focusStrategyId}
             onOpenPlanner={openPlanner}
           />
         ) : mainTab === 'm3' ? (
           m3Error ? (
             <div className="loading-box">M3 策略快照读取失败：{m3Error}</div>
           ) : m3Data ? (
-            <M3SniperBoard data={m3Data} klines={m3Klines} />
+            <M3SniperBoard data={m3Data} klines={m3Klines} initialStrategyId={m3StrategyId} />
           ) : (
             <div className="loading-box">正在加载主板 M3 狙击策略与个股 K 线…</div>
           )

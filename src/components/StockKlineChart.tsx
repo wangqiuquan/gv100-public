@@ -19,18 +19,20 @@ export interface KlineTradeMarker {
 interface Props {
   bars: M3KlineBar[];
   marker: KlineTradeMarker;
+  stopPctLabel?: number;
 }
 
 const REASON_LABELS: Record<string, string> = {
   BREADTH_NORM: '宽度修复止盈',
   THESIS_INVALID: '基本面/ST证伪',
-  CATASTROPHIC_STOP: '极端-25%熔断',
   MAX_HOLD: '到期收割(35日)',
   DELIST: '退市清算',
 };
 
-export function StockKlineChart({ bars, marker }: Props) {
+export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const reasonLabel = (r: string) =>
+    r === 'CATASTROPHIC_STOP' ? `极端-${stopPctLabel}%熔断` : (REASON_LABELS[r] || r);
 
   const layout = useMemo(() => {
     if (!bars || bars.length === 0) return null;
@@ -148,7 +150,7 @@ export function StockKlineChart({ bars, marker }: Props) {
               {marker.statusLabel}
             </span>
             {marker.reason && (
-              <span className="m3-reason-pill">{REASON_LABELS[marker.reason] || marker.reason}</span>
+              <span className="m3-reason-pill">{reasonLabel(marker.reason)}</span>
             )}
           </div>
           <div className="m3-kline-meta tabular">

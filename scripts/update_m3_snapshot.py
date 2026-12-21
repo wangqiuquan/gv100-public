@@ -17,9 +17,11 @@ Outputs:
 from __future__ import annotations
 
 import argparse
+import calendar
 import json
 import math
 import time
+from bisect import bisect_right
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta, timezone
@@ -220,7 +222,7 @@ def _etf_secid(sym: str) -> str:
 def _annualize_factor(report_date_str: str) -> float:
     try:
         m = int(report_date_str[5:7])
-    except Exception:
+    except (ValueError, IndexError):
         return 1.0
     if m == 3:
         return 4.0
@@ -229,6 +231,125 @@ def _annualize_factor(report_date_str: str) -> float:
     if m == 9:
         return 4.0 / 3.0
     return 1.0
+
+
+def _subtract_calendar_months(d: date, months: int) -> date:
+    total = (d.year * 12 + (d.month - 1)) - months
+    year, month_idx = divmod(total, 12)
+    month = month_idx + 1
+    last_day = calendar.monthrange(year, month)[1]
+    return date(year, month, min(d.day, last_day))
+
+
+def _compute_period_returns(curve: list[list[Any]]) -> dict[str, float | None]:
+    """Compute exact calendar-anchored period returns as decimal ratios."""
+    if not curve:
+        return {"d1": None, "m1": None, "m3": None, "y1": None, "all": None}
+    dates = [str(pt[0]) for pt in curve]
+    navs = [float(pt[1]) for pt in curve]
+    last_nav = navs[-1]
+    first_nav = navs[0]
+    last_dt = date.fromisoformat(dates[-1])
+
+    def _ret_from_nav(base_nav: float) -> float | None:
+        if not math.isfinite(base_nav) or base_nav <= 0.0 or not math.isfinite(last_nav):
+            return None
+        return round(last_nav / base_nav - 1.0, 6)
+
+    def _anchor_ret(months: int) -> float | None:
+        cutoff_str = _subtract_calendar_months(last_dt, months).isoformat()
+        idx = bisect_right(dates, cutoff_str) - 1
+        if idx < 0:
+            return None
+        return _ret_from_nav(navs[idx])
+
+    d1 = _ret_from_nav(navs[-2]) if len(navs) >= 2 else None
+    all_ret = _ret_from_nav(first_nav)
+    return {
+        "d1": d1,
+        "m1": _anchor_ret(1),
+        "m3": _anchor_ret(3),
+        "y1": _anchor_ret(12),
+        "all": all_ret,
+    }
+
+
+def _compute_yearly_returns(curve: list[list[Any]], *, initial_nav: float = 1.0) -> dict[str, float]:
+    """Compute calendar-year percentage returns dynamically from a unit NAV curve."""
+    out: dict[str, float] = {}
+    if not curve:
+        return out
+    by_yr: dict[str, float] = {}
+    for d_str, nav in curve:
+        by_yr[str(d_str)[:4]] = float(nav)
+    prev_nav = float(initial_nav)
+    for yr in sorted(by_yr):
+        end_nav = by_yr[yr]
+        out[yr] = round((end_nav / prev_nav - 1.0) * 100.0, 2) if prev_nav > 0.0 else 0.0
+        prev_nav = end_nav
+    return out
+
+
+def _is_in_cooldown(
+    last_exit_date: str | None,
+    day_str: str,
+    bar_date_idx: dict[str, int],
+    *,
+    cooldown_days: int = COOLDOWN_DAYS,
+) -> bool:
+    """Return True if a symbol exited within ``cooldown_days`` trading days of next open."""
+    if not last_exit_date:
+        return False
+    cur_idx = bar_date_idx.get(day_str)
+    exit_idx = bar_date_idx.get(last_exit_date)
+    if cur_idx is not None and exit_idx is not None:
+        return ((cur_idx + 1) - exit_idx) < cooldown_days
+    if cur_idx is not None and bar_date_idx:
+        earliest_known = min(bar_date_idx, key=bar_date_idx.__getitem__)
+        if last_exit_date < earliest_known:
+            return False
+    return (date.fromisoformat(day_str) - date.fromisoformat(last_exit_date)).days < cooldown_days * 1.4
+
+
+def _count_bars_after_date(bars: list[list[Any]], exit_date: str) -> int:
+    return sum(1 for row in bars if str(row[0]) > exit_date)
+
+
+def _archive_closed_trade_klines(
+    hist_klines: dict[str, list[list[Any]]],
+    fresh_klines: dict[str, list[list[Any]]],
+    closed_trades: list[dict[str, Any]],
+    *,
+    min_post_exit_bars: int = 15,
+) -> tuple[dict[str, list[list[Any]]], int]:
+    """Permanently archive closed forward-trade K-line windows without losing old keys.
+
+    Refreshes an archived closed-trade window until it has at least
+    ``min_post_exit_bars`` trading bars after ``exit_date``.
+    """
+    updated = dict(hist_klines)
+    changed = 0
+    seen: set[str] = set()
+    for tr in closed_trades:
+        kk = str(tr.get("kline_key") or "")
+        exit_dt = str(tr.get("exit_date") or "")
+        if not kk or not exit_dt or kk in seen:
+            continue
+        seen.add(kk)
+        fresh = fresh_klines.get(kk)
+        if not fresh:
+            continue
+        existing = updated.get(kk)
+        if existing is None:
+            updated[kk] = fresh
+            changed += 1
+            continue
+        old_post = _count_bars_after_date(existing, exit_dt)
+        new_post = _count_bars_after_date(fresh, exit_dt)
+        if old_post < min_post_exit_bars and (new_post > old_post or len(fresh) > len(existing)):
+            updated[kk] = fresh
+            changed += 1
+    return updated, changed
 
 
 def compute_weekly_dist_warn(df_sym: pd.DataFrame) -> bool:
@@ -288,9 +409,7 @@ def compute_weekly_dist_warn(df_sym: pd.DataFrame) -> bool:
     last_close = float(closes[-1])
     if sow_recent and last_close < ma20:
         return True
-    if utad_recent and last_close >= tr_mid:
-        return True
-    return False
+    return bool(utad_recent and last_close >= tr_mid)
 
 
 def _fetch_tencent_batch_snapshot(symbols: list[str]) -> tuple[dict[str, dict[str, Any]], str | None]:
@@ -310,7 +429,9 @@ def _fetch_tencent_batch_snapshot(symbols: list[str]) -> tuple[dict[str, dict[st
                     resp.raise_for_status()
                     text = resp.text
                     break
-                except Exception:
+                except (httpx.HTTPError, OSError) as exc:
+                    if attempt == 3:
+                        print(f"[update_m3] WARN: Tencent batch quote failed at offset {i} ({exc})", flush=True)
                     time.sleep(0.8 * (attempt + 1))
             for line in text.splitlines():
                 line = line.strip()
@@ -379,8 +500,9 @@ def _fetch_tencent_kline_one(sym: str, beg: str, end: str, *, adj: str = "qfq", 
             node = (payload.get("data") or {}).get(tc_sym) or {}
             rows = node.get(f"{adj}day") or node.get("day") or []
             return rows
-        except Exception:
+        except (httpx.HTTPError, OSError, ValueError) as exc:
             if attempt == 2:
+                print(f"[update_m3] WARN: Tencent kline failed for {sym} ({exc})", flush=True)
                 return []
             time.sleep(0.4 * (attempt + 1))
     return []
@@ -416,8 +538,9 @@ def _fetch_catchup_bars(
                 r.raise_for_status()
                 rows = r.json()
                 break
-            except Exception:
+            except (httpx.HTTPError, OSError, ValueError) as exc:
                 if attempt == 2:
+                    print(f"[update_m3] WARN: Sina catch-up failed for {sym} ({exc})", flush=True)
                     return []
                 time.sleep(0.3 * (attempt + 1))
         if not isinstance(rows, list) or not rows:
@@ -519,8 +642,7 @@ def _fetch_incremental_financials(fund_df: pd.DataFrame, last_fin_date: str) -> 
                     rev_raw = row.get("TOTAL_OPERATE_INCOME")
                     ocf_raw = row.get("MGJYXJJE")
                     roe_raw = row.get("WEIGHTAVG_ROE")
-                    if nd > max_dt:
-                        max_dt = nd
+                    max_dt = max(max_dt, nd)
                     if sym not in updates or nd >= updates[sym]["pub_date"]:
                         updates[sym] = {
                             "pub_date": nd,
@@ -532,7 +654,7 @@ def _fetch_incremental_financials(fund_df: pd.DataFrame, last_fin_date: str) -> 
                 if stop_early:
                     break
                 time.sleep(0.15)
-    except Exception as exc:
+    except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError) as exc:
         print(f"[update_m3] WARN: incremental financials skipped ({exc})", flush=True)
         return fund_df, last_fin_date
 
@@ -568,8 +690,8 @@ def _fetch_etf_series(end_str: str) -> dict[str, dict[str, dict[str, float]]]:
                 for row in rows:
                     if len(row) >= 5:
                         series[row[0]] = {"open": float(row[1]), "close": float(row[2])}
-            except Exception:
-                pass
+            except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError) as exc:
+                print(f"[update_m3] WARN: Tencent ETF series failed for {sym} ({exc})", flush=True)
             if not series:
                 try:
                     sina_u = f"https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/CN_MarketData.getKLineData?symbol={tc_sym}&scale=240&ma=no&datalen=60"
@@ -580,8 +702,8 @@ def _fetch_etf_series(end_str: str) -> dict[str, dict[str, dict[str, float]]]:
                         for row in srows:
                             if row.get("day") and row["day"] <= end_str:
                                 series[row["day"]] = {"open": float(row["open"]), "close": float(row["close"])}
-                except Exception:
-                    pass
+                except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError) as exc:
+                    print(f"[update_m3] WARN: Sina ETF series fallback failed for {sym} ({exc})", flush=True)
             if not series:
                 try:
                     r = client.get(EM_KLINE_URL.format(secid=_etf_secid(sym), beg="20261001", end_date=end_str.replace("-", "")))
@@ -591,8 +713,8 @@ def _fetch_etf_series(end_str: str) -> dict[str, dict[str, dict[str, float]]]:
                         parts = line.split(",")
                         if len(parts) >= 3:
                             series[parts[0]] = {"open": float(parts[1]), "close": float(parts[2])}
-                except Exception:
-                    pass
+                except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError) as exc:
+                    print(f"[update_m3] WARN: Eastmoney ETF series fallback failed for {sym} ({exc})", flush=True)
             if not series:
                 raise RuntimeError(f"Failed to fetch ETF series for {sym}")
             out[sym] = series
@@ -637,10 +759,10 @@ def _fetch_etf_raw_latest(fallback_date: str) -> dict[str, dict[str, Any]]:
                         "close": round(px, 3),
                         "trade_date": td_str,
                     }
-        except Exception as exc:
+        except (httpx.HTTPError, OSError, ValueError) as exc:
             print(f"[update_m3] WARN: qt.gtimg raw ETF latest failed ({exc})", flush=True)
         # Fail-soft Sina fallback for any missing ETF
-        for sym in ETF_META:
+        for sym, meta_name in ETF_META.items():
             if sym in out:
                 continue
             tc_sym = _etf_tc_sym(sym)
@@ -655,12 +777,12 @@ def _fetch_etf_raw_latest(fallback_date: str) -> dict[str, dict[str, Any]]:
                     if px > 0:
                         out[sym] = {
                             "code": sym[-6:],
-                            "name": ETF_META[sym],
+                            "name": meta_name,
                             "close": round(px, 3),
                             "trade_date": str(last.get("day") or fallback_date),
                         }
-            except Exception:
-                pass
+            except (httpx.HTTPError, OSError, ValueError, KeyError) as exc:
+                print(f"[update_m3] WARN: Sina raw ETF latest fallback failed for {sym} ({exc})", flush=True)
     return out
 
 
@@ -693,10 +815,13 @@ def _step_forward_day(
     recent_breadth: list[list[Any]],
     name_map: dict[str, str],
     target_vids: list[str] | None = None,
+    bar_date_idx: dict[str, int] | None = None,
 ) -> tuple[float, float, dict[str, list[dict[str, Any]]]]:
     """Advance selected M3/S14 strategy states by exactly ONE trading day (strictly causal)."""
     active_vids = list(target_vids) if target_vids is not None else list(TRACKED_WITH_CASH)
     day_obj = date.fromisoformat(day_str)
+    if bar_date_idx is None:
+        bar_date_idx = {str(d): idx for idx, d in enumerate(sorted(bars_up_to_d["trade_date"].unique()))}
     # Compute cross-sectional stats as of day_str
     g = bars_up_to_d.groupby("symbol", sort=False)
     # Pre-filter last 25 bars for MA20, ADV20, ret_1d
@@ -1055,7 +1180,7 @@ def _step_forward_day(
                 if sym in held_syms:
                     continue
                 le = last_exits.get(sym)
-                if le and (day_obj - date.fromisoformat(le)).days < COOLDOWN_DAYS * 1.4:
+                if _is_in_cooldown(le, day_str, bar_date_idx, cooldown_days=COOLDOWN_DAYS):
                     continue
                 if is_s14 and (100.0 * float(cand["close"]) * (1.0 + SLIP) > slot_budget * 0.98):
                     continue
@@ -1138,7 +1263,7 @@ def _build_live_klines(
                     round(float(r["hfq_high"]) / entry_fac, 3),
                     round(float(r["hfq_low"]) / entry_fac, 3),
                     round(float(r["hfq_close"]) / entry_fac, 3),
-                    int(round(float(r["volume"]))) if np.isfinite(r["volume"]) else 0,
+                    round(float(r["volume"])) if np.isfinite(r["volume"]) else 0,
                     round(float(r["ma20_hfq"]) / entry_fac, 3) if np.isfinite(r["ma20_hfq"]) else None,
                 ]
             )
@@ -1347,12 +1472,23 @@ def build_m3_signal_digest(
         etf_rebal = queued_etf_tgt is not None and not sv["action"].get("queued_buys") and len(sv.get("held_stocks", [])) == 0
         if etf_rebal:
             rebalance_ids.append(sid)
+        daily_ret = sv.get("latest_daily_return")
+        if daily_ret is None:
+            daily_ret = (sv.get("period_returns") or {}).get("d1")
+        if daily_ret is None:
+            curve = sv.get("curve") or []
+            if len(curve) >= 2 and float(curve[-2][1]) > 0:
+                daily_ret = float(curve[-1][1]) / float(curve[-2][1]) - 1.0
+        daily_ret_val = round(float(daily_ret), 6) if daily_ret is not None and math.isfinite(float(daily_ret)) else None
+        daily_ret_pct = round(daily_ret_val * 100.0, 2) if daily_ret_val is not None else None
         strategies_compact.append(
             {
                 "id": sid,
                 "group": sv.get("group", "standard"),
                 "title": sv["title"],
                 "latest_nav": round(float(sv["latest_nav"]), 5),
+                "latest_daily_return": daily_ret_val,
+                "latest_daily_return_pct": daily_ret_pct,
                 "action_code": str(sv["action"]["code"]),
                 "defensive_weights": {
                     ETF_META.get(k, k) + f"({k[-6:]})": round(float(v) * 100.0, 1)
@@ -1433,7 +1569,9 @@ def build_m3_signal_digest(
     lines.append("")
     lines.append("**9套策略最新净值一览：**")
     for sc in strategies_compact:
-        lines.append(f"- {sc['title']}：`{sc['latest_nav']:.4f}`")
+        dr_pct = sc.get("latest_daily_return_pct")
+        dr_str = f"（{dr_pct:+.2f}%）" if dr_pct is not None else ""
+        lines.append(f"- {sc['title']}：`{sc['latest_nav']:.4f}`{dr_str}")
 
     lines.append("")
     lines.append(f"查看K线与手数计算：{DASHBOARD_M3_URL}")
@@ -1524,7 +1662,6 @@ def main() -> None:
     today_bj = datetime.now(BEIJING_TZ).date()
 
     # 1. Fetch new stock bars (multi-day catchup OR daily Tencent batch quote)
-    new_dates: list[str] = []
     if args.catchup_local:
         print(f"[update_m3] Local catch-up from > {last_bar_date} through {today_bj}...", flush=True)
         last_rows = bars_df.sort_values("trade_date").groupby("symbol", sort=False).tail(1)
@@ -1540,7 +1677,6 @@ def main() -> None:
             new_df["tradestatus"] = new_df["tradestatus"].astype(np.int8)
             bars_df = pd.concat([bars_df, new_df], ignore_index=True)
             bars_df = bars_df.drop_duplicates(["trade_date", "symbol"], keep="last").sort_values(["trade_date", "symbol"]).reset_index(drop=True)
-            new_dates = sorted(d.isoformat() for d in new_df["trade_date"].unique() if d.isoformat() > last_fwd_date)
     else:
         print(f"[update_m3] Fetching Tencent batch quote for {len(active_syms)} stocks...", flush=True)
         snap, consensus_dt = _fetch_tencent_batch_snapshot(active_syms)
@@ -1609,7 +1745,6 @@ def main() -> None:
             if app_rows:
                 bars_df = pd.concat([bars_df, pd.DataFrame(app_rows)], ignore_index=True)
                 bars_df = bars_df.drop_duplicates(["trade_date", "symbol"], keep="last").sort_values(["trade_date", "symbol"]).reset_index(drop=True)
-                new_dates = [consensus_dt]
         else:
             print(f"[update_m3] No new trading day beyond {last_bar_date} (consensus={consensus_dt}).", flush=True)
 
@@ -1618,9 +1753,8 @@ def main() -> None:
     if len(all_bar_dates) > ROLLING_BAR_DAYS:
         keep_from = all_bar_dates[-ROLLING_BAR_DAYS]
         bars_df = bars_df.loc[bars_df["trade_date"] >= keep_from].reset_index(drop=True)
-
-    # Always catch up any bar dates strictly newer than last_fwd_date (idempotent!)
-    new_dates = sorted(d.isoformat() for d in all_bar_dates if d.isoformat() > last_fwd_date)
+        all_bar_dates = sorted(bars_df["trade_date"].unique())
+    bar_date_idx = {d.isoformat(): idx for idx, d in enumerate(all_bar_dates)}
 
     # 2. Incremental quarterly financials (fail-soft)
     fund_df, new_fin_dt = _fetch_incremental_financials(fund_df, str(state.get("last_fin_date", "2026-12-07")))
@@ -1670,7 +1804,7 @@ def main() -> None:
             ew_r_log = 0.0
             if lag_m3:
                 pct_b_log, ew_r_log, _ = _step_forward_day(
-                    d_str, sub_bars, fund_df, etf_aligned_m3, state, b_before, name_map, target_vids=lag_m3
+                    d_str, sub_bars, fund_df, etf_aligned_m3, state, b_before, name_map, target_vids=lag_m3, bar_date_idx=bar_date_idx
                 )
                 b_pt = [d_str, round(pct_b_log, 4), round(ew_r_log * 100.0, 3)]
                 if not any(x[0] == d_str for x in combined_breadth):
@@ -1678,7 +1812,7 @@ def main() -> None:
                     state["strategies"]["M3_BOND70_GOLD30"].setdefault("forward_breadth_points", []).append(b_pt)
             if lag_s14:
                 pct_b_s, ew_r_s, _ = _step_forward_day(
-                    d_str, sub_bars, fund_df, etf_aligned_s14, state, b_before, name_map, target_vids=lag_s14
+                    d_str, sub_bars, fund_df, etf_aligned_s14, state, b_before, name_map, target_vids=lag_s14, bar_date_idx=bar_date_idx
                 )
                 if not lag_m3:
                     pct_b_log, ew_r_log = pct_b_s, ew_r_s
@@ -1695,6 +1829,7 @@ def main() -> None:
 
     # Assemble live K-line windows (merge historical + live held + newly closed forward + tomorrow candidates)
     live_kline_reqs: list[tuple[str, str, str | None, str]] = []
+    all_forward_closed: list[dict[str, Any]] = []
     strategies_view: dict[str, Any] = {}
     display_ids = [v for v in ALL_DISPLAY_STRATS if v in hist["strategies"] and v in state["strategies"]]
     for vid in display_ids:
@@ -1702,6 +1837,8 @@ def main() -> None:
         h_s = hist["strategies"][vid]
         f_s = state["strategies"][vid]
         merged_curve = list(h_s["curve"]) + list(f_s.get("forward_nav_points", []))
+        period_rets = _compute_period_returns(merged_curve)
+        yearly_rets = _compute_yearly_returns(merged_curve)
         merged_trades = list(h_s["trades"]) + list(f_s.get("forward_closed_trades", []))
         merged_camps = list(h_s["campaigns"])
         next_cid = len(merged_camps) + 1
@@ -1762,7 +1899,11 @@ def main() -> None:
                 }
             )
         for ft in f_s.get("forward_closed_trades", []):
-            live_kline_reqs.append((ft["symbol"], ft["entry_date"], ft["exit_date"], ft["kline_key"]))
+            all_forward_closed.append(ft)
+            kk = str(ft["kline_key"])
+            existing_kl = hist_klines.get(kk)
+            if existing_kl is None or _count_bars_after_date(existing_kl, str(ft["exit_date"])) < 15:
+                live_kline_reqs.append((ft["symbol"], ft["entry_date"], ft["exit_date"], kk))
         for qb in q_buy:
             kk = f"{qb['symbol']}|{f_s['as_of_date']}|CAND"
             live_kline_reqs.append((qb["symbol"], f_s["as_of_date"], None, kk))
@@ -1801,8 +1942,10 @@ def main() -> None:
             "catastrophic_stop_pct": cfg["catastrophic_stop_pct"],
             "cash_baseline_id": cfg["cash_baseline_id"],
             "latest_nav": merged_curve[-1][1],
+            "latest_daily_return": period_rets["d1"],
+            "period_returns": period_rets,
             "metrics": h_s["metrics"],
-            "yearly_ret_pct": h_s["yearly_ret_pct"],
+            "yearly_ret_pct": yearly_rets,
             "action": {
                 "code": action_code,
                 "label": action_label,
@@ -1817,9 +1960,19 @@ def main() -> None:
             "trades": merged_trades,
         }
 
-    # Build fresh K-line file (merge historical + live)
+    # Build fresh K-line file & permanently archive closed forward-trade windows
     fresh_klines = _build_live_klines(bars_df, list(dict.fromkeys(live_kline_reqs)))
-    merged_klines = {**hist_klines, **fresh_klines}
+    hist_klines, archived_kline_updates = _archive_closed_trade_klines(
+        hist_klines,
+        fresh_klines,
+        all_forward_closed,
+        min_post_exit_bars=15,
+    )
+    closed_kline_keys = {str(ft["kline_key"]) for ft in all_forward_closed if ft.get("kline_key")}
+    merged_klines = dict(hist_klines)
+    for kk, bars in fresh_klines.items():
+        if kk not in closed_kline_keys or kk not in merged_klines:
+            merged_klines[kk] = bars
 
     # Cash-only reference curves for all 3 capital tiers
     cash_baselines: dict[str, list[list[Any]]] = {}
@@ -1869,6 +2022,11 @@ def main() -> None:
     kl_tmp = KLINES_OUT.with_suffix(".json.tmp")
     kl_tmp.write_text(json.dumps(merged_klines, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     kl_tmp.replace(KLINES_OUT)
+    if archived_kline_updates > 0:
+        hkl_tmp = hist_kl_path.with_suffix(".json.tmp")
+        hkl_tmp.write_text(json.dumps(hist_klines, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        hkl_tmp.replace(hist_kl_path)
+        print(f"[update_m3] Archived {archived_kline_updates} closed-trade K-line windows into {hist_kl_path.name}", flush=True)
 
     bars_df.to_parquet(bars_path, index=False, compression="zstd")
     fund_df.to_parquet(fund_path, index=False, compression="zstd")

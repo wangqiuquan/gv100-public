@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import MagicMock
+from zoneinfo import ZoneInfoNotFoundError
 
 import numpy as np
 import pandas as pd
@@ -16,10 +19,21 @@ SNAPSHOT_PATH = APP_ROOT / "public" / "data" / "gv100-snapshot.json"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import update_snapshot
 from update_snapshot import (
+    _causal_bar_index,
+    _compute_period_returns,
+    _downsample_curve,
+    _filter_closed_bars,
+    _make_b2_5_fn,
+    _make_hierarchical_fn,
+    _make_paa_fn,
+    _make_r2_momentum_fn,
     _period_end_indices,
     _pick_usdcny_from_chart,
+    _simulate_focus,
     build_spot_prices,
+    fetch_tencent,
     run_gv100_basis,
     validate_ohlc,
     write_snapshot_atomic,
@@ -237,3 +251,286 @@ def test_snapshot_exports_spot_prices_and_optional_fx() -> None:
     fx = data.get("fx_usdcny")
     if fx is not None:
         assert fx["rate"] > 0 and len(fx["date"]) == 10
+
+
+def test_filter_closed_bars_cn_and_us_with_dst_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    cn_df = pd.DataFrame(
+        {
+            "trade_date": ["2026-12-18", "2026-12-21"],
+            "open": [1.0, 1.01],
+            "close": [1.0, 1.02],
+        }
+    )
+    # 2026-12-21 09:55 CST == 2026-12-21 01:55 UTC (intraday CN)
+    cn_morning_utc = datetime(2026, 12, 21, 1, 55, tzinfo=UTC)
+    assert _filter_closed_bars(cn_df, "CN", cn_morning_utc)["trade_date"].tolist() == ["2026-12-18"]
+    assert _filter_closed_bars(cn_df, "CNINDEX", cn_morning_utc)["trade_date"].tolist() == ["2026-12-18"]
+
+    # 2026-12-21 15:05 CST == 2026-12-21 07:05 UTC (CN closed)
+    cn_close_utc = datetime(2026, 12, 21, 7, 5, tzinfo=UTC)
+    assert _filter_closed_bars(cn_df, "CN", cn_close_utc)["trade_date"].tolist() == ["2026-12-18", "2026-12-21"]
+
+    # US winter EST (UTC-5): 2026-12-21 15:00 UTC == 10:00 EST (intraday)
+    us_df = pd.DataFrame(
+        {
+            "trade_date": ["2026-12-18", "2026-12-21"],
+            "open": [100.0, 101.0],
+            "close": [100.0, 101.5],
+        }
+    )
+    us_intraday_est = datetime(2026, 12, 21, 15, 0, tzinfo=UTC)
+    us_closed_est = datetime(2026, 12, 21, 21, 20, tzinfo=UTC)  # 16:20 EST
+    assert _filter_closed_bars(us_df, "US", us_intraday_est)["trade_date"].tolist() == ["2026-12-18"]
+    assert _filter_closed_bars(us_df, "US", us_closed_est)["trade_date"].tolist() == ["2026-12-18", "2026-12-21"]
+
+    # Force pure-stdlib DST fallback (Windows without tzdata) for both EST & EDT
+    def _no_tzdata(_name: str):
+        raise ZoneInfoNotFoundError("no tzdata")
+
+    monkeypatch.setattr(update_snapshot, "ZoneInfo", _no_tzdata)
+    assert _filter_closed_bars(us_df, "US", us_intraday_est)["trade_date"].tolist() == ["2026-12-18"]
+    assert _filter_closed_bars(us_df, "US", us_closed_est)["trade_date"].tolist() == ["2026-12-18", "2026-12-21"]
+
+    # US summer EDT (UTC-4): 2026-07-06 20:10 UTC == 16:10 EDT (still < 16:15), 20:20 UTC == 16:20 EDT (closed)
+    us_sum_df = pd.DataFrame(
+        {
+            "trade_date": ["2026-07-03", "2026-07-06"],
+            "open": [100.0, 101.0],
+            "close": [100.0, 101.5],
+        }
+    )
+    assert _filter_closed_bars(us_sum_df, "US", datetime(2026, 7, 6, 20, 10, tzinfo=UTC))["trade_date"].tolist() == [
+        "2026-07-03"
+    ]
+    assert _filter_closed_bars(us_sum_df, "US", datetime(2026, 7, 6, 20, 20, tzinfo=UTC))["trade_date"].tolist() == [
+        "2026-07-03",
+        "2026-07-06",
+    ]
+
+
+def test_downsample_curve_preserves_dense_260_day_tail_and_keep_dates() -> None:
+    dates = pd.bdate_range(end="2026-12-18", periods=1500).strftime("%Y-%m-%d").tolist()
+    vals = np.linspace(1.0, 2.5, 1500)
+    keep_dt = dates[257]
+    pts = _downsample_curve(dates, {"nav": vals}, max_points=360, dense_tail_points=260, keep_dates={keep_dt})
+    out_dates = [p["d"] for p in pts]
+    assert out_dates[-260:] == dates[-260:]
+    assert keep_dt in out_dates
+    assert out_dates[0] == dates[0]
+    assert out_dates[-1] == dates[-1]
+    assert len(out_dates) < 400
+
+
+def test_simulate_focus_no_false_drift_rebalance_and_real_switch() -> None:
+    dates = pd.bdate_range("2025-01-02", periods=100).strftime("%Y-%m-%d").tolist()
+    # A doubles while B stays flat -> huge natural weight drift (>16%) away from 50/50
+    a_c = np.linspace(1.0, 2.0, 100)
+    b_c = np.full(100, 1.0)
+    bars = {
+        "AAA": (dates, a_c, a_c),
+        "BBB": (dates, b_c, b_c),
+    }
+
+    def _const_5050(_bars, full_cal):
+        return [{"AAA": 0.5, "BBB": 0.5} for _ in full_cal]
+
+    res_const = _simulate_focus(
+        "TEST_CONST",
+        {"release_date": "2025-06-01"},
+        bars,
+        ["AAA", "BBB"],
+        _const_5050,
+        start_date=dates[0],
+        rebalance_threshold=0.01,
+    )
+    assert res_const["recent_switches"] == []
+    assert res_const["last_switch_date"] == dates[0]
+
+    # Single genuine target change at index 50 -> exactly one switch at index 51 open
+    def _one_switch(_bars, full_cal):
+        return [{"AAA": 0.5, "BBB": 0.5} if i < 50 else {"AAA": 1.0} for i in range(len(full_cal))]
+
+    res_sw = _simulate_focus(
+        "TEST_SW",
+        {"release_date": "2025-06-01"},
+        bars,
+        ["AAA", "BBB"],
+        _one_switch,
+        start_date=dates[0],
+        rebalance_threshold=0.01,
+    )
+    assert len(res_sw["recent_switches"]) == 1
+    assert res_sw["recent_switches"][0]["date"] == dates[51]
+    assert res_sw["last_switch_date"] == dates[51]
+
+
+def test_holiday_causal_alignment_uses_latest_closed_bar() -> None:
+    dates = pd.bdate_range("2024-01-02", periods=300).strftime("%Y-%m-%d").tolist()
+    # Strong rising asset missing the final date (simulating cross-market holiday on dt = dates[-1])
+    hol_dates = dates[:-1]
+    hol_c = np.linspace(1.0, 3.0, len(hol_dates))
+    flat_c = np.linspace(1.0, 1.05, len(dates))
+    late_dates = dates[-10:]
+    late_c = np.linspace(1.0, 10.0, len(late_dates))
+
+    assert _causal_bar_index(hol_dates, dates[-1]) == len(hol_dates) - 1
+    assert _causal_bar_index(late_dates, dates[10]) == -1
+
+    bars = {
+        "HOL": (hol_dates, hol_c, hol_c),
+        "FLAT": (dates, flat_c, flat_c),
+        "LATE": (late_dates, late_c, late_c),
+    }
+    r2_fn = _make_r2_momentum_fn(["HOL", "FLAT", "LATE"], 25, "daily", True, "FLAT")
+    weights = r2_fn(bars, dates)
+    assert weights[-1] == {"HOL": 1.0}
+
+    # PAA must still score a US ETF on a CN-only day (and vice versa) via causal lookup
+    paa_bars: dict[str, tuple[list[str], np.ndarray, np.ndarray]] = {
+        "USHJ511010": (dates, flat_c, flat_c),
+        "USHJ518880": (dates, hol_c, hol_c),
+        "SPY": (hol_dates, hol_c, hol_c),
+        "USHJ510300": (dates, flat_c, flat_c),
+    }
+    paa_w = _make_paa_fn()(paa_bars, dates)
+    # On final bar dates[-1], SPY (missing that day due to holiday) must still be evaluated and selected
+    assert "SPY" in paa_w[-1]
+
+    # B2_5 must still evaluate QQQ/TQQQ on a day missing from US bars
+    b25_bars = {
+        "USZJ159915": (dates, flat_c, flat_c),
+        "USHJ510300": (dates, flat_c, flat_c),
+        "USHJ518880": (dates, flat_c, flat_c),
+        "USHJ512800": (dates, flat_c, flat_c),
+        "USHJ511010": (dates, flat_c, flat_c),
+        "QQQ": (hol_dates, hol_c, hol_c),
+        "TQQQ": (hol_dates, hol_c, hol_c),
+        "TLT": (hol_dates, flat_c, flat_c),
+        "BIL": (hol_dates, flat_c, flat_c),
+    }
+    b25_w = _make_b2_5_fn()(b25_bars, dates)
+    assert b25_w[-1].get("TQQQ", 0.0) == pytest.approx(0.35)
+
+    # Hierarchical V3_3/M5_1 must keep USZJ159985 / USHJ513100 eligible on holiday gap
+    h_bars = {
+        "USZJ159915": (dates, flat_c, flat_c),
+        "USHJ518880": (dates, flat_c, flat_c),
+        "USHJ513100": (hol_dates, hol_c, hol_c),
+        "USZJ159985": (dates, flat_c, flat_c),
+        "USHJ511010": (dates, flat_c, flat_c),
+    }
+    h_w = _make_hierarchical_fn(None)(h_bars, dates)
+    assert h_w[-1] == {"USHJ513100": 1.0}
+
+
+def test_compute_period_returns_exact_calendar_lookback() -> None:
+    dates = [
+        "2025-12-18",
+        "2026-09-18",
+        "2026-11-17",  # <= 2026-11-18 cutoff
+        "2026-12-17",
+        "2026-12-18",
+    ]
+    vals = np.array([1.0, 1.2, 1.5, 1.8, 2.0])
+    pr = _compute_period_returns(dates, vals)
+    assert pr == {
+        "d1": round(2.0 / 1.8 - 1.0, 5),
+        "m1": round(2.0 / 1.5 - 1.0, 5),
+        "m3": round(2.0 / 1.2 - 1.0, 5),
+        "y1": round(2.0 / 1.0 - 1.0, 5),
+        "all": round(2.0 / 1.0 - 1.0, 5),
+    }
+
+    # Short history -> m3 / y1 must be None
+    short_pr = _compute_period_returns(["2026-11-18", "2026-12-17", "2026-12-18"], np.array([1.0, 1.1, 1.2]))
+    assert short_pr["d1"] == round(1.2 / 1.1 - 1.0, 5)
+    assert short_pr["m1"] == round(1.2 / 1.0 - 1.0, 5)
+    assert short_pr["m3"] is None
+    assert short_pr["y1"] is None
+    assert short_pr["all"] == round(1.2 / 1.0 - 1.0, 5)
+
+
+def test_fetch_tencent_requests_hfq_and_falls_back_to_day() -> None:
+    called_urls: list[str] = []
+
+    def _mock_get(url: str):
+        called_urls.append(url)
+        resp = MagicMock()
+        resp.raise_for_status.return_value = None
+        if "hfq" in url and "510300" in url:
+            resp.json.return_value = {
+                "data": {
+                    "sh510300": {
+                        "hfqday": [
+                            ["2026-12-17", "4.10", "4.12", "4.15", "4.09"],
+                            ["2026-12-18", "4.12", "4.16", "4.18", "4.11"],
+                        ]
+                    }
+                }
+            }
+        else:
+            resp.json.return_value = {
+                "data": {
+                    "sz159259": {
+                        "day": [
+                            ["2026-12-17", "0.87", "0.88", "0.89", "0.86"],
+                            ["2026-12-18", "0.88", "0.89", "0.90", "0.87"],
+                        ]
+                    }
+                }
+            }
+        return resp
+
+    client = MagicMock()
+    client.get.side_effect = _mock_get
+
+    df_hfq = fetch_tencent(client, "USHJ510300", "1.510300", adjusted=True, beg_iso="2026-12-01", end_iso="2026-12-18")
+    assert "hfq" in called_urls[0] and "qfq" not in called_urls[0]
+    assert df_hfq["close"].tolist() == [4.12, 4.16]
+
+    df_fb = fetch_tencent(client, "USZJ159259", "0.159259", adjusted=True, beg_iso="2026-12-01", end_iso="2026-12-18")
+    assert "hfq" in called_urls[1]
+    assert df_fb["close"].tolist() == [0.88, 0.89]
+
+
+def test_snapshot_period_returns_dense_tail_and_no_drift_switches() -> None:
+    data = json.loads(SNAPSHOT_PATH.read_text(encoding="utf-8"))
+    assert data["meta"]["latest_trade_date"] == "2026-12-18"
+    expected_keys = {"d1", "m1", "m3", "y1", "all"}
+    gv_strategies = {"R3_REGRESS_MOM", "B_5050_M", "B_5050_Q", "B_GRW", "B_VAL"}
+
+    for basis in ("etf_basis", "index_basis"):
+        pack = data["gv100"][basis]
+        sr = pack["strategy_returns"]
+        assert gv_strategies.issubset(sr.keys())
+        for sk in gv_strategies:
+            assert set(sr[sk].keys()) == expected_keys
+            assert sr[sk]["d1"] is not None
+            assert sr[sk]["all"] is not None
+        for wname, win in pack["windows"].items():
+            pts = win["curve"]
+            end_d = pd.Timestamp(pts[-1]["d"])
+            m1_cut = (end_d - pd.DateOffset(months=1)).strftime("%Y-%m-%d")
+            m3_cut = (end_d - pd.DateOffset(months=3)).strftime("%Y-%m-%d")
+            assert sum(1 for p in pts if p["d"] >= m1_cut) >= 18, f"{basis}.{wname} sparse 1M"
+            assert sum(1 for p in pts if p["d"] >= m3_cut) >= 55, f"{basis}.{wname} sparse 3M"
+
+    for item in data["focus_strategies"]:
+        pr = item["period_returns"]
+        assert set(pr.keys()) == expected_keys
+        assert pr["d1"] is not None and pr["m1"] is not None and pr["m3"] is not None and pr["y1"] is not None
+        pts = item["curve"]
+        end_d = pd.Timestamp(pts[-1]["d"])
+        m1_cut = (end_d - pd.DateOffset(months=1)).strftime("%Y-%m-%d")
+        m3_cut = (end_d - pd.DateOffset(months=3)).strftime("%Y-%m-%d")
+        assert sum(1 for p in pts if p["d"] >= m1_cut) >= 18, f"{item['id']} sparse 1M"
+        assert sum(1 for p in pts if p["d"] >= m3_cut) >= 55, f"{item['id']} sparse 3M"
+
+        if item["id"] == "PAA":
+            assert all(sw["turnover"] >= 0.05 for sw in item["recent_switches"]), (
+                f"PAA spurious drift switches: {[(s['date'], s['turnover']) for s in item['recent_switches']]}"
+            )
+        if item["id"] == "B2_6":
+            assert all(sw["turnover"] >= 0.1 for sw in item["recent_switches"]), (
+                f"B2_6 spurious drift switches: {[(s['date'], s['turnover']) for s in item['recent_switches']]}"
+            )

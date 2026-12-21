@@ -30,19 +30,19 @@ ASTOCK_SRC = REPO_ROOT / "a_stock" / "src"
 if str(ASTOCK_SRC) not in sys.path:
     sys.path.insert(0, str(ASTOCK_SRC))
 
-from astock.strategies.phase11.strategies import _base_ok_row, _cs_pct, _safe, _sort_desc_tiebreak  # noqa: E402
-from astock.strategies.phase12.engine import BasketConfig  # noqa: E402
-from astock.strategies.phase12.evaluate import (  # noqa: E402
+from astock.strategies.phase11.strategies import _base_ok_row, _cs_pct, _safe, _sort_desc_tiebreak
+from astock.strategies.phase12.engine import BasketConfig
+from astock.strategies.phase12.evaluate import (
     summarize_campaigns,
     summarize_curve,
     summarize_trades,
 )
-from astock.strategies.phase12.panel import prepare  # noqa: E402
-from astock.strategies.phase12.protocol import DEV_END, DEV_START, PANEL, REF_END, REF_START  # noqa: E402
-from astock.strategies.phase12.strategies import BasketStrategySpec  # noqa: E402
-from astock.strategies.phase13.fees import make_fee_fn  # noqa: E402
-from astock.strategies.phase14.engine import simulate_small_slot  # noqa: E402
-from astock.strategies.phase14.idle_small_etf import load_small_etf_panel  # noqa: E402
+from astock.strategies.phase12.panel import prepare
+from astock.strategies.phase12.protocol import DEV_END, DEV_START, PANEL, REF_END, REF_START
+from astock.strategies.phase12.strategies import BasketStrategySpec
+from astock.strategies.phase13.fees import make_fee_fn
+from astock.strategies.phase14.engine import simulate_small_slot
+from astock.strategies.phase14.idle_small_etf import load_small_etf_panel
 
 DATA_DIR = APP_ROOT / "data" / "m3"
 RELEASE_DATE = "2026-12-21"
@@ -152,8 +152,8 @@ def _fetch_names_missing(symbols: list[str]) -> dict[str, str]:
                     parts = rhs.rstrip('";').split("~")
                     if len(parts) > 2 and parts[1].strip():
                         out[sym] = parts[1].strip()
-            except Exception:
-                pass
+            except (httpx.HTTPError, OSError, ValueError) as exc:
+                print(f"[seed_s14] WARN: name lookup batch at {i} failed ({exc})", flush=True)
     return out
 
 
@@ -228,7 +228,6 @@ def _build_overlay_curve(
 
     if held:
         # Final mark-to-market unrealized
-        eod_val = sum(q * mark.get(c, 0.0) for c, q in held.items())
         etf_held_ushj = {f"USHJ{c}": int(q) for c, q in held.items()}
         etf_mark_ushj = {f"USHJ{c}": round(float(mark.get(c, 0.0)), 4) for c in w_map if c in mark}
         # Fill mark for any target missing from held
@@ -335,7 +334,7 @@ def _extract_missing_klines(reqs: list[tuple[str, str, str, str]], existing: dic
                 round(float(r["hfq_high"]) / efac, 3),
                 round(float(r["hfq_low"]) / efac, 3),
                 round(float(r["hfq_close"]) / efac, 3),
-                int(round(float(r["volume"]))) if np.isfinite(r["volume"]) else 0,
+                round(float(r["volume"])) if np.isfinite(r["volume"]) else 0,
                 round(float(r["ma20_hfq"]) / efac, 3) if np.isfinite(r["ma20_hfq"]) else None,
             ])
         out[key] = rows
@@ -358,8 +357,6 @@ def main() -> None:
     print("[seed_s14] Loading full clean panel through 2026-12-07...", flush=True)
     p = prepare(REF_END)
     si_full = int(p.dates.searchsorted(DEV_START))
-    ei_dev = int(p.dates.searchsorted(DEV_END, side="right") - 1)
-    si_ref = int(p.dates.searchsorted(REF_START))
     ei_full = int(p.dates.searchsorted(REF_END, side="right") - 1)
     etfs, _ = load_small_etf_panel(p.dates, REF_END)
 
@@ -523,7 +520,7 @@ def main() -> None:
             mark_hfq = float(p.hfq[ei_full, j]) if p.valid[ei_full, j] else entry_hfq
             mark_raw = mark_hfq / entry_fac
             raw_sh = int(lp["shares_left"])
-            sh_scaled = max(100, int(round((raw_sh * scale_f) / 100.0)) * 100)
+            sh_scaled = max(100, round((raw_sh * scale_f) / 100.0) * 100)
             orig_cost = raw_sh * float(lp["mark_raw"]) - float(lp["unrealized_pnl"])
             cost_scaled = orig_cost * (sh_scaled / raw_sh) if raw_sh > 0 else orig_cost
             pub_ord = int(p.pub[sig_i, j])

@@ -1,25 +1,51 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FocusStrategy } from '../types';
 import { findReleaseMarkerX, fmtNum, fmtPct, retTone } from '../format';
+import {
+  calcIntervalReturn,
+  computeDailyChanges,
+  resolvePeriodReturns,
+  sliceCurveByRange,
+  type CurveRangeKey,
+} from '../curveUtils';
 
 interface Props {
   strategies: FocusStrategy[];
   usFetchErrors: Record<string, string>;
+  initialStrategyId?: string;
   onOpenPlanner?: (strategyId: string) => void;
 }
 
-const RANGE_OPTIONS = [
-  { id: '3m', label: '近3月', days: 92 },
-  { id: '1y', label: '近1年', days: 366 },
-  { id: '3y', label: '近3年', days: 1096 },
-  { id: 'all', label: '全部', days: 0 },
-] as const;
+const RANGE_OPTIONS: Array<{ id: Extract<CurveRangeKey, '1m' | '3m' | '1y' | '3y' | 'all'>; label: string }> = [
+  { id: '1m', label: '近1月' },
+  { id: '3m', label: '近3月' },
+  { id: '1y', label: '近1年' },
+  { id: '3y', label: '近3年' },
+  { id: 'all', label: '成立以来' },
+];
 
-export function FocusMonitorBoard({ strategies, usFetchErrors, onOpenPlanner }: Props) {
-  const [selectedId, setSelectedId] = useState<string>(strategies[0]?.id ?? '');
+export function FocusMonitorBoard({
+  strategies,
+  usFetchErrors,
+  initialStrategyId,
+  onOpenPlanner,
+}: Props) {
+  const [selectedId, setSelectedId] = useState<string>(() => {
+    if (initialStrategyId && strategies.some((s) => s.id === initialStrategyId)) {
+      return initialStrategyId;
+    }
+    return strategies[0]?.id ?? '';
+  });
   const [rangeId, setRangeId] = useState<(typeof RANGE_OPTIONS)[number]['id']>('1y');
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const detailRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (initialStrategyId && strategies.some((s) => s.id === initialStrategyId)) {
+      setSelectedId(initialStrategyId);
+      setHoverIdx(null);
+    }
+  }, [initialStrategyId, strategies]);
 
   const handleSelectCard = (id: string) => {
     setSelectedId(id);
@@ -34,43 +60,61 @@ export function FocusMonitorBoard({ strategies, usFetchErrors, onOpenPlanner }: 
   const selected = strategies.find((s) => s.id === selectedId) ?? strategies[0];
   const errCount = Object.keys(usFetchErrors || {}).length;
 
+  const selectedReturns = useMemo(() => {
+    if (!selected) return null;
+    const resolved = resolvePeriodReturns(selected.period_returns, selected.curve);
+    return {
+      ...resolved,
+      d1: resolved.d1 !== null ? resolved.d1 : (Number.isFinite(selected.latest_daily_return) ? selected.latest_daily_return : null),
+    };
+  }, [selected]);
+
+  // Day-over-day returns from FULL curve so even index 0 of sliced view has true daily return
+  const fullDailyMap = useMemo(() => {
+    const map = new Map<string, number | null>();
+    if (!selected) return map;
+    const chgs = computeDailyChanges(selected.curve.map((p) => p.nav));
+    for (let i = 0; i < selected.curve.length; i++) {
+      map.set(selected.curve[i].d, chgs[i]);
+    }
+    return map;
+  }, [selected]);
+
   const slicedCurve = useMemo(() => {
     if (!selected) return [];
-    const pts = selected.curve;
-    const opt = RANGE_OPTIONS.find((r) => r.id === rangeId);
-    if (!opt || opt.days === 0 || pts.length < 2) return pts;
-    const endDt = new Date(`${pts[pts.length - 1].d}T00:00:00Z`);
-    const cutoff = new Date(endDt.getTime() - opt.days * 86_400_000).toISOString().slice(0, 10);
-    const filtered = pts.filter((p) => p.d >= cutoff);
-    return filtered.length >= 2 ? filtered : pts;
+    return sliceCurveByRange(selected.curve, rangeId);
   }, [selected, rangeId]);
 
-  const normCurve = useMemo(() => {
+  const plotCurve = useMemo(() => {
     if (!slicedCurve.length) return [];
     const base = slicedCurve[0].nav || 1;
-    return slicedCurve.map((p) => ({ d: p.d, nav: p.nav / base }));
+    return slicedCurve.map((p) => ({
+      d: p.d,
+      ret: calcIntervalReturn(p.nav, base),
+      nav: p.nav / base,
+      rawNav: p.nav,
+    }));
   }, [slicedCurve]);
-
-  const periodRet = normCurve.length >= 2 ? normCurve[normCurve.length - 1].nav - 1 : 0;
 
   const w = 820;
   const h = 240;
-  const padL = 50;
+  const padL = 60;
   const padR = 14;
-  const padT = 14;
+  const padT = 16;
   const padB = 26;
-  const lo = normCurve.length ? Math.min(...normCurve.map((p) => p.nav)) : 0.9;
-  const hi = normCurve.length ? Math.max(...normCurve.map((p) => p.nav)) : 1.1;
-  const pad = Math.max(0.03, (hi - lo) * 0.1);
-  const minY = lo - pad;
-  const maxY = hi + pad;
-  const xOf = (i: number) => padL + (normCurve.length <= 1 ? 0 : (i / (normCurve.length - 1)) * (w - padL - padR));
+  const lo = plotCurve.length ? Math.min(0, ...plotCurve.map((p) => p.ret)) : -0.05;
+  const hi = plotCurve.length ? Math.max(0, ...plotCurve.map((p) => p.ret)) : 0.05;
+  const span = Math.max(hi - lo, 0.02);
+  const minY = lo - span * 0.1;
+  const maxY = hi + span * 0.1;
+  const yTickDigits = maxY - minY >= 1 ? 0 : maxY - minY >= 0.15 ? 1 : 2;
+  const xOf = (i: number) => padL + (plotCurve.length <= 1 ? 0 : (i / (plotCurve.length - 1)) * (w - padL - padR));
   const yOf = (v: number) => padT + (1 - (v - minY) / Math.max(maxY - minY, 1e-6)) * (h - padT - padB);
-  const pathD = normCurve.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(p.nav).toFixed(1)}`).join(' ');
-  const activePt = hoverIdx !== null && normCurve[hoverIdx] ? normCurve[hoverIdx] : null;
+  const pathD = plotCurve.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(p.ret).toFixed(1)}`).join(' ');
+  const activePt = hoverIdx !== null && plotCurve[hoverIdx] ? plotCurve[hoverIdx] : null;
   const releaseMarker = useMemo(
-    () => findReleaseMarkerX(normCurve.map((p) => p.d), selected?.release_date, xOf, { padL, w, padR }),
-    [normCurve, selected?.release_date],
+    () => findReleaseMarkerX(plotCurve.map((p) => p.d), selected?.release_date, xOf, { padL, w, padR }),
+    [plotCurve, selected?.release_date],
   );
 
   return (
@@ -88,53 +132,57 @@ export function FocusMonitorBoard({ strategies, usFetchErrors, onOpenPlanner }: 
       </div>
 
       <div className="focus-grid">
-        {strategies.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            className={`focus-card ${selected?.id === s.id ? 'active' : ''}`}
-            onClick={() => handleSelectCard(s.id)}
-          >
-            <div className="focus-card-top">
-              <span className="focus-tag">{s.tag}</span>
-              <div style={{ display: 'flex', gap: 4 }}>
-                {s.changed_today && <span className="switch-badge changed">今日新信号</span>}
-                <span className={`market-badge ${s.market_type === 'CN' ? 'cn' : 'uscn'}`}>
-                  {s.market_type === 'CN' ? '纯A股' : '中美'}
+        {strategies.map((s) => {
+          const cardReturns = resolvePeriodReturns(s.period_returns, s.curve);
+          const d1Val = cardReturns.d1 !== null ? cardReturns.d1 : s.latest_daily_return;
+          return (
+            <button
+              key={s.id}
+              type="button"
+              className={`focus-card ${selected?.id === s.id ? 'active' : ''}`}
+              onClick={() => handleSelectCard(s.id)}
+            >
+              <div className="focus-card-top">
+                <span className="focus-tag">{s.tag}</span>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  {s.changed_today && <span className="switch-badge changed">今日新信号</span>}
+                  <span className={`market-badge ${s.market_type === 'CN' ? 'cn' : 'uscn'}`}>
+                    {s.market_type === 'CN' ? '纯A股' : '中美'}
+                  </span>
+                </div>
+              </div>
+              <h3 className="focus-card-title">{s.title}</h3>
+              <div className="focus-holdings">
+                {s.current_weights.map((hw) => {
+                  const pctVal = hw.weight * 100;
+                  const pctText = Math.abs(pctVal - Math.round(pctVal)) < 0.05 ? `${Math.round(pctVal)}%` : `${pctVal.toFixed(1)}%`;
+                  return (
+                    <span key={hw.symbol} className="holding-chip tabular">
+                      {hw.name} {pctText}
+                    </span>
+                  );
+                })}
+              </div>
+              <div className="focus-stats tabular">
+                <span>
+                  日涨跌 <strong className={retTone(d1Val)}>{fmtPct(d1Val, 2, true)}</strong>
+                </span>
+                <span>
+                  近1年 <strong className={retTone(cardReturns.y1)}>{fmtPct(cardReturns.y1, 1, true)}</strong>
+                </span>
+                <span>
+                  年化 <strong className={retTone(s.metrics_full.cagr)}>{fmtPct(s.metrics_full.cagr, 1, true)}</strong>
+                </span>
+                <span>
+                  回撤 <strong className="tone-down">{fmtPct(s.metrics_full.mdd, 1)}</strong>
                 </span>
               </div>
-            </div>
-            <h3 className="focus-card-title">{s.title}</h3>
-            <div className="focus-holdings">
-              {s.current_weights.map((hw) => {
-                const pctVal = hw.weight * 100;
-                const pctText = Math.abs(pctVal - Math.round(pctVal)) < 0.05 ? `${Math.round(pctVal)}%` : `${pctVal.toFixed(1)}%`;
-                return (
-                  <span key={hw.symbol} className="holding-chip tabular">
-                    {hw.name} {pctText}
-                  </span>
-                );
-              })}
-            </div>
-            <div className="focus-stats tabular">
-              <span>
-                日涨跌 <strong className={retTone(s.latest_daily_return)}>{fmtPct(s.latest_daily_return, 2, true)}</strong>
-              </span>
-              <span>
-                近1年 <strong className={retTone(s.metrics_1y.cagr)}>{fmtPct(s.metrics_1y.cagr, 1, true)}</strong>
-              </span>
-              <span>
-                年化 <strong className={retTone(s.metrics_full.cagr)}>{fmtPct(s.metrics_full.cagr, 1, true)}</strong>
-              </span>
-              <span>
-                回撤 <strong className="tone-down">{fmtPct(s.metrics_full.mdd, 1)}</strong>
-              </span>
-            </div>
-          </button>
-        ))}
+            </button>
+          );
+        })}
       </div>
 
-      {selected && (
+      {selected && selectedReturns && (
         <section ref={detailRef} className="card" aria-label="精选策略详情">
           <div className="card-head">
             <div>
@@ -163,7 +211,10 @@ export function FocusMonitorBoard({ strategies, usFetchErrors, onOpenPlanner }: 
                     key={r.id}
                     type="button"
                     className={rangeId === r.id ? 'active' : ''}
-                    onClick={() => { setRangeId(r.id); setHoverIdx(null); }}
+                    onClick={() => {
+                      setRangeId(r.id);
+                      setHoverIdx(null);
+                    }}
                   >
                     {r.label}
                   </button>
@@ -172,26 +223,39 @@ export function FocusMonitorBoard({ strategies, usFetchErrors, onOpenPlanner }: 
             </div>
           </div>
 
-          <div className="grid-3" style={{ marginBottom: 14 }}>
+          <div className="focus-period-grid tabular">
             <div className="regime-card">
-              <small>所选区间累计收益</small>
-              <strong className={retTone(periodRet)}>{fmtPct(periodRet, 2, true)}</strong>
-              <p>{normCurve[0]?.d} — {normCurve[normCurve.length - 1]?.d}</p>
+              <small>日涨跌</small>
+              <strong className={retTone(selectedReturns.d1)}>{fmtPct(selectedReturns.d1, 2, true)}</strong>
+              <p>{selected.latest_date}</p>
             </div>
             <div className="regime-card">
-              <small>2020以来年化 / 夏普</small>
-              <strong className={retTone(selected.metrics_full.cagr)}>
-                {fmtPct(selected.metrics_full.cagr, 1, true)} / {fmtNum(selected.metrics_full.sharpe, 2)}
-              </strong>
-              <p>区间起始 {selected.metrics_full.start_date}</p>
+              <small>近1月</small>
+              <strong className={retTone(selectedReturns.m1)}>{fmtPct(selectedReturns.m1, 2, true)}</strong>
+              <p>日历回溯 1 月</p>
             </div>
             <div className="regime-card">
-              <small>2020以来最大回撤 / 近1年</small>
-              <strong className="tone-down">{fmtPct(selected.metrics_full.mdd, 1)}</strong>
-              <p>
-                近1年 <span className={retTone(selected.metrics_1y.cagr)}>{fmtPct(selected.metrics_1y.cagr, 1, true)}</span> · 回撤 {fmtPct(selected.metrics_1y.mdd, 1)}
-              </p>
+              <small>近3月</small>
+              <strong className={retTone(selectedReturns.m3)}>{fmtPct(selectedReturns.m3, 2, true)}</strong>
+              <p>日历回溯 3 月</p>
             </div>
+            <div className="regime-card">
+              <small>近1年</small>
+              <strong className={retTone(selectedReturns.y1)}>{fmtPct(selectedReturns.y1, 2, true)}</strong>
+              <p>区间回撤 {fmtPct(selected.metrics_1y.mdd, 1)}</p>
+            </div>
+            <div className="regime-card">
+              <small>成立以来</small>
+              <strong className={retTone(selectedReturns.all)}>{fmtPct(selectedReturns.all, 1, true)}</strong>
+              <p>起始 {selected.metrics_full.start_date}</p>
+            </div>
+          </div>
+
+          <div className="focus-meta-line tabular">
+            <span>全期年化 <strong className={retTone(selected.metrics_full.cagr)}>{fmtPct(selected.metrics_full.cagr, 1, true)}</strong></span>
+            <span>全期最大回撤 <strong className="tone-down">{fmtPct(selected.metrics_full.mdd, 1)}</strong></span>
+            <span>全期夏普 <strong>{fmtNum(selected.metrics_full.sharpe, 2)}</strong></span>
+            <span>当前区间：{plotCurve[0]?.d} — {plotCurve[plotCurve.length - 1]?.d}（起点 0.00%）</span>
           </div>
 
           <div
@@ -200,22 +264,34 @@ export function FocusMonitorBoard({ strategies, usFetchErrors, onOpenPlanner }: 
               const rect = e.currentTarget.getBoundingClientRect();
               const relX = ((e.clientX - rect.left) / rect.width) * w;
               const t = Math.max(0, Math.min(1, (relX - padL) / (w - padL - padR)));
-              setHoverIdx(Math.round(t * Math.max(0, normCurve.length - 1)));
+              setHoverIdx(Math.round(t * Math.max(0, plotCurve.length - 1)));
             }}
             onPointerLeave={() => setHoverIdx(null)}
           >
-            <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${selected.title}净值曲线`}>
+            <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${selected.title}区间收益率曲线`}>
               {[0, 0.25, 0.5, 0.75, 1].map((t) => {
                 const tv = minY + (maxY - minY) * t;
                 return (
                   <g key={t}>
                     <line x1={padL} x2={w - padR} y1={yOf(tv)} y2={yOf(tv)} stroke="#eef2f6" strokeWidth={1} />
-                    <text x={padL - 8} y={yOf(tv) + 4} textAnchor="end" fontSize={11} fill="#64748b">
-                      {tv.toFixed(2)}
+                    <text x={padL - 8} y={yOf(tv) + 4} textAnchor="end" fontSize={11} fill="#64748b" className="tabular">
+                      {fmtPct(tv, yTickDigits, true)}
                     </text>
                   </g>
                 );
               })}
+              {/* 0% dashed baseline */}
+              {minY <= 0 && maxY >= 0 && (
+                <line
+                  x1={padL}
+                  x2={w - padR}
+                  y1={yOf(0)}
+                  y2={yOf(0)}
+                  stroke="#94a3b8"
+                  strokeDasharray="4 3"
+                  strokeWidth={1.1}
+                />
+              )}
               {releaseMarker && (
                 <g className="release-marker">
                   {releaseMarker.hasForwardPoints && (
@@ -255,28 +331,72 @@ export function FocusMonitorBoard({ strategies, usFetchErrors, onOpenPlanner }: 
                 </g>
               )}
               <path d={pathD} fill="none" stroke="#1d4ed8" strokeWidth={2.2} strokeLinejoin="round" />
-              {normCurve.length > 1 &&
+              {plotCurve.length > 1 &&
                 [0, 0.5, 1].map((t) => {
-                  const i = Math.round(t * (normCurve.length - 1));
+                  const i = Math.round(t * (plotCurve.length - 1));
                   return (
-                    <text key={t} x={xOf(i)} y={h - 6} textAnchor={t === 0 ? 'start' : t === 1 ? 'end' : 'middle'} fontSize={11} fill="#64748b">
-                      {normCurve[i].d}
+                    <text
+                      key={t}
+                      x={xOf(i)}
+                      y={h - 6}
+                      textAnchor={t === 0 ? 'start' : t === 1 ? 'end' : 'middle'}
+                      fontSize={11}
+                      fill="#64748b"
+                      className="tabular"
+                    >
+                      {plotCurve[i].d}
                     </text>
                   );
                 })}
-              {hoverIdx !== null && normCurve[hoverIdx] && (
-                <line x1={xOf(hoverIdx)} x2={xOf(hoverIdx)} y1={padT} y2={h - padB} stroke="#0f172a" strokeWidth={1} strokeOpacity={0.3} />
+              {hoverIdx !== null && plotCurve[hoverIdx] && (
+                <line
+                  x1={xOf(hoverIdx)}
+                  x2={xOf(hoverIdx)}
+                  y1={padT}
+                  y2={h - padB}
+                  stroke="#0f172a"
+                  strokeWidth={1}
+                  strokeOpacity={0.32}
+                />
               )}
             </svg>
             {activePt && (
               <div className="chart-tooltip tabular">
-                <div style={{ fontWeight: 700 }}>
+                <div style={{ fontWeight: 700, marginBottom: 3 }}>
                   {activePt.d}
                   {selected.release_date && (
-                    <span style={{ fontWeight: 500, fontSize: 10.5, color: activePt.d > selected.release_date ? '#fbbf24' : '#94a3b8', marginLeft: 6 }}>
+                    <span
+                      style={{
+                        fontWeight: 500,
+                        fontSize: 10.5,
+                        color: activePt.d > selected.release_date ? '#fbbf24' : '#94a3b8',
+                        marginLeft: 6,
+                      }}
+                    >
                       {activePt.d > selected.release_date ? '发布后前向' : '历史回测'}
                     </span>
                   )}
+                </div>
+                <div className="chart-tooltip-row">
+                  <span>当日涨跌</span>
+                  <strong
+                    style={{
+                      color:
+                        (fullDailyMap.get(activePt.d) ?? 0) > 0
+                          ? '#fca5a5'
+                          : (fullDailyMap.get(activePt.d) ?? 0) < 0
+                            ? '#6ee7b7'
+                            : '#fff',
+                    }}
+                  >
+                    {fmtPct(fullDailyMap.get(activePt.d) ?? null, 2, true)}
+                  </strong>
+                </div>
+                <div className="chart-tooltip-row">
+                  <span>区间累计</span>
+                  <strong style={{ color: activePt.ret > 0 ? '#fca5a5' : activePt.ret < 0 ? '#6ee7b7' : '#fff' }}>
+                    {fmtPct(activePt.ret, 2, true)}
+                  </strong>
                 </div>
                 <div className="chart-tooltip-row">
                   <span>归一化净值</span>
@@ -308,7 +428,9 @@ export function FocusMonitorBoard({ strategies, usFetchErrors, onOpenPlanner }: 
                   </tr>
                 ))}
                 {!selected.recent_switches.length && (
-                  <tr><td colSpan={5} style={{ textAlign: 'center', color: 'var(--ink-muted)' }}>暂无调仓记录</td></tr>
+                  <tr>
+                    <td colSpan={5} style={{ textAlign: 'center', color: 'var(--ink-muted)' }}>暂无调仓记录</td>
+                  </tr>
                 )}
               </tbody>
             </table>

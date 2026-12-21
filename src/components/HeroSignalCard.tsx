@@ -1,5 +1,6 @@
-import type { BasisKey, GvBasisPack } from '../types';
+import type { BasisKey, GvBasisPack, StrategyKey } from '../types';
 import { daysUntil, fmtNum, fmtPct, retTone } from '../format';
+import { resolvePeriodReturns } from '../curveUtils';
 
 interface Props {
   activeBasis: BasisKey;
@@ -26,6 +27,20 @@ export function HeroSignalCard({
   const otherSig = otherPack.live_signal;
   const isEtfView = activeBasis === 'etf_basis';
   const signalChanged = Boolean(sig.signal_changed_today);
+  const fullCurve = pack.windows.full?.curve || [];
+  const dailyStripItems: Array<{ label: string; stratKey: StrategyKey; d1: number | null }> = (
+    [
+      { label: 'R3 25日回归动量', stratKey: 'R3_REGRESS_MOM' as StrategyKey, curveKey: 'R3' as const },
+      { label: '50/50 月度', stratKey: 'B_5050_M' as StrategyKey, curveKey: 'M50' as const },
+      { label: '50/50 季度', stratKey: 'B_5050_Q' as StrategyKey, curveKey: 'Q50' as const },
+    ]
+  ).map((item) => {
+    const resolved = resolvePeriodReturns(
+      pack.strategy_returns?.[item.stratKey],
+      fullCurve.map((pt) => ({ d: pt.d, nav: pt[item.curveKey] })),
+    );
+    return { label: item.label, stratKey: item.stratKey, d1: resolved.d1 };
+  });
 
   return (
     <section className={`card hero-card ${isGrowth ? 'is-growth' : ''}`} aria-label="R3当前信号">
@@ -133,6 +148,16 @@ export function HeroSignalCard({
             style={{ width: `${Math.round(sig.score_gap >= 0 ? gShare : 100 - gShare)}%` }}
           />
         </div>
+      </div>
+
+      <div className="gv-daily-strip tabular" aria-label="三套策略今日涨跌">
+        <span className="gv-daily-label">今日涨跌</span>
+        {dailyStripItems.map((item) => (
+          <div key={item.stratKey} className="gv-daily-chip">
+            <span>{item.label}</span>
+            <strong className={retTone(item.d1)}>{fmtPct(item.d1, 2, true)}</strong>
+          </div>
+        ))}
       </div>
 
       <div className={`ref-strip ${aligned ? 'aligned' : 'diverged'}`}>

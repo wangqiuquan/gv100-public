@@ -1,10 +1,19 @@
-import { useMemo, useState } from 'react';
-import type { M3KlineMap, M3SnapshotData } from '../m3Types';
+import { useEffect, useMemo, useState } from 'react';
+import type { M3KlineMap, M3SnapshotData, M3StrategyView } from '../m3Types';
 import { StockKlineChart, type KlineTradeMarker } from './StockKlineChart';
+import {
+  calcIntervalReturn,
+  computeDailyChanges,
+  resolvePeriodReturns,
+  sliceCurveByRange,
+  type CurveRangeKey,
+} from '../curveUtils';
+import { fmtPct as fmtRatioPct, retTone } from '../format';
 
 interface Props {
   data: M3SnapshotData;
   klines: M3KlineMap | null;
+  initialStrategyId?: string;
 }
 
 const ETF_LABELS: Record<string, string> = {
@@ -22,11 +31,33 @@ const REASON_SHORT: Record<string, string> = {
   DELIST: '退市清算',
 };
 
+const RANGE_OPTIONS: Array<{ id: Extract<CurveRangeKey, '1m' | '3m' | '1y' | '3y' | 'all'>; label: string }> = [
+  { id: '1m', label: '近1月' },
+  { id: '3m', label: '近3月' },
+  { id: '1y', label: '近1年' },
+  { id: '3y', label: '近3年' },
+  { id: 'all', label: '成立以来' },
+];
+
 function fmtPct(v: number, digits = 2): string {
   return `${v >= 0 ? '+' : ''}${v.toFixed(digits)}%`;
 }
 
-export function M3SniperBoard({ data, klines }: Props) {
+function getM3PeriodReturns(s: M3StrategyView) {
+  const mapped = (s.curve || []).map(([d, nav]) => ({ d, nav }));
+  const resolved = resolvePeriodReturns(s.period_returns, mapped);
+  return {
+    ...resolved,
+    d1:
+      resolved.d1 !== null
+        ? resolved.d1
+        : typeof s.latest_daily_return === 'number' && Number.isFinite(s.latest_daily_return)
+          ? s.latest_daily_return
+          : null,
+  };
+}
+
+export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
   const groups = useMemo(() => {
     if (data.strategy_groups && data.strategy_groups.length > 0) return data.strategy_groups;
     return [
@@ -42,27 +73,57 @@ export function M3SniperBoard({ data, klines }: Props) {
     ];
   }, [data.strategy_groups, data.selected_strategies]);
 
-  const initialGroup = groups[0];
-  const [groupId, setGroupId] = useState<string>(initialGroup.id);
-  const [stratId, setStratId] = useState<string>(initialGroup.default_strategy_id || data.selected_strategies[0]);
-  const [rangeKey, setRangeKey] = useState<'all' | '3y' | '1y'>('all');
-  const [capitalInput, setCapitalInput] = useState<string>(String(initialGroup.default_capital));
+  const matchedInitial = useMemo(() => {
+    if (initialStrategyId && data.strategies[initialStrategyId]) {
+      const g = groups.find((grp) => grp.strategy_ids.includes(initialStrategyId)) || groups[0];
+      return { group: g, stratId: initialStrategyId };
+    }
+    const g = groups[0];
+    return { group: g, stratId: g.default_strategy_id || data.selected_strategies[0] };
+  }, [initialStrategyId, data.strategies, data.selected_strategies, groups]);
+
+  const [groupId, setGroupId] = useState<string>(matchedInitial.group.id);
+  const [stratId, setStratId] = useState<string>(matchedInitial.stratId);
+  const [rangeKey, setRangeKey] = useState<(typeof RANGE_OPTIONS)[number]['id']>('all');
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [capitalInput, setCapitalInput] = useState<string>(String(matchedInitial.group.default_capital));
   const [copied, setCopied] = useState(false);
   const [viewMode, setViewMode] = useState<'live' | 'history'>(() =>
-    data.strategies[initialGroup.default_strategy_id || data.selected_strategies[0]]?.held_stocks.length > 0 ? 'live' : 'history'
+    data.strategies[matchedInitial.stratId]?.held_stocks.length > 0 ? 'live' : 'history',
   );
   const [selectedCampaignId, setSelectedCampaignId] = useState<string>('all');
   const [selectedKlineKey, setSelectedKlineKey] = useState<string>('');
 
+  useEffect(() => {
+    if (!initialStrategyId || !data.strategies[initialStrategyId]) return;
+    const g = groups.find((grp) => grp.strategy_ids.includes(initialStrategyId));
+    if (g) {
+      setGroupId(g.id);
+      setCapitalInput(String(g.default_capital));
+    }
+    setStratId(initialStrategyId);
+    setSelectedKlineKey('');
+    setSelectedCampaignId('all');
+    setHoverIdx(null);
+    setViewMode(data.strategies[initialStrategyId].held_stocks.length > 0 ? 'live' : 'history');
+  }, [initialStrategyId, data.strategies, groups]);
+
   const activeGroup = groups.find((g) => g.id === groupId) || groups[0];
-  const strat = data.strategies[stratId] || data.strategies[activeGroup.default_strategy_id] || data.strategies[data.selected_strategies[0]];
+  const strat =
+    data.strategies[stratId] ||
+    data.strategies[activeGroup.default_strategy_id] ||
+    data.strategies[data.selected_strategies[0]];
+  const stratReturns = useMemo(() => getM3PeriodReturns(strat), [strat]);
   const bench = strat.benchmark_id ? data.benchmarks[strat.benchmark_id] : null;
   const latestBreadthPct = data.breadth.latest_pct_above_ma20 * 100;
   const releaseDate = strat.release_date || data.meta.release_date;
   const maxSlots = strat.max_slots || activeGroup.max_slots || 10;
-  const stopPctLabel = Math.round((strat.catastrophic_stop_pct ?? (strat.group === 'standard' || !strat.group ? 0.25 : 0.20)) * 100);
+  const stopPctLabel = Math.round(
+    (strat.catastrophic_stop_pct ?? (strat.group === 'standard' || !strat.group ? 0.25 : 0.2)) * 100,
+  );
   const reasonLabel = (r: string) => (r === 'CATASTROPHIC_STOP' ? `-${stopPctLabel}%熔断` : REASON_SHORT[r] || r);
-  const cashCurveSource = (strat.cash_baseline_id && data.cash_baselines?.[strat.cash_baseline_id]) || data.cash_baseline_curve;
+  const cashCurveSource =
+    (strat.cash_baseline_id && data.cash_baselines?.[strat.cash_baseline_id]) || data.cash_baseline_curve;
   const cashBaselineLabel =
     strat.group === 'small_5k'
       ? 'S14 5千原版（0% 现金）'
@@ -78,47 +139,52 @@ export function M3SniperBoard({ data, klines }: Props) {
     setCapitalInput(String(nextGrp.default_capital));
     setSelectedKlineKey('');
     setSelectedCampaignId('all');
+    setHoverIdx(null);
     setViewMode(data.strategies[nextGrp.default_strategy_id]?.held_stocks.length > 0 ? 'live' : 'history');
   };
 
-  // Compute filtered equity curves
+  // Full-history day-over-day returns so hovering bar 0 of a sliced range still displays true daily %
+  const fullDailyMap = useMemo(() => {
+    const map = new Map<string, number | null>();
+    const main = strat.curve || [];
+    const chgs = computeDailyChanges(main.map((p) => p[1]));
+    for (let i = 0; i < main.length; i++) {
+      map.set(main[i][0], chgs[i]);
+    }
+    return map;
+  }, [strat.curve]);
+
+  // Compute filtered interval-return (%) curves starting at 0.00%
   const chartData = useMemo(() => {
-    const main = strat.curve;
-    if (!main.length) return null;
-    const cutoffDate =
-      rangeKey === 'all'
-        ? '0000-01-01'
-        : (() => {
-            const last = new Date(main[main.length - 1][0]);
-            last.setFullYear(last.getFullYear() - (rangeKey === '3y' ? 3 : 1));
-            return last.toISOString().slice(0, 10);
-          })();
-    const slicedMain = main.filter((p) => p[0] >= cutoffDate);
+    const mainObjs = (strat.curve || []).map(([d, v]) => ({ d, v }));
+    if (mainObjs.length < 2) return null;
+    const slicedMain = sliceCurveByRange(mainObjs, rangeKey);
     if (slicedMain.length < 2) return null;
-    const baseNav = slicedMain[0][1];
+
+    const baseNav = slicedMain[0].v;
     const cashMap = new Map(cashCurveSource.map((p) => [p[0], p[1]]));
     const benchMap = new Map((bench?.curve || []).map((p) => [p[0], p[1]]));
-    const cashBase = cashMap.get(slicedMain[0][0]) || baseNav;
-    const benchBase = benchMap.get(slicedMain[0][0]) || baseNav;
+    const cashBase = cashMap.get(slicedMain[0].d) || baseNav;
+    const benchBase = benchMap.get(slicedMain[0].d) || baseNav;
 
-    const ptsMain = slicedMain.map(([d, v]) => [d, v / baseNav] as [string, number]);
+    const ptsMain = slicedMain.map((pt) => [pt.d, calcIntervalReturn(pt.v, baseNav)] as [string, number]);
     let lastCash = cashBase;
-    const ptsCash = slicedMain.map(([d]) => {
-      const hit = cashMap.get(d);
+    const ptsCash = slicedMain.map((pt) => {
+      const hit = cashMap.get(pt.d);
       if (hit !== undefined && hit > 0) lastCash = hit;
-      return [d, lastCash / cashBase] as [string, number];
+      return [pt.d, calcIntervalReturn(lastCash, cashBase)] as [string, number];
     });
     let lastBench = benchBase;
     const ptsBench = bench
-      ? slicedMain.map(([d]) => {
-          const hit = benchMap.get(d);
+      ? slicedMain.map((pt) => {
+          const hit = benchMap.get(pt.d);
           if (hit !== undefined && hit > 0) lastBench = hit;
-          return [d, lastBench / benchBase] as [string, number];
+          return [pt.d, calcIntervalReturn(lastBench, benchBase)] as [string, number];
         })
       : null;
 
-    let minY = Infinity;
-    let maxY = -Infinity;
+    let minY = 0;
+    let maxY = 0;
     for (const arr of [ptsMain, ptsCash, ptsBench]) {
       if (!arr) continue;
       for (const [, v] of arr) {
@@ -126,13 +192,14 @@ export function M3SniperBoard({ data, klines }: Props) {
         if (v > maxY) maxY = v;
       }
     }
-    const span = Math.max(maxY - minY, 0.05);
-    minY -= span * 0.06;
-    maxY += span * 0.08;
+    const span = Math.max(maxY - minY, 0.02);
+    minY -= span * 0.08;
+    maxY += span * 0.1;
+    const yTickDigits = maxY - minY >= 1 ? 0 : maxY - minY >= 0.15 ? 1 : 2;
 
     const w = 860;
     const h = 255;
-    const padL = 52;
+    const padL = 62;
     const padR = 18;
     const padT = 22;
     const padB = 30;
@@ -150,8 +217,22 @@ export function M3SniperBoard({ data, klines }: Props) {
     const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => minY + (maxY - minY) * t);
 
     return {
-      w, h, padL, padR, padT, padB, ph, pw, xAt, yAt,
+      w,
+      h,
+      padL,
+      padR,
+      padT,
+      padB,
+      ph,
+      pw,
+      xAt,
+      yAt,
+      minY,
+      maxY,
+      yTickDigits,
       ptsMain,
+      ptsCash,
+      ptsBench,
       mainPath: toPath(ptsMain),
       cashPath: toPath(ptsCash),
       benchPath: ptsBench ? toPath(ptsBench) : null,
@@ -160,6 +241,17 @@ export function M3SniperBoard({ data, klines }: Props) {
       yTicks,
     };
   }, [strat, bench, cashCurveSource, rangeKey, releaseDate]);
+
+  const activeHover =
+    chartData && hoverIdx !== null && chartData.ptsMain[hoverIdx]
+      ? {
+          d: chartData.ptsMain[hoverIdx][0],
+          mainRet: chartData.ptsMain[hoverIdx][1],
+          cashRet: chartData.ptsCash[hoverIdx][1],
+          benchRet: chartData.ptsBench ? chartData.ptsBench[hoverIdx][1] : null,
+          dailyRet: fullDailyMap.get(chartData.ptsMain[hoverIdx][0]) ?? null,
+        }
+      : null;
 
   // Compute filtered trades list
   const visibleTrades = useMemo(() => {
@@ -172,58 +264,90 @@ export function M3SniperBoard({ data, klines }: Props) {
 
   // Determine currently active K-line marker
   const activeMarker: KlineTradeMarker | null = useMemo(() => {
-    // 1. Check user-selected key across held, queued buys, and historical trades
     if (selectedKlineKey) {
       const h = strat.held_stocks.find((x) => x.kline_key === selectedKlineKey);
       if (h) {
         return {
-          symbol: h.symbol, name: h.name, statusLabel: '持仓中',
-          entryDate: h.entry_date, entryPx: h.entry_px, pubDate: h.pub_date,
-          holdDays: h.hold_days, netRetPct: h.unrealized_ret_pct,
+          symbol: h.symbol,
+          name: h.name,
+          statusLabel: '持仓中',
+          entryDate: h.entry_date,
+          entryPx: h.entry_px,
+          pubDate: h.pub_date,
+          holdDays: h.hold_days,
+          netRetPct: h.unrealized_ret_pct,
         };
       }
-      const q = strat.action.queued_buys.find((x) => `${x.symbol}|${data.meta.latest_trade_date}|CAND` === selectedKlineKey);
+      const q = strat.action.queued_buys.find(
+        (x) => `${x.symbol}|${data.meta.latest_trade_date}|CAND` === selectedKlineKey,
+      );
       if (q) {
         return {
-          symbol: q.symbol, name: q.name, statusLabel: '明日计划买入',
-          entryDate: data.meta.latest_trade_date, entryPx: q.close, signalDate: q.signal_date,
+          symbol: q.symbol,
+          name: q.name,
+          statusLabel: '明日计划买入',
+          entryDate: data.meta.latest_trade_date,
+          entryPx: q.close,
+          signalDate: q.signal_date,
         };
       }
       const tr = strat.trades.find((x) => x.kline_key === selectedKlineKey);
       if (tr) {
         return {
-          symbol: tr.symbol, name: tr.name, statusLabel: '已平仓',
-          signalDate: tr.signal_date, pubDate: tr.pub_date,
-          entryDate: tr.entry_date, entryPx: tr.entry_px,
-          exitDate: tr.exit_date, exitPx: tr.exit_px,
-          holdDays: tr.hold_days, netRetPct: tr.net_ret_pct, reason: tr.reason,
+          symbol: tr.symbol,
+          name: tr.name,
+          statusLabel: '已平仓',
+          signalDate: tr.signal_date,
+          pubDate: tr.pub_date,
+          entryDate: tr.entry_date,
+          entryPx: tr.entry_px,
+          exitDate: tr.exit_date,
+          exitPx: tr.exit_px,
+          holdDays: tr.hold_days,
+          netRetPct: tr.net_ret_pct,
+          reason: tr.reason,
         };
       }
     }
-    // 2. Default: first held stock if live wave, else latest queued buy, else latest closed trade
     if (viewMode === 'live' && strat.held_stocks.length > 0) {
       const h = strat.held_stocks[0];
       return {
-        symbol: h.symbol, name: h.name, statusLabel: '持仓中',
-        entryDate: h.entry_date, entryPx: h.entry_px, pubDate: h.pub_date,
-        holdDays: h.hold_days, netRetPct: h.unrealized_ret_pct,
+        symbol: h.symbol,
+        name: h.name,
+        statusLabel: '持仓中',
+        entryDate: h.entry_date,
+        entryPx: h.entry_px,
+        pubDate: h.pub_date,
+        holdDays: h.hold_days,
+        netRetPct: h.unrealized_ret_pct,
       };
     }
     if (strat.action.queued_buys.length > 0) {
       const q = strat.action.queued_buys[0];
       return {
-        symbol: q.symbol, name: q.name, statusLabel: '明日计划买入',
-        entryDate: data.meta.latest_trade_date, entryPx: q.close, signalDate: q.signal_date,
+        symbol: q.symbol,
+        name: q.name,
+        statusLabel: '明日计划买入',
+        entryDate: data.meta.latest_trade_date,
+        entryPx: q.close,
+        signalDate: q.signal_date,
       };
     }
     if (visibleTrades.length > 0) {
       const tr = visibleTrades[0];
       return {
-        symbol: tr.symbol, name: tr.name, statusLabel: '已平仓',
-        signalDate: tr.signal_date, pubDate: tr.pub_date,
-        entryDate: tr.entry_date, entryPx: tr.entry_px,
-        exitDate: tr.exit_date, exitPx: tr.exit_px,
-        holdDays: tr.hold_days, netRetPct: tr.net_ret_pct, reason: tr.reason,
+        symbol: tr.symbol,
+        name: tr.name,
+        statusLabel: '已平仓',
+        signalDate: tr.signal_date,
+        pubDate: tr.pub_date,
+        entryDate: tr.entry_date,
+        entryPx: tr.entry_px,
+        exitDate: tr.exit_date,
+        exitPx: tr.exit_px,
+        holdDays: tr.hold_days,
+        netRetPct: tr.net_ret_pct,
+        reason: tr.reason,
       };
     }
     return null;
@@ -232,18 +356,21 @@ export function M3SniperBoard({ data, klines }: Props) {
   const activeKlineKey = useMemo(() => {
     if (!activeMarker) return '';
     if (activeMarker.statusLabel === '持仓中') return `${activeMarker.symbol}|${activeMarker.entryDate}|LIVE`;
-    if (activeMarker.statusLabel === '明日计划买入') return `${activeMarker.symbol}|${data.meta.latest_trade_date}|CAND`;
+    if (activeMarker.statusLabel === '明日计划买入')
+      return `${activeMarker.symbol}|${data.meta.latest_trade_date}|CAND`;
     return `${activeMarker.symbol}|${activeMarker.entryDate}|${activeMarker.exitDate}`;
   }, [activeMarker, data.meta.latest_trade_date]);
 
-  // Position sizing helper (supports 1 / 2 / 10 slots + exact 100-share ETF lot sizing)
   const capital = Math.max(0, Number(capitalInput) || 0);
   const orderPlanLines = useMemo(() => {
     if (strat.action.queued_buys.length > 0) {
       const slot = capital / maxSlots;
       return strat.action.queued_buys.map((q) => {
         const shares = Math.floor(slot / (q.close * 100)) * 100;
-        const note = shares > 0 ? `买入 ${shares} 股 @≈¥${q.close.toFixed(2)}` : `⚠ 预算不足1手（1手约 ¥${Math.round(q.close * 100).toLocaleString()}）`;
+        const note =
+          shares > 0
+            ? `买入 ${shares} 股 @≈¥${q.close.toFixed(2)}`
+            : `⚠ 预算不足1手（1手约 ¥${Math.round(q.close * 100).toLocaleString()}）`;
         return `${q.name}(${q.symbol.slice(3)}) ${note} (单槽目标 ¥${Math.round(slot).toLocaleString()})`;
       });
     }
@@ -303,12 +430,25 @@ export function M3SniperBoard({ data, klines }: Props) {
             <div className="eyebrow">
               纯沪深主板 · {maxSlots}槽冰点狙击 · {(strat.min_commission ?? 5) === 0 ? '免最低5元佣金' : '标准万2.5最低5元'} · -{stopPctLabel}%熔断 · 发布日 {releaseDate}
             </div>
-            <h2 className="m3-action-heading">{strat.action.label}</h2>
+            <div className="m3-hero-heading-row">
+              <h2 className="m3-action-heading">{strat.action.label}</h2>
+              <span className={`m3-d1-badge tabular ${retTone(stratReturns.d1)}`}>
+                今日涨跌 {fmtRatioPct(stratReturns.d1, 2, true)}
+              </span>
+            </div>
             <p className="m3-action-detail">{strat.action.detail}</p>
+            <div className="m3-hero-period-strip tabular">
+              <span>近1月 <strong className={retTone(stratReturns.m1)}>{fmtRatioPct(stratReturns.m1, 2, true)}</strong></span>
+              <span>近3月 <strong className={retTone(stratReturns.m3)}>{fmtRatioPct(stratReturns.m3, 2, true)}</strong></span>
+              <span>近1年 <strong className={retTone(stratReturns.y1)}>{fmtRatioPct(stratReturns.y1, 2, true)}</strong></span>
+              <span>成立以来 <strong className={retTone(stratReturns.all)}>{fmtRatioPct(stratReturns.all, 1, true)}</strong></span>
+            </div>
           </div>
           <div className="m3-breadth-box">
             <div className="m3-breadth-label">全主板站上 MA20 宽度</div>
-            <div className={`m3-breadth-val tabular ${latestBreadthPct <= 12 ? 'panic' : latestBreadthPct >= 60 ? 'warm' : ''}`}>
+            <div
+              className={`m3-breadth-val tabular ${latestBreadthPct <= 12 ? 'panic' : latestBreadthPct >= 60 ? 'warm' : ''}`}
+            >
               {latestBreadthPct.toFixed(1)}%
             </div>
             <div className="m3-breadth-sub tabular">
@@ -362,6 +502,7 @@ export function M3SniperBoard({ data, klines }: Props) {
           const s = data.strategies[sid];
           if (!s) return null;
           const active = sid === strat.id;
+          const pr = getM3PeriodReturns(s);
           return (
             <button
               key={sid}
@@ -370,13 +511,21 @@ export function M3SniperBoard({ data, klines }: Props) {
               onClick={() => {
                 setStratId(sid);
                 setSelectedKlineKey('');
+                setHoverIdx(null);
               }}
             >
               <div className="m3-strat-head">
                 <span className="m3-strat-badge">{s.badge}</span>
-                <span className="tabular m3-strat-nav">净值 {s.latest_nav.toFixed(4)}</span>
+                <span className={`m3-d1-badge compact tabular ${retTone(pr.d1)}`}>
+                  今日 {fmtRatioPct(pr.d1, 2, true)}
+                </span>
               </div>
               <div className="m3-strat-title">{s.title}</div>
+              <div className="m3-card-period-strip tabular">
+                <span>1月 <strong className={retTone(pr.m1)}>{fmtRatioPct(pr.m1, 1, true)}</strong></span>
+                <span>3月 <strong className={retTone(pr.m3)}>{fmtRatioPct(pr.m3, 1, true)}</strong></span>
+                <span>1年 <strong className={retTone(pr.y1)}>{fmtRatioPct(pr.y1, 1, true)}</strong></span>
+              </div>
               <div className="m3-strat-kpis tabular">
                 <div>
                   <span>全期年化</span>
@@ -384,38 +533,50 @@ export function M3SniperBoard({ data, klines }: Props) {
                 </div>
                 <div>
                   <span>最大回撤</span>
-                  <strong>{s.metrics.full.mdd_pct.toFixed(2)}%</strong>
+                  <strong className="down">{s.metrics.full.mdd_pct.toFixed(2)}%</strong>
                 </div>
                 <div>
                   <span>夏普 / 卡玛</span>
-                  <strong>{s.metrics.full.sharpe.toFixed(2)} / {s.metrics.full.calmar.toFixed(2)}</strong>
+                  <strong>
+                    {s.metrics.full.sharpe.toFixed(2)} / {s.metrics.full.calmar.toFixed(2)}
+                  </strong>
                 </div>
                 <div>
-                  <span>战役胜率</span>
-                  <strong>{s.metrics.campaigns_full.campaign_wr_pct.toFixed(1)}%</strong>
+                  <span>最新净值</span>
+                  <strong>{s.latest_nav.toFixed(4)}</strong>
                 </div>
               </div>
               <div className="m3-strat-foot tabular">
-                单股 WR {s.metrics.trades_full.win_rate_pct.toFixed(1)}% · PF {s.metrics.trades_full.profit_factor.toFixed(2)} · 2x滑点 {s.metrics.full.slip_2x_cagr_pct.toFixed(2)}%
+                战役WR {s.metrics.campaigns_full.campaign_wr_pct.toFixed(1)}% · 单股WR{' '}
+                {s.metrics.trades_full.win_rate_pct.toFixed(1)}% · 2x滑点 {s.metrics.full.slip_2x_cagr_pct.toFixed(2)}%
               </div>
             </button>
           );
         })}
       </section>
 
-      {/* 3. Equity Curve (with 2026-12-20 release marker) */}
+      {/* 3. Equity Curve (interval % starting at 0.00% + interactive hover tooltip) */}
       <section className="card">
         <div className="card-head-row">
           <div>
-            <h3>{strat.title} · 连续净值曲线</h3>
+            <h3>{strat.title} · 区间收益率曲线</h3>
             <div className="card-desc">
-              2018-01-02 至 {data.meta.latest_trade_date}（含虚线标注「发布日 {releaseDate}」，之后为真实云端前向）
+              {chartData ? `${chartData.ptsMain[0][0]} 至 ${chartData.ptsMain[chartData.ptsMain.length - 1][0]}` : `2018-01-02 至 ${data.meta.latest_trade_date}`}
+              {' '}· 起点归零（0.00%）· 含虚线标注「发布日 {releaseDate}」，之后为真实云端前向
             </div>
           </div>
           <div className="segmented compact">
-            {(['all', '3y', '1y'] as const).map((rk) => (
-              <button key={rk} type="button" className={rangeKey === rk ? 'active' : ''} onClick={() => setRangeKey(rk)}>
-                {rk === 'all' ? '全期(9年)' : rk === '3y' ? '近3年' : '近1年'}
+            {RANGE_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={rangeKey === opt.id ? 'active' : ''}
+                onClick={() => {
+                  setRangeKey(opt.id);
+                  setHoverIdx(null);
+                }}
+              >
+                {opt.label}
               </button>
             ))}
           </div>
@@ -423,50 +584,177 @@ export function M3SniperBoard({ data, klines }: Props) {
 
         {chartData && (
           <div className="m3-chart-wrap">
-            <svg viewBox={`0 0 ${chartData.w} ${chartData.h}`} className="m3-line-svg" role="img" aria-label="M3 净值曲线">
-              {chartData.yTicks.map((val, idx) => {
-                const y = chartData.yAt(val);
-                return (
-                  <g key={idx}>
-                    <line x1={chartData.padL} x2={chartData.w - chartData.padR} y1={y} y2={y} stroke="#e5e7eb" strokeDasharray="3,3" />
-                    <text x={chartData.padL - 6} y={y + 4} textAnchor="end" fontSize="10" fill="#6b7280" className="tabular">
-                      {val.toFixed(2)}
-                    </text>
-                  </g>
-                );
-              })}
+            <div
+              className="svg-wrap"
+              onPointerMove={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const relX = ((e.clientX - rect.left) / rect.width) * chartData.w;
+                const t = Math.max(0, Math.min(1, (relX - chartData.padL) / chartData.pw));
+                setHoverIdx(Math.round(t * Math.max(0, chartData.ptsMain.length - 1)));
+              }}
+              onPointerLeave={() => setHoverIdx(null)}
+            >
+              <svg viewBox={`0 0 ${chartData.w} ${chartData.h}`} className="m3-line-svg" role="img" aria-label="M3 区间收益率曲线">
+                {chartData.yTicks.map((val, idx) => {
+                  const y = chartData.yAt(val);
+                  return (
+                    <g key={idx}>
+                      <line x1={chartData.padL} x2={chartData.w - chartData.padR} y1={y} y2={y} stroke="#e5e7eb" strokeDasharray="3,3" />
+                      <text x={chartData.padL - 6} y={y + 4} textAnchor="end" fontSize="10" fill="#6b7280" className="tabular">
+                        {fmtRatioPct(val, chartData.yTickDigits, true)}
+                      </text>
+                    </g>
+                  );
+                })}
 
-              {/* Release day vertical dashed marker */}
-              {chartData.relIdx >= 0 && (() => {
-                const rx = chartData.xAt(chartData.relIdx);
-                return (
-                  <g>
-                    {!chartData.relAfterEnd && (
-                      <rect x={rx} y={chartData.padT} width={Math.max(0, chartData.w - chartData.padR - rx)} height={chartData.ph} fill="rgba(245,158,11,0.08)" />
-                    )}
-                    <line x1={rx} x2={rx} y1={chartData.padT} y2={chartData.padT + chartData.ph} stroke="#d97706" strokeWidth="1.4" strokeDasharray="4,3" />
-                    <text x={chartData.relAfterEnd ? rx - 2 : Math.min(rx, chartData.w - chartData.padR - 4)} y={chartData.padT - 6} textAnchor={rx > chartData.w - 130 ? 'end' : 'start'} fontSize="10" fontWeight="700" fill="#b45309">
-                      发布日 {releaseDate}
-                    </text>
-                  </g>
-                );
-              })()}
+                {/* 0% dashed baseline */}
+                {chartData.minY <= 0 && chartData.maxY >= 0 && (
+                  <line
+                    x1={chartData.padL}
+                    x2={chartData.w - chartData.padR}
+                    y1={chartData.yAt(0)}
+                    y2={chartData.yAt(0)}
+                    stroke="#94a3b8"
+                    strokeDasharray="4,3"
+                    strokeWidth="1.15"
+                  />
+                )}
 
-              {chartData.benchPath && (
-                <path d={chartData.benchPath} fill="none" stroke="#94a3b8" strokeWidth="1.4" strokeDasharray="4,3" />
+                {/* Release day vertical dashed marker */}
+                {chartData.relIdx >= 0 &&
+                  (() => {
+                    const rx = chartData.xAt(chartData.relIdx);
+                    return (
+                      <g>
+                        {!chartData.relAfterEnd && (
+                          <rect
+                            x={rx}
+                            y={chartData.padT}
+                            width={Math.max(0, chartData.w - chartData.padR - rx)}
+                            height={chartData.ph}
+                            fill="rgba(245,158,11,0.08)"
+                          />
+                        )}
+                        <line
+                          x1={rx}
+                          x2={rx}
+                          y1={chartData.padT}
+                          y2={chartData.padT + chartData.ph}
+                          stroke="#d97706"
+                          strokeWidth="1.4"
+                          strokeDasharray="4,3"
+                        />
+                        <text
+                          x={chartData.relAfterEnd ? rx - 2 : Math.min(rx, chartData.w - chartData.padR - 4)}
+                          y={chartData.padT - 6}
+                          textAnchor={rx > chartData.w - 130 ? 'end' : 'start'}
+                          fontSize="10"
+                          fontWeight="700"
+                          fill="#b45309"
+                        >
+                          发布日 {releaseDate}
+                        </text>
+                      </g>
+                    );
+                  })()}
+
+                {chartData.benchPath && (
+                  <path d={chartData.benchPath} fill="none" stroke="#94a3b8" strokeWidth="1.4" strokeDasharray="4,3" />
+                )}
+                <path d={chartData.cashPath} fill="none" stroke="#0d9488" strokeWidth="1.4" opacity="0.72" />
+                <path d={chartData.mainPath} fill="none" stroke="#b45309" strokeWidth="2.2" />
+
+                {hoverIdx !== null && chartData.ptsMain[hoverIdx] && (
+                  <line
+                    x1={chartData.xAt(hoverIdx)}
+                    x2={chartData.xAt(hoverIdx)}
+                    y1={chartData.padT}
+                    y2={chartData.padT + chartData.ph}
+                    stroke="#0f172a"
+                    strokeWidth="1"
+                    strokeOpacity="0.35"
+                  />
+                )}
+
+                {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+                  const idx = Math.round(t * (chartData.ptsMain.length - 1));
+                  return (
+                    <text
+                      key={t}
+                      x={chartData.xAt(idx)}
+                      y={chartData.h - 8}
+                      textAnchor={t === 0 ? 'start' : t === 1 ? 'end' : 'middle'}
+                      fontSize="10"
+                      fill="#6b7280"
+                      className="tabular"
+                    >
+                      {rangeKey === '1m' || rangeKey === '3m'
+                        ? chartData.ptsMain[idx][0].slice(5)
+                        : chartData.ptsMain[idx][0].slice(0, 7)}
+                    </text>
+                  );
+                })}
+              </svg>
+
+              {activeHover && (
+                <div className="chart-tooltip tabular">
+                  <div style={{ fontWeight: 700, marginBottom: 4 }}>
+                    {activeHover.d}
+                    <span
+                      style={{
+                        fontWeight: 500,
+                        fontSize: 10.5,
+                        color: activeHover.d > releaseDate ? '#fbbf24' : '#94a3b8',
+                        marginLeft: 6,
+                      }}
+                    >
+                      {activeHover.d > releaseDate ? '发布后前向' : '历史回测'}
+                    </span>
+                  </div>
+                  <div className="chart-tooltip-row">
+                    <span style={{ color: '#cbd5e1' }}>
+                      <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: '#b45309', marginRight: 5 }} />
+                      {strat.title}
+                    </span>
+                    <strong style={{ color: activeHover.mainRet > 0 ? '#fca5a5' : activeHover.mainRet < 0 ? '#6ee7b7' : '#fff' }}>
+                      {fmtRatioPct(activeHover.mainRet, 2, true)}
+                    </strong>
+                  </div>
+                  <div className="chart-tooltip-row">
+                    <span style={{ color: '#94a3b8' }}>当日涨跌</span>
+                    <strong
+                      style={{
+                        color:
+                          (activeHover.dailyRet ?? 0) > 0
+                            ? '#fca5a5'
+                            : (activeHover.dailyRet ?? 0) < 0
+                              ? '#6ee7b7'
+                              : '#fff',
+                      }}
+                    >
+                      {fmtRatioPct(activeHover.dailyRet, 2, true)}
+                    </strong>
+                  </div>
+                  <div className="chart-tooltip-row">
+                    <span style={{ color: '#cbd5e1' }}>
+                      <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: '#0d9488', marginRight: 5 }} />
+                      现金基线
+                    </span>
+                    <strong>{fmtRatioPct(activeHover.cashRet, 2, true)}</strong>
+                  </div>
+                  {activeHover.benchRet !== null && (
+                    <div className="chart-tooltip-row">
+                      <span style={{ color: '#cbd5e1' }}>
+                        <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: '#94a3b8', marginRight: 5 }} />
+                        防守基准
+                      </span>
+                      <strong>{fmtRatioPct(activeHover.benchRet, 2, true)}</strong>
+                    </div>
+                  )}
+                </div>
               )}
-              <path d={chartData.cashPath} fill="none" stroke="#0d9488" strokeWidth="1.4" opacity="0.7" />
-              <path d={chartData.mainPath} fill="none" stroke="#b45309" strokeWidth="2.2" />
+            </div>
 
-              {[0, 0.25, 0.5, 0.75, 1].map((t) => {
-                const idx = Math.round(t * (chartData.ptsMain.length - 1));
-                return (
-                  <text key={t} x={chartData.xAt(idx)} y={chartData.h - 8} textAnchor="middle" fontSize="10" fill="#6b7280" className="tabular">
-                    {chartData.ptsMain[idx][0].slice(0, 7)}
-                  </text>
-                );
-              })}
-            </svg>
             <div className="m3-kline-legend">
               <span><i style={{ background: '#b45309' }} /> {strat.title}</span>
               <span><i style={{ background: '#0d9488' }} /> {cashBaselineLabel}</span>
@@ -491,8 +779,18 @@ export function M3SniperBoard({ data, klines }: Props) {
       <section className="card">
         <div className="card-head-row">
           <div>
-            <h3>实盘跟单仓位计算（{strat.action.queued_buys.length > 0 ? '明日买入清单' : strat.held_stocks.length > 0 ? '当前持仓' : '空窗期防守底仓'}）</h3>
-            <div className="card-desc">输入总资金，个股按整手（100股）给出下单参考；空窗期按防守 ETF 目标比例分配，支持一键复制清单</div>
+            <h3>
+              实盘跟单仓位计算（
+              {strat.action.queued_buys.length > 0
+                ? '明日买入清单'
+                : strat.held_stocks.length > 0
+                  ? '当前持仓'
+                  : '空窗期防守底仓'}
+              ）
+            </h3>
+            <div className="card-desc">
+              输入总资金，个股按整手（100股）给出下单参考；空窗期按防守 ETF 目标比例分配，支持一键复制清单
+            </div>
           </div>
           <div className="m3-calc-controls">
             <label className="m3-cap-label">
@@ -530,14 +828,20 @@ export function M3SniperBoard({ data, klines }: Props) {
               <button
                 type="button"
                 className={viewMode === 'live' ? 'active' : ''}
-                onClick={() => { setViewMode('live'); setSelectedKlineKey(''); }}
+                onClick={() => {
+                  setViewMode('live');
+                  setSelectedKlineKey('');
+                }}
               >
                 当前持仓 ({strat.held_stocks.length})
               </button>
               <button
                 type="button"
                 className={viewMode === 'history' ? 'active' : ''}
-                onClick={() => { setViewMode('history'); setSelectedKlineKey(''); }}
+                onClick={() => {
+                  setViewMode('history');
+                  setSelectedKlineKey('');
+                }}
               >
                 历史战役 ({strat.campaigns.length}波 / {strat.trades.length}笔)
               </button>
@@ -545,7 +849,10 @@ export function M3SniperBoard({ data, klines }: Props) {
             {viewMode === 'history' && (
               <select
                 value={selectedCampaignId}
-                onChange={(e) => { setSelectedCampaignId(e.target.value); setSelectedKlineKey(''); }}
+                onChange={(e) => {
+                  setSelectedCampaignId(e.target.value);
+                  setSelectedKlineKey('');
+                }}
                 className="planner-select compact"
                 aria-label="选择历史战役"
               >
@@ -560,11 +867,12 @@ export function M3SniperBoard({ data, klines }: Props) {
           </div>
         </div>
 
-        {/* Rendered Candlestick K-line Chart */}
+        {/* Rendered Candlestick K-line Chart with dynamic stop label */}
         {activeMarker && (
           <StockKlineChart
             bars={klines?.[activeKlineKey] || []}
             marker={activeMarker}
+            stopPctLabel={stopPctLabel}
           />
         )}
 
@@ -573,7 +881,9 @@ export function M3SniperBoard({ data, klines }: Props) {
         <div className="table-wrap">
           {viewMode === 'live' ? (
             strat.held_stocks.length === 0 ? (
-              <div className="m3-empty-kline">当前无持仓个股，策略正处于空窗期持有防守 ETF 底仓。切换「历史战役」可回看全部 {strat.trades.length} 笔历史个股 K 线买卖点。</div>
+              <div className="m3-empty-kline">
+                当前无持仓个股，策略正处于空窗期持有防守 ETF 底仓。切换「历史战役」可回看全部 {strat.trades.length} 笔历史个股 K 线买卖点。
+              </div>
             ) : (
               <table className="data-table m3-trade-table">
                 <thead>
@@ -594,7 +904,9 @@ export function M3SniperBoard({ data, klines }: Props) {
                       className={activeKlineKey === h.kline_key ? 'm3-row-selected' : ''}
                       onClick={() => setSelectedKlineKey(h.kline_key)}
                     >
-                      <td><strong>{h.name}</strong> <span className="muted">{h.symbol.slice(3)}</span></td>
+                      <td>
+                        <strong>{h.name}</strong> <span className="muted">{h.symbol.slice(3)}</span>
+                      </td>
                       <td>{h.entry_date}</td>
                       <td>¥{h.entry_px.toFixed(2)}</td>
                       <td>¥{h.current_px.toFixed(2)}</td>
@@ -626,12 +938,18 @@ export function M3SniperBoard({ data, klines }: Props) {
                     className={activeKlineKey === t.kline_key ? 'm3-row-selected' : ''}
                     onClick={() => setSelectedKlineKey(t.kline_key)}
                   >
-                    <td><strong>{t.name}</strong> <span className="muted">{t.symbol.slice(3)}</span></td>
+                    <td>
+                      <strong>{t.name}</strong> <span className="muted">{t.symbol.slice(3)}</span>
+                    </td>
                     <td>{t.entry_date}</td>
                     <td>{t.exit_date}</td>
-                    <td>¥{t.entry_px.toFixed(2)} → ¥{t.exit_px.toFixed(2)}</td>
+                    <td>
+                      ¥{t.entry_px.toFixed(2)} → ¥{t.exit_px.toFixed(2)}
+                    </td>
                     <td>{t.hold_days}天</td>
-                    <td className={t.net_ret_pct >= 0 ? 'up' : 'down'}><strong>{fmtPct(t.net_ret_pct)}</strong></td>
+                    <td className={t.net_ret_pct >= 0 ? 'up' : 'down'}>
+                      <strong>{fmtPct(t.net_ret_pct)}</strong>
+                    </td>
                     <td>{reasonLabel(t.reason)}</td>
                   </tr>
                 ))}

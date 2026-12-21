@@ -8,7 +8,7 @@ interface Props {
 const SOURCE_LABELS: Record<string, string> = {
   cnindex_official: '国证/中证指数官网',
   eastmoney_push2his: '东方财富公开行情（后复权）',
-  tencent_fqkline: '腾讯公开行情（前复权回退）',
+  tencent_fqkline: '腾讯公开行情（后复权回退）',
   yahoo_finance: 'Yahoo Finance 公开行情',
 };
 
@@ -19,7 +19,7 @@ export function DisclaimerFooter({ meta }: Props) {
     ? sources.map((s) => SOURCE_LABELS[s] || s).join(' · ')
     : '国证/中证指数官网 · 公开行情源 · Yahoo Finance';
   const cnBasisDesc = usedTencent
-    ? '腾讯公开前复权日线（东方财富不可用时自动回退）'
+    ? '腾讯公开后复权日线（东方财富不可用时自动回退）'
     : '东方财富公开后复权日线';
 
   return (

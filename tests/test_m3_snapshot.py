@@ -18,14 +18,18 @@ SCRIPTS = APP_ROOT / "scripts"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-from notify_m3_signal import (  # noqa: E402
+from notify_m3_signal import (
     _serverchan_url,
     dispatch_notifications,
 )
-from update_m3_snapshot import (  # noqa: E402
+from update_m3_snapshot import (
     ALL_DISPLAY_STRATS,
     RELEASE_DATE,
     SMALL_STRATS,
+    _archive_closed_trade_klines,
+    _compute_period_returns,
+    _compute_yearly_returns,
+    _is_in_cooldown,
     build_m3_signal_digest,
     compute_weekly_dist_warn,
     validate_m3_snapshot,
@@ -252,3 +256,108 @@ def test_notify_m3_signal_channels_dedup_and_modes(tmp_path: Path) -> None:
         r_force = dispatch_notifications(idle_signal, state_path=state_file, env=env, mode="action_only", force=True, client=client)
         assert len(r_force["sent"]) == 6
         assert len(calls) == 12
+
+
+def test_dynamic_yearly_and_period_returns() -> None:
+    # Exact calendar-anchored period return lookback (including leap-year / month-end clamping)
+    curve = [
+        ["2025-12-18", 1.00],
+        ["2026-09-18", 1.10],
+        ["2026-11-18", 1.20],
+        ["2026-12-17", 1.25],
+        ["2026-12-18", 1.30],
+    ]
+    pr = _compute_period_returns(curve)
+    assert pr["d1"] == pytest.approx(1.30 / 1.25 - 1.0, abs=1e-6)
+    assert pr["m1"] == pytest.approx(1.30 / 1.20 - 1.0, abs=1e-6)
+    assert pr["m3"] == pytest.approx(1.30 / 1.10 - 1.0, abs=1e-6)
+    assert pr["y1"] == pytest.approx(1.30 / 1.00 - 1.0, abs=1e-6)
+    assert pr["all"] == pytest.approx(1.30 / 1.00 - 1.0, abs=1e-6)
+
+    # Insufficient history returns None for missing anchors
+    short_pr = _compute_period_returns([["2026-12-17", 1.0], ["2026-12-18", 1.02]])
+    assert short_pr["d1"] == pytest.approx(0.02, abs=1e-6)
+    assert short_pr["m1"] is None
+    assert short_pr["m3"] is None
+    assert short_pr["y1"] is None
+    assert short_pr["all"] == pytest.approx(0.02, abs=1e-6)
+
+    # Dynamic yearly returns include post-2026-12-07 forward points and future years
+    yr_curve = [
+        ["2025-12-31", 1.20],
+        ["2026-12-07", 1.32],
+        ["2026-12-18", 1.44],
+        ["2027-01-15", 1.584],
+    ]
+    yrs = _compute_yearly_returns(yr_curve)
+    assert yrs["2025"] == 20.0
+    assert yrs["2026"] == pytest.approx((1.44 / 1.20 - 1.0) * 100.0, abs=0.01)
+    assert yrs["2027"] == pytest.approx((1.584 / 1.44 - 1.0) * 100.0, abs=0.01)
+
+    # Live snapshot exposes dynamic yearly_ret_pct, latest_daily_return, and period_returns
+    snap = json.loads((APP_ROOT / "public" / "data" / "m3-snapshot.json").read_text(encoding="utf-8"))
+    for sid in ALL_DISPLAY_STRATS:
+        sv = snap["strategies"][sid]
+        expected_yrs = _compute_yearly_returns(sv["curve"])
+        assert sv["yearly_ret_pct"] == expected_yrs, f"{sid}: yearly_ret_pct not dynamic"
+        expected_pr = _compute_period_returns(sv["curve"])
+        assert sv["period_returns"] == expected_pr, f"{sid}: period_returns mismatch"
+        assert set(sv["period_returns"].keys()) == {"d1", "m1", "m3", "y1", "all"}
+        assert sv["latest_daily_return"] == expected_pr["d1"]
+        assert all(isinstance(v, float) for v in sv["period_returns"].values())
+
+
+def test_kline_archival_persistence_and_no_rollover_loss() -> None:
+    def _mk_bars(dates: list[str]) -> list[list[Any]]:
+        return [[d, 10.0, 10.2, 9.8, 10.1, 1000, 10.0] for d in dates]
+
+    old_key = "sh.600001|2026-01-05|2026-01-15"
+    new_key = "sz.000002|2026-11-23|2026-12-11"
+    hist_klines = {
+        old_key: _mk_bars(["2026-01-05", "2026-01-15"] + [f"2026-02-{i:02d}" for i in range(1, 17)]),
+        new_key: _mk_bars(["2026-11-23", "2026-12-11", "2026-12-14", "2026-12-15"]),
+    }
+    closed_trades = [
+        {"kline_key": old_key, "exit_date": "2026-01-15"},
+        {"kline_key": new_key, "exit_date": "2026-12-11"},
+    ]
+    # Simulate rolling bars having dropped old_key entirely while new_key gained more post-exit bars
+    fresh_klines = {
+        new_key: _mk_bars(["2026-11-23", "2026-12-11", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17"]),
+    }
+    archived, changed = _archive_closed_trade_klines(hist_klines, fresh_klines, closed_trades, min_post_exit_bars=15)
+    assert changed == 1
+    assert old_key in archived, "Archived key must never be dropped after rollover"
+    assert len(archived[old_key]) == 18
+    assert len(archived[new_key]) == 6
+
+    # Once a window already has >= 15 post-exit bars, a shorter fresh window must NOT overwrite it
+    shorter_fresh = {old_key: _mk_bars(["2026-01-15"])}
+    archived2, changed2 = _archive_closed_trade_klines(archived, shorter_fresh, closed_trades, min_post_exit_bars=15)
+    assert changed2 == 0
+    assert len(archived2[old_key]) == 18
+
+
+def test_exact_trading_day_cooldown_across_holiday() -> None:
+    # Exit on Friday before a 7-day holiday gap: natural days > 7, trading days = 2 -> STILL in cooldown!
+    bar_dates = ["2026-09-29", "2026-09-30", "2026-10-08", "2026-10-09", "2026-10-12", "2026-10-13"]
+    idx_map = {d: i for i, d in enumerate(bar_dates)}
+    assert _is_in_cooldown("2026-09-30", "2026-10-08", idx_map, cooldown_days=5) is True
+    assert _is_in_cooldown("2026-09-30", "2026-10-09", idx_map, cooldown_days=5) is True
+    # On 2026-10-12 (idx=4), next open exec_idx=5; 5 - 1 = 4 < 5 -> still in cooldown
+    assert _is_in_cooldown("2026-09-30", "2026-10-12", idx_map, cooldown_days=5) is True
+    # On 2026-10-13 (idx=5), next open exec_idx=6; 6 - 1 = 5 >= 5 -> eligible
+    assert _is_in_cooldown("2026-09-30", "2026-10-13", idx_map, cooldown_days=5) is False
+    assert _is_in_cooldown(None, "2026-10-13", idx_map, cooldown_days=5) is False
+
+
+def test_m3_signal_includes_daily_returns() -> None:
+    sig_path = APP_ROOT / "public" / "data" / "m3-signal.json"
+    sig = json.loads(sig_path.read_text(encoding="utf-8"))
+    assert sig_path.stat().st_size < 15_000
+    assert len(sig["strategies"]) == 9
+    summary_section = sig["summary_markdown"].split("**9套策略最新净值一览：**", 1)[1]
+    for sc in sig["strategies"]:
+        assert isinstance(sc.get("latest_daily_return_pct"), float)
+        assert f"{sc['latest_daily_return_pct']:+.2f}%" in summary_section
+        assert f"{sc['latest_nav']:.4f}" in summary_section

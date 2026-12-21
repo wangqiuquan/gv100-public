@@ -11,6 +11,7 @@ Fail-closed: never overwrites an existing valid snapshot on fetch or quality fai
 
 from __future__ import annotations
 
+import calendar
 import json
 import math
 import re
@@ -22,6 +23,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 import numpy as np
@@ -137,6 +139,49 @@ def validate_ohlc(df: pd.DataFrame, symbol: str, *, max_daily_jump: float = 0.35
             )
 
 
+def _to_us_eastern(now_utc: datetime) -> datetime:
+    """Convert a datetime to America/New_York with pure-stdlib DST fallback if tzdata is missing."""
+    aware = now_utc.replace(tzinfo=UTC) if now_utc.tzinfo is None else now_utc.astimezone(UTC)
+    try:
+        return aware.astimezone(ZoneInfo("America/New_York"))
+    except (ZoneInfoNotFoundError, KeyError, ValueError):
+        # US DST rule (since 2007): 2nd Sunday of March 07:00 UTC -> 1st Sunday of November 06:00 UTC
+        y = aware.year
+        mar1 = date(y, 3, 1)
+        dst_start = datetime(y, 3, 1 + (6 - mar1.weekday()) % 7 + 7, 7, 0, tzinfo=UTC)
+        nov1 = date(y, 11, 1)
+        dst_end = datetime(y, 11, 1 + (6 - nov1.weekday()) % 7, 6, 0, tzinfo=UTC)
+        offset_hours = -4 if dst_start <= aware < dst_end else -5
+        return aware.astimezone(timezone(timedelta(hours=offset_hours)))
+
+
+def _filter_closed_bars(
+    df: pd.DataFrame,
+    market: str,
+    now_utc: datetime | None = None,
+) -> pd.DataFrame:
+    """Drop partial/intraday bars that have not officially closed for the target market."""
+    if df.empty or "trade_date" not in df.columns:
+        return df
+    ref_utc = datetime.now(UTC) if now_utc is None else (
+        now_utc.replace(tzinfo=UTC) if now_utc.tzinfo is None else now_utc.astimezone(UTC)
+    )
+    mkt = market.upper()
+    if mkt in {"CN", "CNINDEX"}:
+        now_bj = ref_utc.astimezone(BEIJING_TZ)
+        today_bj = now_bj.strftime("%Y-%m-%d")
+        if (now_bj.hour, now_bj.minute) < (15, 5):
+            return df[df["trade_date"] < today_bj].reset_index(drop=True)
+        return df[df["trade_date"] <= today_bj].reset_index(drop=True)
+    if mkt == "US":
+        now_et = _to_us_eastern(ref_utc)
+        today_et = now_et.strftime("%Y-%m-%d")
+        if now_et.weekday() < 5 and (now_et.hour, now_et.minute) < (16, 15):
+            return df[df["trade_date"] < today_et].reset_index(drop=True)
+        return df[df["trade_date"] <= today_et].reset_index(drop=True)
+    raise ValueError(f"Unsupported market for closed-bar filtering: {market}")
+
+
 def _http_get_with_retry(client: httpx.Client, url: str, retries: int = 4) -> httpx.Response:
     last_exc: Exception | None = None
     for attempt in range(retries):
@@ -170,6 +215,7 @@ def fetch_cnindex(client: httpx.Client, code: str, end_date: str) -> pd.DataFram
         lo = float(row[idx["low"]]) if row[idx["low"]] is not None else min(o, c)
         rows.append({"trade_date": dt, "open": o, "high": h, "low": lo, "close": c})
     df = pd.DataFrame(rows).drop_duplicates(subset=["trade_date"], keep="last").sort_values("trade_date").reset_index(drop=True)
+    df = _filter_closed_bars(df, "CNINDEX")
     validate_ohlc(df, f"CNINDEX_{code}", max_daily_jump=0.25)
     return df
 
@@ -180,9 +226,9 @@ def _secid_to_tencent(secid: str) -> str:
 
 
 def fetch_tencent(client: httpx.Client, symbol: str, secid: str, *, adjusted: bool, beg_iso: str, end_iso: str) -> pd.DataFrame:
-    """Fetch complete CN ETF daily bars from Tencent fqkline API in 640-bar backward chunks."""
+    """Fetch complete CN ETF daily bars from Tencent fqkline API (hfq backward-adjusted fallback) in 640-bar chunks."""
     tc_sym = _secid_to_tencent(secid)
-    adj_param = "qfq" if adjusted else ""
+    adj_param = "hfq" if adjusted else ""
     cur_end = end_iso
     all_rows: dict[str, dict[str, Any]] = {}
     for _ in range(8):
@@ -191,7 +237,7 @@ def fetch_tencent(client: httpx.Client, symbol: str, secid: str, *, adjusted: bo
         url = TENCENT_KLINE_URL.format(tc_sym=tc_sym, beg=beg_iso, end=cur_end, adj=adj_param)
         resp = _http_get_with_retry(client, url, retries=3)
         data = ((resp.json().get("data") or {}).get(tc_sym)) or {}
-        raw = data.get("qfqday") if adjusted else data.get("day")
+        raw = data.get("hfqday") if adjusted else data.get("day")
         if not raw:
             raw = data.get("day") or []
         if not raw:
@@ -223,6 +269,7 @@ def fetch_tencent(client: httpx.Client, symbol: str, secid: str, *, adjusted: bo
     if not all_rows:
         raise RuntimeError(f"Tencent returned empty klines for {symbol} ({tc_sym})")
     df = pd.DataFrame(sorted(all_rows.values(), key=lambda x: x["trade_date"])).reset_index(drop=True)
+    df = _filter_closed_bars(df, "CN")
     validate_ohlc(df, symbol, max_daily_jump=0.95 if not adjusted else 0.35)
     return df
 
@@ -267,6 +314,7 @@ def fetch_eastmoney(client: httpx.Client, symbol: str, secid: str, fqt: int, beg
             }
         )
     df = pd.DataFrame(rows).drop_duplicates(subset=["trade_date"], keep="last").sort_values("trade_date").reset_index(drop=True)
+    df = _filter_closed_bars(df, "CN")
     # Unadjusted (fqt=0) series legitimately contain fund-split price drops (e.g. 513100 5:1 split 2022-01-14)
     validate_ohlc(df, symbol, max_daily_jump=0.95 if fqt == 0 else 0.35)
     return df
@@ -320,6 +368,7 @@ def fetch_yahoo(client: httpx.Client, symbol: str) -> pd.DataFrame:
         dt = datetime.fromtimestamp(float(ts), tz=UTC).strftime("%Y-%m-%d")
         rows.append({"trade_date": dt, "open": o_val, "high": h_val, "low": lo_val, "close": float(a), "raw_close": float(c)})
     df = pd.DataFrame(rows).drop_duplicates(subset=["trade_date"], keep="last").sort_values("trade_date").reset_index(drop=True)
+    df = _filter_closed_bars(df, "US")
     validate_ohlc(df, symbol, max_daily_jump=0.50 if symbol in {"TQQQ", "SOXL"} else 0.35)
     return df
 
@@ -588,30 +637,85 @@ def _metrics_from_nav(nav: pd.Series) -> dict[str, Any]:
     }
 
 
+def _shift_calendar_months(d: date, months: int) -> date:
+    """Shift a date by exact calendar months, clamping day to the target month's end."""
+    total_months = d.year * 12 + (d.month - 1) + months
+    year = total_months // 12
+    month = total_months % 12 + 1
+    day = min(d.day, calendar.monthrange(year, month)[1])
+    return date(year, month, day)
+
+
+def _compute_period_returns(dates: list[str], values: np.ndarray) -> dict[str, float | None]:
+    """Compute exact calendar-anchored period returns (decimal ratios; None if insufficient history)."""
+    n = len(dates)
+    if n < 2 or len(values) != n:
+        return {"d1": None, "m1": None, "m3": None, "y1": None, "all": None}
+    last_val = float(values[-1])
+    if not math.isfinite(last_val) or last_val <= 0.0:
+        return {"d1": None, "m1": None, "m3": None, "y1": None, "all": None}
+
+    def _ret_from(base_val: float) -> float | None:
+        if not math.isfinite(base_val) or base_val <= 0.0:
+            return None
+        return round(float(last_val / base_val - 1.0), 5)
+
+    end_d = date.fromisoformat(dates[-1])
+
+    def _lookback(months: int) -> float | None:
+        cutoff = _shift_calendar_months(end_d, -months).isoformat()
+        pos = bisect_right(dates, cutoff) - 1
+        if pos < 0:
+            return None
+        return _ret_from(float(values[pos]))
+
+    return {
+        "d1": _ret_from(float(values[-2])),
+        "m1": _lookback(1),
+        "m3": _lookback(3),
+        "y1": _lookback(12),
+        "all": _ret_from(float(values[0])),
+    }
+
+
 def _downsample_curve(
     dates: list[str],
     series_map: dict[str, np.ndarray],
     *,
     max_points: int = 360,
+    dense_tail_points: int = 260,
     keep_dates: set[str] | None = None,
 ) -> list[dict[str, Any]]:
+    """Downsample older history while keeping the last `dense_tail_points` trading days 100% daily."""
     n = len(dates)
     if n == 0:
         return []
     if n <= max_points:
         idxs = list(range(n))
     else:
-        step = max(1, (n - 1) // (max_points - 1))
-        extra: list[int] = [n - 1]
-        for kd in keep_dates or ():
-            if not kd:
-                continue
-            pos = bisect_right(dates, kd)
-            if pos > 0:
-                extra.append(pos - 1)
-            if pos < n:
-                extra.append(pos)
-        idxs = sorted(set(list(range(0, n, step)) + extra))
+        tail_len = max(0, min(dense_tail_points, n))
+        head_end = n - tail_len
+        if head_end <= 0:
+            idxs = list(range(n))
+        else:
+            head_budget = max(2, max_points - tail_len)
+            if head_end <= head_budget:
+                head_idxs = list(range(head_end))
+            else:
+                step = max(1, (head_end - 1) // max(1, head_budget - 1))
+                head_idxs = list(range(0, head_end, step))
+                if head_idxs[-1] != head_end - 1:
+                    head_idxs.append(head_end - 1)
+            extra: list[int] = []
+            for kd in keep_dates or ():
+                if not kd:
+                    continue
+                pos = bisect_right(dates, kd)
+                if 0 <= pos - 1 < head_end:
+                    extra.append(pos - 1)
+                if 0 <= pos < head_end:
+                    extra.append(pos)
+            idxs = sorted(set(head_idxs + extra)) + list(range(head_end, n))
     out = []
     for i in idxs:
         row: dict[str, Any] = {"d": dates[i]}
@@ -823,7 +927,13 @@ def run_gv100_basis(
         return {
             "start_date": idx_dates[0],
             "end_date": idx_dates[-1],
-            "curve": _downsample_curve(idx_dates, arrs, max_points=max_pts),
+            "curve": _downsample_curve(
+                idx_dates,
+                arrs,
+                max_points=max_pts,
+                dense_tail_points=260,
+                keep_dates={release_date} if release_date else None,
+            ),
             "metrics": {
                 "R3_REGRESS_MOM": _metrics_from_nav(pd.Series(arrs["R3"], index=idx_dates)),
                 "B_5050_M": _metrics_from_nav(pd.Series(arrs["M50"], index=idx_dates)),
@@ -832,6 +942,14 @@ def run_gv100_basis(
                 "B_VAL": _metrics_from_nav(pd.Series(arrs["VAL"], index=idx_dates)),
             },
         }
+
+    strategy_returns = {
+        "R3_REGRESS_MOM": _compute_period_returns(dates, nav_r3.to_numpy(dtype=float)),
+        "B_5050_M": _compute_period_returns(dates, nav_m.to_numpy(dtype=float)),
+        "B_5050_Q": _compute_period_returns(dates, nav_q.to_numpy(dtype=float)),
+        "B_GRW": _compute_period_returns(dates, nav_g.to_numpy(dtype=float)),
+        "B_VAL": _compute_period_returns(dates, nav_v.to_numpy(dtype=float)),
+    }
 
     windows: dict[str, Any] = {"full": _window_pack(None)}
     if basis_id == "index_basis":
@@ -881,6 +999,7 @@ def run_gv100_basis(
             },
         },
         "windows": windows,
+        "strategy_returns": strategy_returns,
         "switch_history": {
             "R3_REGRESS_MOM": list(reversed(r3_switches[-40:])),
             "B_5050_M": list(reversed(ev_m[-24:])),
@@ -981,6 +1100,7 @@ def _simulate_focus(
     cost = cost_bps / 10000.0
     eq = 1.0
     cur_w: dict[str, float] = {}
+    last_target_w: dict[str, float] = {}
     nav_list: list[float] = []
     out_dates: list[str] = []
     switches: list[dict[str, Any]] = []
@@ -994,6 +1114,7 @@ def _simulate_focus(
             if tgt:
                 eq *= 1.0 - sum(tgt.values()) * cost
                 cur_w = dict(tgt)
+                last_target_w = dict(tgt)
         elif pend_idx == i and pend_w is not None:
             # Overnight mark-to-market
             ov_factors = {s: (opens_m[s][i] / closes_m[s][i - 1]) if (s in closes_m and math.isfinite(closes_m[s][i - 1]) and closes_m[s][i - 1] > 0) else 1.0 for s in cur_w}
@@ -1002,7 +1123,7 @@ def _simulate_focus(
             pre_w = {s: cur_w[s] * ov_factors[s] / ov_mult for s in cur_w} if ov_mult > 0 else {}
             all_k = set(pre_w) | set(pend_w)
             to = sum(abs(pend_w.get(k, 0.0) - pre_w.get(k, 0.0)) for k in all_k)
-            if to > rebalance_threshold:
+            if to > 1e-6:
                 eq *= 1.0 - to * cost
                 switches.append(
                     {
@@ -1016,6 +1137,7 @@ def _simulate_focus(
                 cur_w = dict(pend_w)
             else:
                 cur_w = pre_w
+            last_target_w = dict(pend_w)
             id_mult = sum(cur_w[s] * (closes_m[s][i] / opens_m[s][i] if opens_m[s][i] > 0 else 1.0) for s in cur_w) + max(0.0, 1.0 - sum(cur_w.values()))
             eq *= id_mult
             cur_w = {s: cur_w[s] * (closes_m[s][i] / opens_m[s][i] if opens_m[s][i] > 0 else 1.0) / id_mult for s in cur_w} if id_mult > 0 else {}
@@ -1029,8 +1151,9 @@ def _simulate_focus(
         nav_list.append(eq)
         out_dates.append(dt)
 
+        # Only rebalance when the confirmed signal target changes, never due to natural drift.
         tgt = raw_weights[i]
-        diff = sum(abs(tgt.get(k, 0.0) - cur_w.get(k, 0.0)) for k in (set(tgt) | set(cur_w)))
+        diff = sum(abs(tgt.get(k, 0.0) - last_target_w.get(k, 0.0)) for k in (set(tgt) | set(last_target_w)))
         if diff > rebalance_threshold and i + 1 < len(full_cal):
             pend_idx = i + 1
             pend_w = dict(tgt)
@@ -1042,6 +1165,7 @@ def _simulate_focus(
     d_1y = (d_end - timedelta(days=365)).isoformat()
     sub_1y = nav_s[nav_s.index >= d_1y]
     metrics_1y = _metrics_from_nav(sub_1y / sub_1y.iloc[0]) if len(sub_1y) >= 2 else metrics_all
+    period_returns = _compute_period_returns(out_dates, nav_s.to_numpy(dtype=float))
 
     latest_tgt = raw_weights[-1]
     prev_tgt = raw_weights[-2] if len(raw_weights) >= 2 else latest_tgt
@@ -1062,11 +1186,13 @@ def _simulate_focus(
         "previous_weights": _fmt_weights_list(prev_tgt),
         "metrics_full": metrics_all,
         "metrics_1y": metrics_1y,
+        "period_returns": period_returns,
         "recent_switches": list(reversed(switches[-12:])),
         "curve": _downsample_curve(
             out_dates,
             {"nav": nav_s.to_numpy(dtype=float)},
-            max_points=260,
+            max_points=360,
+            dense_tail_points=260,
             keep_dates={str(meta["release_date"])} if meta.get("release_date") else None,
         ),
     }
@@ -1081,6 +1207,11 @@ def _fmt_weights_list(w: dict[str, float]) -> list[dict[str, Any]]:
     return items
 
 
+def _causal_bar_index(dates: list[str], dt: str) -> int:
+    """Return latest bar index with trade_date <= dt, or -1 if no closed bar exists yet."""
+    return bisect_right(dates, dt) - 1
+
+
 def _make_hierarchical_fn(deprem_map: dict[str, float] | None) -> Callable:
     upper = ["USZJ159915", "USHJ518880", "USHJ513100", "USZJ159985"]
     lower = [
@@ -1090,7 +1221,6 @@ def _make_hierarchical_fn(deprem_map: dict[str, float] | None) -> Callable:
     def_sym = "USHJ511010"
 
     def _fn(bars, full_cal):
-        d2i = {s: {d: i for i, d in enumerate(bars[s][0])} for s in bars}
         sc: dict[str, np.ndarray] = {}
         for s in set(upper) | set(lower) | {def_sym}:
             if s not in bars:
@@ -1105,9 +1235,9 @@ def _make_hierarchical_fn(deprem_map: dict[str, float] | None) -> Callable:
         for dt in full_cal:
             up_scores: dict[str, float] = {}
             for s in upper:
-                if s not in d2i or dt not in d2i[s]:
+                if s not in bars:
                     continue
-                idx = d2i[s][dt]
+                idx = _causal_bar_index(bars[s][0], dt)
                 if idx < 25:
                     continue
                 st = regression_r2_stats(sc[s][: idx + 1], window=25, time_weighted=True)
@@ -1122,9 +1252,9 @@ def _make_hierarchical_fn(deprem_map: dict[str, float] | None) -> Callable:
             elif top_u == "USZJ159915":
                 lo_scores: dict[str, float] = {}
                 for s in lower:
-                    if s not in d2i or dt not in d2i[s]:
+                    if s not in bars:
                         continue
-                    idx = d2i[s][dt]
+                    idx = _causal_bar_index(bars[s][0], dt)
                     if idx < 25:
                         continue
                     raw_c = bars[s][2]
@@ -1144,7 +1274,6 @@ def _make_hierarchical_fn(deprem_map: dict[str, float] | None) -> Callable:
 
 def _make_r2_momentum_fn(pool: list[str], lookback: int, freq: str, abs_mom: bool, def_sym: str | None) -> Callable:
     def _fn(bars, full_cal):
-        d2i = {s: {d: i for i, d in enumerate(bars[s][0])} for s in pool if s in bars}
         ends = _period_end_indices(full_cal, freq) if freq != "daily" else set(range(len(full_cal)))
         out = []
         last_w: dict[str, float] = {def_sym: 1.0} if def_sym else {}
@@ -1152,9 +1281,9 @@ def _make_r2_momentum_fn(pool: list[str], lookback: int, freq: str, abs_mom: boo
             if i in ends or not last_w:
                 scores: dict[str, float] = {}
                 for s in pool:
-                    if s not in d2i or dt not in d2i[s]:
+                    if s not in bars:
                         continue
-                    idx = d2i[s][dt]
+                    idx = _causal_bar_index(bars[s][0], dt)
                     if idx < lookback:
                         continue
                     st = regression_r2_stats(bars[s][2][: idx + 1], window=lookback, time_weighted=False)
@@ -1196,7 +1325,6 @@ def _make_b2_5_fn() -> Callable:
 
     def _fn(bars, full_cal):
         wc = cn_core(bars, full_cal)
-        d2i = {s: {d: i for i, d in enumerate(bars[s][0])} for s in bars}
         ends = _period_end_indices(full_cal, "weekly")
         us_pick = "TLT"
         out = []
@@ -1204,10 +1332,10 @@ def _make_b2_5_fn() -> Callable:
             if i in ends:
                 passed: list[tuple[float, str]] = []
                 for native, lev, vol_cap in pairs:
-                    if native not in d2i or lev not in d2i or dt not in d2i[native]:
+                    if native not in bars or lev not in bars:
                         continue
-                    idx = d2i[native][dt]
-                    if idx < 200:
+                    idx = _causal_bar_index(bars[native][0], dt)
+                    if idx < 200 or _causal_bar_index(bars[lev][0], dt) < 0:
                         continue
                     c = bars[native][2]
                     sma200 = float(np.mean(c[idx - 199 : idx + 1]))
@@ -1222,8 +1350,8 @@ def _make_b2_5_fn() -> Callable:
                 else:
                     best_d = (-1e9, "BIL")
                     for ds in us_def:
-                        if ds in d2i and dt in d2i[ds]:
-                            idx = d2i[ds][dt]
+                        if ds in bars:
+                            idx = _causal_bar_index(bars[ds][0], dt)
                             if idx >= 60:
                                 r60 = float(bars[ds][2][idx] / bars[ds][2][idx - 60] - 1.0)
                                 if r60 > best_d[0]:
@@ -1243,7 +1371,6 @@ def _make_paa_fn() -> Callable:
     top_n = 6
 
     def _fn(bars, full_cal):
-        d2i = {s: {d: i for i, d in enumerate(bars[s][0])} for s in bars}
         ends = _period_end_indices(full_cal, "monthly")
         last_w: dict[str, float] = {"USHJ511010": 1.0}
         out = []
@@ -1251,8 +1378,8 @@ def _make_paa_fn() -> Callable:
             if i in ends:
                 off_sc: dict[str, float] = {}
                 for s in off:
-                    if s in d2i and dt in d2i[s]:
-                        idx = d2i[s][dt]
+                    if s in bars:
+                        idx = _causal_bar_index(bars[s][0], dt)
                         if idx >= 251:
                             c = bars[s][2]
                             sma = float(np.mean(c[idx - 251 : idx + 1]))
@@ -1260,8 +1387,8 @@ def _make_paa_fn() -> Callable:
                                 off_sc[s] = float(c[idx] / sma - 1.0)
                 def_sc: dict[str, float] = {}
                 for s in defn:
-                    if s in d2i and dt in d2i[s]:
-                        idx = d2i[s][dt]
+                    if s in bars:
+                        idx = _causal_bar_index(bars[s][0], dt)
                         if idx >= 251:
                             c = bars[s][2]
                             sma = float(np.mean(c[idx - 251 : idx + 1]))

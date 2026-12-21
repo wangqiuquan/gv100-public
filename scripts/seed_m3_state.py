@@ -31,20 +31,20 @@ ASTOCK_SRC = REPO_ROOT / "a_stock" / "src"
 if str(ASTOCK_SRC) not in sys.path:
     sys.path.insert(0, str(ASTOCK_SRC))
 
-from astock.strategies.phase12.evaluate import (  # noqa: E402
+from astock.strategies.phase12.evaluate import (
     summarize_campaigns,
     summarize_curve,
     summarize_trades,
 )
-from astock.strategies.phase12.idle_sleeve import (  # noqa: E402
+from astock.strategies.phase12.idle_sleeve import (
     BENCHMARK_VARIANTS,
     SLEEVE_VARIANTS,
     VARIANT_TO_BENCH,
     load_defensive_etfs,
     simulate_m3_with_idle_sleeve,
 )
-from astock.strategies.phase12.panel import prepare  # noqa: E402
-from astock.strategies.phase12.protocol import DEV_END, DEV_START, PANEL, REF_END, REF_START  # noqa: E402
+from astock.strategies.phase12.panel import prepare
+from astock.strategies.phase12.protocol import DEV_END, DEV_START, PANEL, REF_END, REF_START
 
 DATA_DIR = APP_ROOT / "data" / "m3"
 RELEASE_DATE = "2026-12-20"
@@ -83,8 +83,9 @@ def _fetch_stock_names(symbols: list[str]) -> dict[str, tuple[str, bool]]:
                     resp.raise_for_status()
                     text = resp.text
                     break
-                except Exception:
+                except (httpx.HTTPError, OSError) as exc:
                     if attempt == 2:
+                        print(f"[seed_m3] WARN: stock name batch failed at {i} ({exc})", flush=True)
                         text = ""
                     time.sleep(0.8 * (attempt + 1))
             for line in text.splitlines():
@@ -284,7 +285,7 @@ def _extract_trade_klines(
                     round(float(r["hfq_high"]) / entry_fac, 3),
                     round(float(r["hfq_low"]) / entry_fac, 3),
                     round(float(r["hfq_close"]) / entry_fac, 3),
-                    int(round(float(r["volume"]))) if np.isfinite(r["volume"]) else 0,
+                    round(float(r["volume"])) if np.isfinite(r["volume"]) else 0,
                     round(float(r["ma20_hfq"]) / entry_fac, 3) if np.isfinite(r["ma20_hfq"]) else None,
                 ]
             )

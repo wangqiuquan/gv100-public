@@ -1,3 +1,7 @@
+import type { PeriodReturns } from './types';
+
+export type { PeriodReturns };
+
 export type M3CurvePoint = [string, number]; // [date, nav_unit]
 export type M3BreadthPoint = [string, number | null, number]; // [date, pct_above_ma20, ew_ret_1d_pct]
 export type M3KlineBar = [string, number, number, number, number, number, number | null]; // [date, open, high, low, close, volume, ma20]
@@ -126,6 +130,8 @@ export interface M3StrategyView {
   catastrophic_stop_pct?: number;
   cash_baseline_id?: string;
   latest_nav: number;
+  latest_daily_return?: number;
+  period_returns?: PeriodReturns;
   metrics: M3MetricsBundle;
   yearly_ret_pct: Record<string, number>;
   action: {

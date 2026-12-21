@@ -226,8 +226,8 @@ def load_notify_state(path: Path = NOTIFY_STATE_PATH) -> dict[str, Any]:
         data = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(data, dict) and isinstance(data.get("channels"), dict):
             return data
-    except Exception:
-        pass
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"[notify_m3] WARN: failed to load notify state {path} ({exc})", flush=True)
     return {"channels": {}}
 
 
@@ -291,7 +291,7 @@ def dispatch_notifications(
                 continue
             try:
                 ok, detail = _send_channel(http, ch, signal, env=env)
-            except Exception as exc:
+            except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError) as exc:
                 ok, detail = False, f"{type(exc).__name__}"
             if ok:
                 print(f"[notify_m3] SENT {ch}: {detail}", flush=True)
