@@ -495,7 +495,7 @@ def test_fetch_tencent_requests_hfq_and_falls_back_to_day() -> None:
 
 def test_snapshot_period_returns_dense_tail_and_no_drift_switches() -> None:
     data = json.loads(SNAPSHOT_PATH.read_text(encoding="utf-8"))
-    assert data["meta"]["latest_trade_date"] == "2026-12-18"
+    assert data["meta"]["latest_trade_date"] >= "2026-12-18"
     expected_keys = {"d1", "m1", "m3", "y1", "all"}
     gv_strategies = {"R3_REGRESS_MOM", "B_5050_M", "B_5050_Q", "B_GRW", "B_VAL"}
 

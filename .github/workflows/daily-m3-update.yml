@@ -2,9 +2,11 @@ name: Daily M3 Mainboard Sniper Update
 
 on:
   schedule:
-    # A股收盘后：北京时间周一至周五 16:30 (UTC 08:30) 与 18:15 (UTC 10:15)
-    - cron: "30 8 * * 1-5"
-    - cron: "15 10 * * 1-5"
+    # A股收盘后（避开整点/刻钟高峰，3 槽冗余；m3_notify_state.json 去重保证每日最多推 1 次）
+    # 北京时间周一至周五 16:23 / 17:17 / 18:43
+    - cron: "23 8 * * 1-5"
+    - cron: "17 9 * * 1-5"
+    - cron: "43 10 * * 1-5"
   workflow_dispatch:
     inputs:
       force_notify:
