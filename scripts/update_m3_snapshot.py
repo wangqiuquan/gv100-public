@@ -39,7 +39,9 @@ PUBLIC_DATA_DIR = APP_ROOT / "public" / "data"
 SNAPSHOT_OUT = PUBLIC_DATA_DIR / "m3-snapshot.json"
 SIGNAL_OUT = PUBLIC_DATA_DIR / "m3-signal.json"
 KLINES_OUT = PUBLIC_DATA_DIR / "m3-klines.json"
-DASHBOARD_M3_URL = "https://wangqiuquan.github.io/gv100-public/#m3"
+DASHBOARD_M3_URL = "https://gv100-public.wangqiuquan.workers.dev/#m3"
+DASHBOARD_M3_GH_URL = "https://wangqiuquan.github.io/gv100-public/#m3"
+M3_CHART_BASE_URL = "https://gv100-public.wangqiuquan.workers.dev/data/charts/m3-daily-card.png"
 BEIJING_TZ = timezone(timedelta(hours=8))
 
 REASON_ZH: dict[str, str] = {
@@ -1535,9 +1537,10 @@ def build_m3_signal_digest(
         summary_title = f"【M3/S14空窗期】{latest_date} 宽度 {pct_b_100:.1f}% · 持有防守ETF"
 
     lines = [
-        f"**{summary_title}**",
-        f"- 交易日：`{latest_date}`｜站上MA20宽度：**{pct_b_100:.2f}%**（冰点线 `{buy_th:.0f}%` / 收割线 `{harvest_th:.0f}%`）｜等权：`{ew_ret_1d:+.2f}%`",
-        f"- 状态：{action['detail']}",
+        f"![主板狙击日报]({M3_CHART_BASE_URL}?v={latest_date})",
+        "",
+        f"> 📅 交易日：`{latest_date}` ｜ 站上MA20宽度：**{pct_b_100:.2f}%**（冰点 `{buy_th:.0f}%` / 收割 `{harvest_th:.0f}%`）｜ 等权：`{ew_ret_1d:+.2f}%`",
+        f"> 🧭 {action['detail']}",
     ]
 
     if tier_10k:
@@ -1548,12 +1551,12 @@ def build_m3_signal_digest(
         lines.extend(_format_tier_md("5千·1槽推荐（S14_1B 70城投债+30金）", tier_5k))
 
     lines.append("")
-    lines.append("**标准版10槽 M3 动作：**")
+    lines.append("### 标准版 10 槽 M3 动作")
     if queued_buys:
-        lines.append("- 次日开盘卖出防守ETF，按总资金÷10等权买入：")
+        lines.append("> 🔔 次日开盘卖出防守ETF，按总资金÷10等权买入：")
         for b in queued_buys:
             lines.append(
-                f"  - `{b['code']}` {b['name']}（收 ¥{b['close']:.2f}｜超跌 {b['dist_ma20_pct']:+.1f}%｜EP {b['ep']*100:.1f}%｜ROE {b['roe']:.1f}%）"
+                f"> - `{b['code']}` {b['name']}（收 ¥{b['close']:.2f}｜超跌 {b['dist_ma20_pct']:+.1f}%｜EP {b['ep']*100:.1f}%｜ROE {b['roe']:.1f}%）"
             )
     elif queued_sells:
         for s in queued_sells:
@@ -1564,18 +1567,23 @@ def build_m3_signal_digest(
         for h in held_stocks[:10]:
             lines.append(f"- `{h['code']}` {h['name']}｜浮盈 `{h['unrealized_ret_pct']:+.2f}%`｜{h['hold_days']}天")
     else:
-        lines.append("- 空窗期持有 511010/518880/513100 防守底仓。")
+        lines.append("- 空窗期持有 `511010` / `518880` / `513100` 防守底仓。")
 
     lines.append("")
     lines.append("**9套策略最新净值一览：**")
+    lines.append("")
+    lines.append("| 策略 | 今日 | 最新净值 |")
+    lines.append("| :--- | :---: | :---: |")
     for sc in strategies_compact:
         dr_pct = sc.get("latest_daily_return_pct")
-        dr_str = f"（{dr_pct:+.2f}%）" if dr_pct is not None else ""
-        lines.append(f"- {sc['title']}：`{sc['latest_nav']:.4f}`{dr_str}")
+        dr_str = f"{dr_pct:+.2f}%" if dr_pct is not None else "--"
+        lines.append(f"| {sc['title']} | {dr_str} | `{sc['latest_nav']:.4f}` |")
 
     lines.append("")
-    lines.append(f"查看K线与手数计算：{DASHBOARD_M3_URL}")
-    lines.append("（仅作信号参考，未启用自动实盘交易）")
+    lines.append("---")
+    lines.append(f"[打开 Cloudflare 看板（推荐）]({DASHBOARD_M3_URL}) ｜ [GitHub Pages 备用]({DASHBOARD_M3_GH_URL})")
+    lines.append("")
+    lines.append("> 仅作策略信号参考，未启用自动实盘交易。")
 
     return {
         "schema_version": 2,

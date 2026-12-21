@@ -319,6 +319,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Send M3 signal notifications via configured channels.")
     parser.add_argument("--signal", type=Path, default=SIGNAL_PATH, help="Path to m3-signal.json")
     parser.add_argument("--state", type=Path, default=NOTIFY_STATE_PATH, help="Path to m3_notify_state.json")
+    parser.add_argument("--chart-version", type=str, default=None, help="Cache-busting query param for embedded chart URL")
     parser.add_argument("--dry-run", action="store_true", help="Print rendered message without sending")
     parser.add_argument("--force", action="store_true", help="Ignore deduplication and mode filter")
     parser.add_argument(
@@ -338,6 +339,12 @@ def main() -> None:
         mode = "daily"
 
     signal = json.loads(args.signal.read_text(encoding="utf-8"))
+    if args.chart_version and isinstance(signal.get("summary_markdown"), str):
+        signal["summary_markdown"] = re.sub(
+            r"(m3-daily-card\.png\?v=)[^\s)]+",
+            rf"\g<1>{args.chart_version}",
+            signal["summary_markdown"],
+        )
     res = dispatch_notifications(
         signal,
         state_path=args.state,

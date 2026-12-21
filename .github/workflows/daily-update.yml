@@ -10,6 +10,21 @@ on:
     - cron: "37 0 * * 2-6"
     - cron: "19 1 * * 2-6"
   workflow_dispatch:
+    inputs:
+      force_notify:
+        description: "强制发送一次测试通知（无视去重）"
+        required: false
+        default: false
+        type: boolean
+      notify_mode:
+        description: "通知频率模式"
+        required: false
+        default: "daily"
+        type: choice
+        options:
+          - daily
+          - action_only
+          - action_and_weekly
 
 permissions:
   contents: write
@@ -26,6 +41,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Install CJK font for daily card charts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-wqy-zenhei
+
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
@@ -39,15 +59,70 @@ jobs:
       - name: Fetch public market data & rebuild snapshot
         run: python scripts/update_snapshot.py
 
-      - name: Commit updated snapshot if changed
+      - name: Render ETF daily summary chart card
+        run: python scripts/render_notify_charts.py --target etf
+
+      - name: Commit updated snapshot & chart if changed
+        id: commit_data
         run: |
-          if git diff --quiet public/data/gv100-snapshot.json; then
-            echo "Snapshot unchanged; nothing to commit."
+          if git diff --quiet public/data/gv100-snapshot.json public/data/charts/etf-daily-card.png; then
+            echo "Snapshot & chart unchanged; nothing to commit."
+            echo "data_pushed=false" >> "$GITHUB_OUTPUT"
+            echo "chart_ver=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/data/gv100-snapshot.json
+          git add public/data/gv100-snapshot.json public/data/charts/etf-daily-card.png
           DATE_STR=$(python -c "import json; print(json.load(open('public/data/gv100-snapshot.json'))['meta']['latest_trade_date'])")
           git commit -m "data: update gv100 & focus snapshot (${DATE_STR})"
+          git pull --rebase origin main || true
+          git push
+          echo "data_pushed=true" >> "$GITHUB_OUTPUT"
+          echo "chart_ver=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for Cloudflare Workers Builds to publish chart
+        if: steps.commit_data.outputs.data_pushed == 'true'
+        run: |
+          echo "Waiting 30s for Cloudflare to deploy updated etf-daily-card.png..."
+          sleep 30
+
+      - name: Send ETF daily notifications (if secrets configured)
+        continue-on-error: true
+        env:
+          ETF_NOTIFY_MODE: ${{ github.event.inputs.notify_mode || vars.ETF_NOTIFY_MODE || vars.M3_NOTIFY_MODE || 'daily' }}
+          OPENCLAW_WEBHOOK_URL: ${{ secrets.OPENCLAW_WEBHOOK_URL }}
+          OPENCLAW_WEBHOOK_TOKEN: ${{ secrets.OPENCLAW_WEBHOOK_TOKEN }}
+          SERVERCHAN_SENDKEY: ${{ secrets.SERVERCHAN_SENDKEY }}
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+          WXPUSHER_APP_TOKEN: ${{ secrets.WXPUSHER_APP_TOKEN }}
+          WXPUSHER_UID: ${{ secrets.WXPUSHER_UID }}
+          WECOM_WEBHOOK_URL: ${{ secrets.WECOM_WEBHOOK_URL }}
+          FEISHU_WEBHOOK_URL: ${{ secrets.FEISHU_WEBHOOK_URL }}
+          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+          FEISHU_RECEIVE_ID: ${{ secrets.FEISHU_RECEIVE_ID }}
+          FEISHU_RECEIVE_ID_TYPE: ${{ secrets.FEISHU_RECEIVE_ID_TYPE }}
+        run: |
+          CHART_VER="${{ steps.commit_data.outputs.chart_ver }}"
+          if [ "${{ github.event.inputs.force_notify }}" = "true" ]; then
+            python scripts/notify_etf_daily.py --force --mode "$ETF_NOTIFY_MODE" --chart-version "$CHART_VER"
+          else
+            python scripts/notify_etf_daily.py --mode "$ETF_NOTIFY_MODE" --chart-version "$CHART_VER"
+          fi
+
+      - name: Commit updated ETF notify state if changed
+        run: |
+          if [ ! -f data/gv100_notify_state.json ] || git diff --quiet data/gv100_notify_state.json; then
+            if git ls-files --error-unmatch data/gv100_notify_state.json >/dev/null 2>&1 || [ ! -f data/gv100_notify_state.json ]; then
+              echo "ETF notify state unchanged; nothing to commit."
+              exit 0
+            fi
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/gv100_notify_state.json
+          DATE_STR=$(python -c "import json; print(json.load(open('public/data/gv100-snapshot.json'))['meta']['latest_trade_date'])")
+          git commit -m "chore: update gv100 notify state (${DATE_STR}) [skip ci]"
+          git pull --rebase origin main || true
           git push

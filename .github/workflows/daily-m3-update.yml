@@ -39,6 +39,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Install CJK font for daily card charts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-wqy-zenhei
+
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
@@ -51,6 +56,34 @@ jobs:
 
       - name: Fetch mainboard quotes & update M3 snapshot
         run: python scripts/update_m3_snapshot.py
+
+      - name: Render M3 daily summary chart card
+        run: python scripts/render_notify_charts.py --target m3
+
+      - name: Commit updated M3 artifacts & chart if changed
+        id: commit_data
+        run: |
+          if git diff --quiet public/data/m3-snapshot.json public/data/m3-klines.json public/data/m3-signal.json public/data/charts/m3-daily-card.png data/m3/m3_historical_klines.json data/m3/m3_rolling_bars.parquet data/m3/m3_fundamentals.parquet data/m3/m3_forward_state.json; then
+            echo "M3 snapshot & chart unchanged; nothing to commit."
+            echo "data_pushed=false" >> "$GITHUB_OUTPUT"
+            echo "chart_ver=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data/m3-snapshot.json public/data/m3-klines.json public/data/m3-signal.json public/data/charts/m3-daily-card.png data/m3/m3_rolling_bars.parquet data/m3/m3_fundamentals.parquet data/m3/m3_forward_state.json data/m3/m3_historical_klines.json
+          DATE_STR=$(python -c "import json; print(json.load(open('public/data/m3-snapshot.json'))['meta']['latest_trade_date'])")
+          git commit -m "data: update m3 mainboard sniper snapshot (${DATE_STR})"
+          git pull --rebase origin main || true
+          git push
+          echo "data_pushed=true" >> "$GITHUB_OUTPUT"
+          echo "chart_ver=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for Cloudflare Workers Builds to publish chart
+        if: steps.commit_data.outputs.data_pushed == 'true'
+        run: |
+          echo "Waiting 30s for Cloudflare to deploy updated m3-daily-card.png..."
+          sleep 30
 
       - name: Send M3 signal notifications (if secrets configured)
         continue-on-error: true
@@ -69,21 +102,23 @@ jobs:
           FEISHU_RECEIVE_ID: ${{ secrets.FEISHU_RECEIVE_ID }}
           FEISHU_RECEIVE_ID_TYPE: ${{ secrets.FEISHU_RECEIVE_ID_TYPE }}
         run: |
+          CHART_VER="${{ steps.commit_data.outputs.chart_ver }}"
           if [ "${{ github.event.inputs.force_notify }}" = "true" ]; then
-            python scripts/notify_m3_signal.py --force --mode "$M3_NOTIFY_MODE"
+            python scripts/notify_m3_signal.py --force --mode "$M3_NOTIFY_MODE" --chart-version "$CHART_VER"
           else
-            python scripts/notify_m3_signal.py --mode "$M3_NOTIFY_MODE"
+            python scripts/notify_m3_signal.py --mode "$M3_NOTIFY_MODE" --chart-version "$CHART_VER"
           fi
 
-      - name: Commit updated M3 artifacts if changed
+      - name: Commit updated M3 notify state if changed
         run: |
-          if git diff --quiet public/data/m3-snapshot.json public/data/m3-klines.json public/data/m3-signal.json data/m3/m3_historical_klines.json data/m3/; then
-            echo "M3 snapshot unchanged; nothing to commit."
+          if git diff --quiet data/m3/m3_notify_state.json; then
+            echo "M3 notify state unchanged; nothing to commit."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/data/m3-snapshot.json public/data/m3-klines.json public/data/m3-signal.json data/m3/m3_rolling_bars.parquet data/m3/m3_fundamentals.parquet data/m3/m3_forward_state.json data/m3/m3_historical_klines.json data/m3/m3_notify_state.json
+          git add data/m3/m3_notify_state.json
           DATE_STR=$(python -c "import json; print(json.load(open('public/data/m3-snapshot.json'))['meta']['latest_trade_date'])")
-          git commit -m "data: update m3 mainboard sniper snapshot (${DATE_STR})"
+          git commit -m "chore: update m3 notify state (${DATE_STR}) [skip ci]"
+          git pull --rebase origin main || true
           git push
