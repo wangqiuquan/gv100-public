@@ -39,9 +39,9 @@ PUBLIC_DATA_DIR = APP_ROOT / "public" / "data"
 SNAPSHOT_OUT = PUBLIC_DATA_DIR / "m3-snapshot.json"
 SIGNAL_OUT = PUBLIC_DATA_DIR / "m3-signal.json"
 KLINES_OUT = PUBLIC_DATA_DIR / "m3-klines.json"
-DASHBOARD_M3_URL = "https://gv100-public.wangqiuquan.workers.dev/#m3"
-DASHBOARD_M3_GH_URL = "https://wangqiuquan.github.io/gv100-public/#m3"
-M3_CHART_BASE_URL = "https://gv100-public.wangqiuquan.workers.dev/data/charts/m3-daily-card.png"
+DASHBOARD_M3_URL = "https://wangqiuquan.github.io/gv100-public/#m3"
+DASHBOARD_M3_CF_URL = "https://gv100-public.wangqiuquan.workers.dev/#m3"
+M3_CHART_BASE_URL = "https://wangqiuquan.github.io/gv100-public/data/charts/m3-daily-card.png"
 BEIJING_TZ = timezone(timedelta(hours=8))
 
 REASON_ZH: dict[str, str] = {
@@ -1581,7 +1581,7 @@ def build_m3_signal_digest(
 
     lines.append("")
     lines.append("---")
-    lines.append(f"[打开 Cloudflare 看板（推荐）]({DASHBOARD_M3_URL}) ｜ [GitHub Pages 备用]({DASHBOARD_M3_GH_URL})")
+    lines.append(f"[打开看板（免VPN直连）]({DASHBOARD_M3_URL}) ｜ [Cloudflare 备用]({DASHBOARD_M3_CF_URL})")
     lines.append("")
     lines.append("> 仅作策略信号参考，未启用自动实盘交易。")
 

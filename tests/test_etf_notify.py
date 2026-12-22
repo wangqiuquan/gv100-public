@@ -15,7 +15,7 @@ SCRIPTS_DIR = APP_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from notify_etf_daily import build_etf_signal, dispatch_etf_notifications  # noqa: E402
+from notify_etf_daily import _diff_weights, build_etf_signal, dispatch_etf_notifications  # noqa: E402
 from render_notify_charts import render_etf_daily_card, render_m3_daily_card  # noqa: E402
 
 GV100_SNAPSHOT = APP_ROOT / "public" / "data" / "gv100-snapshot.json"
@@ -26,19 +26,62 @@ def _load_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def test_diff_weights_partial_rebalance() -> None:
+    prev = [
+        {"code": "511010", "name": "国债ETF", "weight": 0.5},
+        {"code": "512800", "name": "银行ETF", "weight": 0.5},
+    ]
+    curr = [
+        {"code": "511010", "name": "国债ETF", "weight": 0.5},
+        {"code": "512800", "name": "银行ETF", "weight": 0.25},
+        {"code": "159915", "name": "创业板ETF", "weight": 0.25},
+    ]
+    diffs = {d["code"]: d for d in _diff_weights(prev, curr)}
+    assert diffs["511010"]["kind"] == "保留"
+    assert diffs["512800"]["kind"] == "减仓"
+    assert diffs["159915"]["kind"] == "买入"
+
+
 def test_build_etf_signal_normal_and_switch() -> None:
     snap = _load_json(GV100_SNAPSHOT)
-    sig = build_etf_signal(snap, chart_version="abc123")
-    assert sig["latest_trade_date"] == snap["meta"]["latest_trade_date"]
-    assert "etf-daily-card.png?v=abc123" in sig["summary_markdown"]
+    # Build clean hold baseline (clear changed_today flags regardless of live day)
+    hold_snap = copy.deepcopy(snap)
+    hold_snap["gv100"]["etf_basis"]["live_signal"]["signal_changed_today"] = False
+    for f in hold_snap["focus_strategies"]:
+        f["changed_today"] = False
+
+    sig = build_etf_signal(hold_snap, chart_version="abc123")
+    assert sig["latest_trade_date"] == hold_snap["meta"]["latest_trade_date"]
+    assert "wangqiuquan.github.io/gv100-public/data/charts/etf-daily-card.png?v=abc123" in sig["summary_markdown"]
     assert "成长100 × 价值100" in sig["summary_markdown"]
     assert "实盘精选" in sig["summary_markdown"]
-    assert "gv100-public.wangqiuquan.workers.dev" in sig["summary_markdown"]
-    for f in snap["focus_strategies"]:
+    assert "免VPN直连" in sig["summary_markdown"]
+    assert "今日调仓操作指令" not in sig["summary_markdown"]
+    for f in hold_snap["focus_strategies"]:
         assert f["id"] in sig["summary_markdown"]
 
-    # Simulated switch on R3 + V3_3
-    sw_snap = copy.deepcopy(snap)
+    # Simulated single switch (must show action block ABOVE chart with exact sell/buy/when/how)
+    one_sw = copy.deepcopy(hold_snap)
+    one_sw["focus_strategies"][4]["changed_today"] = True
+    one_sw["focus_strategies"][4]["previous_weights"] = [
+        {"symbol": "TLT", "code": "TLT", "name": "美长债TLT", "weight": 1.0}
+    ]
+    one_sw["focus_strategies"][4]["current_weights"] = [
+        {"symbol": "USHJ511010", "code": "511010", "name": "国债ETF", "weight": 1.0}
+    ]
+    sw1 = build_etf_signal(one_sw, chart_version="xyz789")
+    assert sw1["has_trade_action"] is True
+    assert "卖美长债TLT" in sw1["summary_title"]
+    assert "511010" in sw1["summary_title"]
+    md1 = sw1["summary_markdown"]
+    assert md1.index("今日调仓操作指令") < md1.index("![ETF每日战报]")
+    assert "**卖出**" in md1 and "TLT" in md1
+    assert "**买入**" in md1 and "511010" in md1
+    assert "什么时候调" in md1
+    assert "怎么调" in md1
+
+    # Simulated multi switch on R3 + V3_3
+    sw_snap = copy.deepcopy(hold_snap)
     sw_snap["gv100"]["etf_basis"]["live_signal"]["signal_changed_today"] = True
     sw_snap["gv100"]["etf_basis"]["live_signal"]["current_side"] = "V"
     sw_snap["gv100"]["etf_basis"]["live_signal"]["current_code"] = "159263"
@@ -50,8 +93,8 @@ def test_build_etf_signal_normal_and_switch() -> None:
     sw_sig = build_etf_signal(sw_snap, chart_version="def456")
     assert sw_sig["has_trade_action"] is True
     assert sw_sig["signal_id"] != sig["signal_id"]
-    assert "换仓提醒" in sw_sig["summary_title"]
-    assert "今日换仓明细" in sw_sig["summary_markdown"]
+    assert "ETF调仓" in sw_sig["summary_title"]
+    assert "R3 成长100×价值100 回归轮动" in sw_sig["summary_markdown"]
     assert "511010" in sw_sig["summary_markdown"]
 
 

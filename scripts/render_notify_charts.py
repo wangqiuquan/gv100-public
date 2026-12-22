@@ -370,7 +370,7 @@ def render_etf_daily_card(snapshot: dict[str, Any], out_path: Path = ETF_CARD_PA
     fig.text(
         0.5,
         0.022,
-        "数据来源：公开行情 · Cloudflare 双入口 gv100-public.wangqiuquan.workers.dev · 仅作信号参考",
+        "数据来源：公开行情 · wangqiuquan.github.io/gv100-public（免VPN直连） · 仅作信号参考",
         fontsize=8.2,
         color=TEXT_MUTED,
         ha="center",
@@ -563,7 +563,7 @@ def render_m3_daily_card(snapshot: dict[str, Any], out_path: Path = M3_CARD_PATH
     fig.text(
         0.5,
         0.022,
-        "数据来源：沪深主板公开行情 · Cloudflare 双入口 gv100-public.wangqiuquan.workers.dev/#m3 · 仅作信号参考",
+        "数据来源：沪深主板公开行情 · wangqiuquan.github.io/gv100-public/#m3（免VPN直连） · 仅作信号参考",
         fontsize=8.2,
         color=TEXT_MUTED,
         ha="center",

@@ -27,9 +27,10 @@ from notify_m3_signal import (  # noqa: E402
 APP_ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT_PATH = APP_ROOT / "public" / "data" / "gv100-snapshot.json"
 NOTIFY_STATE_PATH = APP_ROOT / "data" / "gv100_notify_state.json"
-DASHBOARD_CF_URL = "https://gv100-public.wangqiuquan.workers.dev/"
+# Primary: VPN-free GitHub Pages; secondary backup: Cloudflare Workers
 DASHBOARD_GH_URL = "https://wangqiuquan.github.io/gv100-public/"
-CHART_BASE_URL = "https://gv100-public.wangqiuquan.workers.dev/data/charts/etf-daily-card.png"
+DASHBOARD_CF_URL = "https://gv100-public.wangqiuquan.workers.dev/"
+CHART_BASE_URL = "https://wangqiuquan.github.io/gv100-public/data/charts/etf-daily-card.png"
 
 FOCUS_SHORT_TITLES: dict[str, str] = {
     "V3_3": "V3_3 境内宏观T-2",
@@ -49,6 +50,11 @@ def _fmt_pct(val: float | None, *, signed: bool = True) -> str:
     if signed:
         return f"{pct:+.2f}%"
     return f"{pct:.2f}%"
+
+
+def _fmt_w_pct(weight: float) -> str:
+    pct_val = round(float(weight) * 100.0, 1)
+    return f"{int(pct_val)}%" if pct_val.is_integer() else f"{pct_val:.1f}%"
 
 
 def _fmt_weights_compact(weights: list[dict[str, Any]]) -> str:
@@ -75,12 +81,113 @@ def _weights_signature(weights: list[dict[str, Any]]) -> str:
     return ",".join(items)
 
 
+def _diff_weights(
+    prev_weights: list[dict[str, Any]],
+    curr_weights: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Return structured sell/reduce/buy/increase/keep diffs between two target baskets."""
+    prev_map: dict[str, tuple[str, float]] = {}
+    for w in prev_weights:
+        code = str(w.get("code") or w.get("symbol") or "")
+        name = str(w.get("name") or code).replace("ETF", "")
+        prev_map[code] = (name, float(w.get("weight") or 0.0))
+
+    curr_map: dict[str, tuple[str, float]] = {}
+    for w in curr_weights:
+        code = str(w.get("code") or w.get("symbol") or "")
+        name = str(w.get("name") or code).replace("ETF", "")
+        curr_map[code] = (name, float(w.get("weight") or 0.0))
+
+    actions: list[dict[str, Any]] = []
+    all_codes = sorted(set(prev_map) | set(curr_map))
+    for code in all_codes:
+        p_name, p_w = prev_map.get(code, ("", 0.0))
+        c_name, c_w = curr_map.get(code, ("", 0.0))
+        name = c_name or p_name or code
+        diff = c_w - p_w
+        if p_w > 1e-4 and c_w <= 1e-4:
+            kind = "卖出"
+        elif c_w > 1e-4 and p_w <= 1e-4:
+            kind = "买入"
+        elif diff < -1e-3:
+            kind = "减仓"
+        elif diff > 1e-3:
+            kind = "加仓"
+        else:
+            kind = "保留"
+        actions.append(
+            {
+                "kind": kind,
+                "code": code,
+                "name": name,
+                "prev_weight": p_w,
+                "curr_weight": c_w,
+            }
+        )
+
+    order = {"卖出": 0, "减仓": 1, "买入": 2, "加仓": 3, "保留": 4}
+    actions.sort(key=lambda x: (order.get(x["kind"], 9), x["code"]))
+    return actions
+
+
+def _timing_hint(market_type: str, latest_date: str) -> str:
+    if market_type == "US+CN":
+        return (
+            f"信号基于 `{latest_date}` 跨境收盘确认；"
+            "A股 ETF 请在下一/当日 A股开盘后 **09:30–10:00** 执行，"
+            "美股 ETF（如 `TLT`/`QQQ`/`SPY`/`GLD`）请在当晚美股开盘后执行。"
+        )
+    return (
+        f"信号基于 `{latest_date}` A股收盘确认；"
+        "请在**下一 A股交易日开盘后 09:30–10:00** 执行（避开集合竞价剧烈波动）。"
+    )
+
+
+def _format_single_switch_title(
+    focus_item: dict[str, Any],
+    latest_date: str,
+) -> str:
+    fid = str(focus_item.get("id", ""))
+    diffs = _diff_weights(
+        list(focus_item.get("previous_weights") or []),
+        list(focus_item.get("current_weights") or []),
+    )
+    sells = [d for d in diffs if d["kind"] in ("卖出", "减仓")]
+    buys = [d for d in diffs if d["kind"] in ("买入", "加仓")]
+    if len(sells) == 1 and len(buys) == 1:
+        s, b = sells[0], buys[0]
+        s_lbl = s["name"] if s["code"] in s["name"] else f"{s['name']}{s['code']}"
+        b_lbl = b["name"] if b["code"] in b["name"] else f"{b['name']}{b['code']}"
+        return f"【ETF调仓】{fid}：卖{s_lbl}→买{b_lbl}（{latest_date}）"
+    return f"【ETF调仓】{fid} 目标仓位调整（{latest_date}）"
+
+
+def _format_r3_prev_holding(eb: dict[str, Any], curr_side: str) -> tuple[str, str]:
+    raw_hist = eb.get("switch_history")
+    r3_list = raw_hist.get("R3_REGRESS_MOM", []) if isinstance(raw_hist, dict) else (raw_hist if isinstance(raw_hist, list) else [])
+    curr_code = str(eb.get("live_signal", {}).get("current_code") or "")
+    dict_items = [x for x in r3_list if isinstance(x, dict)]
+    if dict_items:
+        # Sort descending by date so newest previous holding comes first
+        dict_items.sort(key=lambda x: str(x.get("date") or ""), reverse=True)
+        for item in dict_items:
+            t_code = str(item.get("target_code") or item.get("from_code") or "")
+            t_name = str(item.get("target") or item.get("from_label") or "").replace(" ETF", "")
+            if t_code and t_code != curr_code:
+                return t_code, t_name or t_code
+    if curr_side == "G":
+        return str(eb.get("value_code") or "159263"), str(eb.get("value_label") or "价值100").replace(" ETF", "")
+    if curr_side == "V":
+        return str(eb.get("growth_code") or "159259"), str(eb.get("growth_label") or "成长100").replace(" ETF", "")
+    return "", "原持仓"
+
+
 def build_etf_signal(
     snapshot: dict[str, Any],
     *,
     chart_version: str | None = None,
 ) -> dict[str, Any]:
-    """Build compact notification payload & rich mobile Markdown for ETF strategies."""
+    """Build compact notification payload & action-first mobile Markdown for ETF strategies."""
     meta = snapshot["meta"]
     latest_date = str(meta["latest_trade_date"])
     eb = snapshot["gv100"]["etf_basis"]
@@ -122,21 +229,83 @@ def build_etf_signal(
     for f in switched_focus:
         changed_names.append(str(f.get("id", "")))
 
-    if changed_names:
-        summary_title = f"【ETF换仓提醒】{latest_date} {len(changed_names)}套调仓 · {'/'.join(changed_names[:3])}"
+    if len(changed_names) == 1 and len(switched_focus) == 1:
+        summary_title = _format_single_switch_title(switched_focus[0], latest_date)
+    elif len(changed_names) == 1 and r3_changed:
+        prev_code, prev_name = _format_r3_prev_holding(eb, r3_side)
+        summary_title = f"【ETF调仓】R3：卖{prev_name}{prev_code}→买{r3_short}{r3_code}（{latest_date}）"
+    elif changed_names:
+        summary_title = f"【ETF调仓】{latest_date} {len(changed_names)}套调仓 · {'/'.join(changed_names[:3])}"
     else:
         summary_title = f"【ETF日报】{latest_date} 成长×价值持{r3_short} · 实盘精选全览"
 
     ver = chart_version or latest_date
     chart_url = f"{CHART_BASE_URL}?v={ver}"
 
+    lines: list[str] = []
+
+    # Action-first execution block placed ABOVE the chart whenever a switch/rebalance triggers!
+    if has_trade_action:
+        lines.append("### 🔔 今日调仓操作指令（请优先查看）")
+        lines.append("")
+
+        if r3_changed:
+            prev_code, prev_name = _format_r3_prev_holding(eb, r3_side)
+            lines.append("**R3 成长100×价值100 回归轮动**（纯 A股 `CN`）")
+            lines.append(f"> - **卖出**：{prev_name} `{prev_code}`（`100% → 0%`）")
+            lines.append(f"> - **买入**：{r3_short} `{r3_code}`（`0% → 100%`）")
+            lines.append(f"> - **什么时候调**：{_timing_hint('CN', latest_date)}")
+            lines.append("> - **怎么调**：先卖旧仓释放资金，再按目标权重整手（100股=1手）挂贴近盘口限价单买入，不追市价。")
+            lines.append("")
+
+        for label, rb, due in (
+            ("50/50 月度再平衡", m50, m_rebal_due),
+            ("50/50 季度再平衡", q50, q_rebal_due),
+        ):
+            if not due:
+                continue
+            gw = float(rb["drifted_growth_weight"])
+            vw = float(rb["drifted_value_weight"])
+            lines.append(f"**{label}**（纯 A股 `CN`）")
+            if gw > vw:
+                lines.append(f"> - **减仓**：成长100 `159259`（`{_fmt_w_pct(gw)} → 50%`）")
+                lines.append(f"> - **加仓**：价值100 `159263`（`{_fmt_w_pct(vw)} → 50%`）")
+            else:
+                lines.append(f"> - **减仓**：价值100 `159263`（`{_fmt_w_pct(vw)} → 50%`）")
+                lines.append(f"> - **加仓**：成长100 `159259`（`{_fmt_w_pct(gw)} → 50%`）")
+            lines.append(f"> - **什么时候调**：{_timing_hint('CN', latest_date)}")
+            lines.append("> - **怎么调**：先卖出超配一侧释放资金，再整手限价买回低配一侧，使两侧恢复约 `50% / 50%`。")
+            lines.append("")
+
+        for f in switched_focus:
+            fid = str(f.get("id", ""))
+            title = str(f.get("title", fid))
+            mtype = str(f.get("market_type") or "CN")
+            mtype_zh = "跨境 `US+CN`" if mtype == "US+CN" else "纯 A股 `CN`"
+            diffs = _diff_weights(
+                list(f.get("previous_weights") or []),
+                list(f.get("current_weights") or []),
+            )
+            lines.append(f"**{fid} · {title}**（{mtype_zh}）")
+            for d in diffs:
+                if d["kind"] == "保留":
+                    lines.append(f"> - **保留**：{d['name']} `{d['code']}`（维持 `{_fmt_w_pct(d['curr_weight'])}`）")
+                else:
+                    lines.append(
+                        f"> - **{d['kind']}**：{d['name']} `{d['code']}`"
+                        f"（`{_fmt_w_pct(d['prev_weight'])} → {_fmt_w_pct(d['curr_weight'])}`）"
+                    )
+            lines.append(f"> - **什么时候调**：{_timing_hint(mtype, latest_date)}")
+            lines.append("> - **怎么调**：先卖旧仓/超配释放资金，再按目标权重整手（A股 ETF 100股=1手）挂贴近盘口限价单买入，不追市价。")
+            lines.append("")
+
     status_note = (
-        f"🔔 **今日触发调仓**：{'、'.join(changed_names)}"
+        f"🔔 **今日触发调仓**：{'、'.join(changed_names)}（其余策略继续持有）"
         if changed_names
         else "今日全部 10 套 ETF 策略**无换仓，继续持有**"
     )
 
-    lines = [
+    lines.extend([
         f"![ETF每日战报]({chart_url})",
         "",
         f"> 📅 交易日：`{latest_date}` ｜ {status_note}",
@@ -172,20 +341,10 @@ def build_etf_signal(
         "",
         "### 二、实盘精选（7 套 ETF 策略）",
         "",
-    ]
+        "| 策略 | 今日 | 近1年 | 当前持仓 | 状态 |",
+        "| :--- | :---: | :---: | :--- | :---: |",
+    ])
 
-    if switched_focus:
-        lines.append("> **🔔 实盘精选今日换仓明细**")
-        for f in switched_focus:
-            fid = str(f.get("id", ""))
-            short = FOCUS_SHORT_TITLES.get(fid, str(f.get("title", fid)))
-            prev_txt = _fmt_weights_compact(list(f.get("previous_weights") or []))
-            curr_txt = _fmt_weights_compact(list(f.get("current_weights") or []))
-            lines.append(f"> - **{short}**：{prev_txt} → **{curr_txt}**")
-        lines.append("")
-
-    lines.append("| 策略 | 今日 | 近1年 | 当前持仓 | 状态 |")
-    lines.append("| :--- | :---: | :---: | :--- | :---: |")
     for f in focus_list:
         fid = str(f.get("id", ""))
         short = FOCUS_SHORT_TITLES.get(fid, str(f.get("title", fid))[:12])
@@ -203,13 +362,13 @@ def build_etf_signal(
     lines.extend([
         "",
         "---",
-        f"[打开 Cloudflare 看板（推荐）]({DASHBOARD_CF_URL}) ｜ [GitHub Pages 备用]({DASHBOARD_GH_URL})",
+        f"[打开看板（免VPN直连）]({DASHBOARD_GH_URL}) ｜ [Cloudflare 备用]({DASHBOARD_CF_URL})",
         "",
         "> 仅作策略信号参考，未启用自动实盘交易。",
     ])
 
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "signal_id": signal_id,
         "latest_trade_date": latest_date,
         "has_trade_action": has_trade_action,

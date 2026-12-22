@@ -81,11 +81,11 @@ jobs:
           echo "data_pushed=true" >> "$GITHUB_OUTPUT"
           echo "chart_ver=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Wait for Cloudflare Workers Builds to publish chart
+      - name: Wait for GitHub Pages to publish chart
         if: steps.commit_data.outputs.data_pushed == 'true'
         run: |
-          echo "Waiting 30s for Cloudflare to deploy updated etf-daily-card.png..."
-          sleep 30
+          echo "Waiting 55s for GitHub Pages to deploy updated etf-daily-card.png..."
+          sleep 55
 
       - name: Send ETF daily notifications (if secrets configured)
         continue-on-error: true
