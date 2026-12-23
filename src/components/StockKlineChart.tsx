@@ -199,8 +199,8 @@ export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
             const y = layout.yPrice(val);
             return (
               <g key={idx}>
-                <line x1={layout.padL} x2={layout.width - layout.padR} y1={y} y2={y} stroke="#e5e7eb" strokeDasharray="3,3" />
-                <text x={layout.padL - 6} y={y + 4} textAnchor="end" fontSize="10" fill="#6b7280" className="tabular">
+                <line x1={layout.padL} x2={layout.width - layout.padR} y1={y} y2={y} stroke="#ECE7DB" strokeDasharray="3,3" />
+                <text x={layout.padL - 6} y={y + 4} textAnchor="end" fontSize="10" fill="#767063" className="tabular">
                   {val.toFixed(2)}
                 </text>
               </g>
@@ -219,7 +219,7 @@ export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
                   layout.step * 0.8)
               )}
               height={layout.priceH}
-              fill="rgba(217, 119, 6, 0.06)"
+              fill="rgba(201, 100, 66, 0.07)"
             />
           )}
 
@@ -230,7 +230,7 @@ export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
               x2={layout.width - layout.padR}
               y1={layout.yPrice(marker.entryPx)}
               y2={layout.yPrice(marker.entryPx)}
-              stroke="#dc2626"
+              stroke="#B83A2D"
               strokeWidth="1"
               strokeDasharray="4,3"
               opacity="0.65"
@@ -242,7 +242,7 @@ export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
               x2={layout.width - layout.padR}
               y1={layout.yPrice(marker.exitPx)}
               y2={layout.yPrice(marker.exitPx)}
-              stroke="#2563eb"
+              stroke="#3E5C76"
               strokeWidth="1"
               strokeDasharray="4,3"
               opacity="0.65"
@@ -254,7 +254,7 @@ export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
             const x = layout.xAt(idx);
             const [, o, h, l, c, v] = b;
             const up = c >= o;
-            const color = up ? '#dc2626' : '#059669';
+            const color = up ? '#B83A2D' : '#2D6A4F';
             const topY = layout.yPrice(Math.max(o, c));
             const botY = layout.yPrice(Math.min(o, c));
             const bodyH = Math.max(1.4, botY - topY);
@@ -267,7 +267,7 @@ export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
                   y={topY}
                   width={layout.candleW}
                   height={bodyH}
-                  fill={up ? '#dc2626' : '#059669'}
+                  fill={up ? '#B83A2D' : '#2D6A4F'}
                   rx="0.5"
                 />
                 <rect
@@ -275,7 +275,7 @@ export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
                   y={volY}
                   width={layout.candleW}
                   height={Math.max(0.8, layout.volTop + layout.volH - volY)}
-                  fill={up ? 'rgba(220,38,38,0.42)' : 'rgba(5,153,105,0.42)'}
+                  fill={up ? 'rgba(184,58,45,0.36)' : 'rgba(45,106,79,0.36)'}
                 />
               </g>
             );
@@ -283,7 +283,7 @@ export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
 
           {/* MA20 Curve */}
           {layout.maPath && (
-            <path d={layout.maPath} fill="none" stroke="#2563eb" strokeWidth="1.5" opacity="0.88" />
+            <path d={layout.maPath} fill="none" stroke="#3E5C76" strokeWidth="1.5" opacity="0.9" />
           )}
 
           {/* Buy Marker (B) */}
@@ -292,8 +292,8 @@ export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
             const by = Math.min(layout.padT + layout.priceH - 18, layout.yPrice(bars[layout.entryIdx][3]) + 6);
             return (
               <g>
-                <polygon points={`${bx},${by - 2} ${bx - 5},${by + 7} ${bx + 5},${by + 7}`} fill="#dc2626" />
-                <rect x={bx - 19} y={by + 8} width="38" height="17" rx="4" fill="#dc2626" />
+                <polygon points={`${bx},${by - 2} ${bx - 5},${by + 7} ${bx + 5},${by + 7}`} fill="#B83A2D" />
+                <rect x={bx - 19} y={by + 8} width="38" height="17" rx="4" fill="#B83A2D" />
                 <text x={bx} y={by + 20} textAnchor="middle" fontSize="10" fontWeight="700" fill="#fff">
                   B 买
                 </text>
@@ -307,8 +307,8 @@ export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
             const sy = Math.max(layout.padT + 20, layout.yPrice(bars[layout.exitIdx][2]) - 6);
             return (
               <g>
-                <polygon points={`${sx},${sy + 2} ${sx - 5},${sy - 7} ${sx + 5},${sy - 7}`} fill="#1d4ed8" />
-                <rect x={sx - 19} y={sy - 25} width="38" height="17" rx="4" fill="#1d4ed8" />
+                <polygon points={`${sx},${sy + 2} ${sx - 5},${sy - 7} ${sx + 5},${sy - 7}`} fill="#3E5C76" />
+                <rect x={sx - 19} y={sy - 25} width="38" height="17" rx="4" fill="#3E5C76" />
                 <text x={sx} y={sy - 13} textAnchor="middle" fontSize="10" fontWeight="700" fill="#fff">
                   S 卖
                 </text>
@@ -323,7 +323,7 @@ export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
               x2={layout.xAt(hoverIdx)}
               y1={layout.padT}
               y2={layout.volTop + layout.volH}
-              stroke="#64748b"
+              stroke="#767063"
               strokeWidth="0.9"
               strokeDasharray="3,3"
             />
@@ -337,7 +337,7 @@ export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
               y={layout.height - 6}
               textAnchor="middle"
               fontSize="10"
-              fill="#6b7280"
+              fill="#767063"
               className="tabular"
             >
               {bars[idx][0].slice(2)}
@@ -346,10 +346,10 @@ export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
         </svg>
       </div>
       <div className="m3-kline-legend">
-        <span><i style={{ background: '#dc2626' }} /> 阳线 / B 买入点</span>
-        <span><i style={{ background: '#059669' }} /> 阴线</span>
-        <span><i style={{ background: '#2563eb' }} /> MA20 均线 / S 卖出点</span>
-        <span><i style={{ background: 'rgba(217,119,6,0.22)' }} /> 持仓区间（按入场价同口径复权对齐）</span>
+        <span><i style={{ background: '#B83A2D' }} /> 阳线 / B 买入点</span>
+        <span><i style={{ background: '#2D6A4F' }} /> 阴线</span>
+        <span><i style={{ background: '#3E5C76' }} /> MA20 均线 / S 卖出点</span>
+        <span><i style={{ background: 'rgba(201,100,66,0.22)' }} /> 持仓区间（按入场价同口径复权对齐）</span>
       </div>
     </div>
   );

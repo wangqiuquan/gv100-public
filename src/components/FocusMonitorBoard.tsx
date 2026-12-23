@@ -273,8 +273,8 @@ export function FocusMonitorBoard({
                 const tv = minY + (maxY - minY) * t;
                 return (
                   <g key={t}>
-                    <line x1={padL} x2={w - padR} y1={yOf(tv)} y2={yOf(tv)} stroke="#eef2f6" strokeWidth={1} />
-                    <text x={padL - 8} y={yOf(tv) + 4} textAnchor="end" fontSize={11} fill="#64748b" className="tabular">
+                    <line x1={padL} x2={w - padR} y1={yOf(tv)} y2={yOf(tv)} stroke="#ECE7DB" strokeWidth={1} />
+                    <text x={padL - 8} y={yOf(tv) + 4} textAnchor="end" fontSize={11} fill="#767063" className="tabular">
                       {fmtPct(tv, yTickDigits, true)}
                     </text>
                   </g>
@@ -287,7 +287,7 @@ export function FocusMonitorBoard({
                   x2={w - padR}
                   y1={yOf(0)}
                   y2={yOf(0)}
-                  stroke="#94a3b8"
+                  stroke="#B5AE9E"
                   strokeDasharray="4 3"
                   strokeWidth={1.1}
                 />
@@ -300,7 +300,7 @@ export function FocusMonitorBoard({
                       y={padT}
                       width={Math.max(0, w - padR - releaseMarker.x)}
                       height={h - padT - padB}
-                      fill="rgba(217, 119, 6, 0.06)"
+                      fill="rgba(201, 100, 66, 0.06)"
                     />
                   )}
                   <line
@@ -308,7 +308,7 @@ export function FocusMonitorBoard({
                     x2={releaseMarker.x}
                     y1={padT}
                     y2={h - padB}
-                    stroke="#d97706"
+                    stroke="#C96442"
                     strokeWidth={1.6}
                     strokeDasharray="4 3"
                   />
@@ -324,13 +324,13 @@ export function FocusMonitorBoard({
                     textAnchor={releaseMarker.labelAnchor}
                     fontSize={10.5}
                     fontWeight={600}
-                    fill="#b45309"
+                    fill="#B45332"
                   >
                     {`发布日 ${releaseMarker.date}`}
                   </text>
                 </g>
               )}
-              <path d={pathD} fill="none" stroke="#1d4ed8" strokeWidth={2.2} strokeLinejoin="round" />
+              <path d={pathD} fill="none" stroke="#C96442" strokeWidth={2.2} strokeLinejoin="round" />
               {plotCurve.length > 1 &&
                 [0, 0.5, 1].map((t) => {
                   const i = Math.round(t * (plotCurve.length - 1));
@@ -341,7 +341,7 @@ export function FocusMonitorBoard({
                       y={h - 6}
                       textAnchor={t === 0 ? 'start' : t === 1 ? 'end' : 'middle'}
                       fontSize={11}
-                      fill="#64748b"
+                      fill="#767063"
                       className="tabular"
                     >
                       {plotCurve[i].d}
@@ -354,7 +354,7 @@ export function FocusMonitorBoard({
                   x2={xOf(hoverIdx)}
                   y1={padT}
                   y2={h - padB}
-                  stroke="#0f172a"
+                  stroke="#3D3929"
                   strokeWidth={1}
                   strokeOpacity={0.32}
                 />
@@ -369,7 +369,7 @@ export function FocusMonitorBoard({
                       style={{
                         fontWeight: 500,
                         fontSize: 10.5,
-                        color: activePt.d > selected.release_date ? '#fbbf24' : '#94a3b8',
+                        color: activePt.d > selected.release_date ? '#E8AE82' : '#B5AE9E',
                         marginLeft: 6,
                       }}
                     >
@@ -383,10 +383,10 @@ export function FocusMonitorBoard({
                     style={{
                       color:
                         (fullDailyMap.get(activePt.d) ?? 0) > 0
-                          ? '#fca5a5'
+                          ? '#F5B7AE'
                           : (fullDailyMap.get(activePt.d) ?? 0) < 0
-                            ? '#6ee7b7'
-                            : '#fff',
+                            ? '#9ED8BA'
+                            : '#FAF9F5',
                     }}
                   >
                     {fmtPct(fullDailyMap.get(activePt.d) ?? null, 2, true)}
@@ -394,7 +394,7 @@ export function FocusMonitorBoard({
                 </div>
                 <div className="chart-tooltip-row">
                   <span>区间累计</span>
-                  <strong style={{ color: activePt.ret > 0 ? '#fca5a5' : activePt.ret < 0 ? '#6ee7b7' : '#fff' }}>
+                  <strong style={{ color: activePt.ret > 0 ? '#F5B7AE' : activePt.ret < 0 ? '#9ED8BA' : '#FAF9F5' }}>
                     {fmtPct(activePt.ret, 2, true)}
                   </strong>
                 </div>

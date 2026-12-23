@@ -757,7 +757,7 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
                   <div className="dca-chart-legend">
                     <span><i className="swatch-val" />期末总市值</span>
                     <span><i className="swatch-inv" />累计投入本金</span>
-                    {dcaReleaseMarker && <span style={{ color: '#b45309' }}>┊ 发布日 {dcaReleaseMarker.date}</span>}
+                    {dcaReleaseMarker && <span style={{ color: '#A85B26' }}>┊ 发布日 {dcaReleaseMarker.date}</span>}
                   </div>
                   <div className="svg-wrap">
                     <svg viewBox={`0 0 ${cw} ${ch}`} role="img" aria-label="定投本金与总市值对比曲线">
@@ -765,8 +765,8 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
                         const tv = maxV * t;
                         return (
                           <g key={t}>
-                            <line x1={padL} x2={cw - padR} y1={yAt(tv)} y2={yAt(tv)} stroke="#eef2f6" strokeWidth={1} />
-                            <text x={padL - 8} y={yAt(tv) + 4} textAnchor="end" fontSize={11} fill="#64748b">
+                            <line x1={padL} x2={cw - padR} y1={yAt(tv)} y2={yAt(tv)} stroke="#ECE7DB" strokeWidth={1} />
+                            <text x={padL - 8} y={yAt(tv) + 4} textAnchor="end" fontSize={11} fill="#767063">
                               {tv >= 10000 ? `${(tv / 10000).toFixed(1)}万` : Math.round(tv)}
                             </text>
                           </g>
@@ -780,7 +780,7 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
                               y={padT}
                               width={Math.max(0, cw - padR - dcaReleaseMarker.x)}
                               height={ch - padT - padB}
-                              fill="rgba(217, 119, 6, 0.06)"
+                              fill="rgba(201, 100, 66, 0.06)"
                             />
                           )}
                           <line
@@ -788,7 +788,7 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
                             x2={dcaReleaseMarker.x}
                             y1={padT}
                             y2={ch - padB}
-                            stroke="#d97706"
+                            stroke="#C96442"
                             strokeWidth={1.6}
                             strokeDasharray="4 3"
                           />
@@ -804,18 +804,18 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
                             textAnchor={dcaReleaseMarker.labelAnchor}
                             fontSize={10.5}
                             fontWeight={600}
-                            fill="#b45309"
+                            fill="#B45332"
                           >
                             {`发布日 ${dcaReleaseMarker.date}`}
                           </text>
                         </g>
                       )}
-                      <path d={investedPath} fill="none" stroke="#64748b" strokeWidth={1.8} strokeDasharray="5 3" strokeLinejoin="round" />
-                      <path d={valuePath} fill="none" stroke="#1d4ed8" strokeWidth={2.2} strokeLinejoin="round" />
+                      <path d={investedPath} fill="none" stroke="#8B8477" strokeWidth={1.8} strokeDasharray="5 3" strokeLinejoin="round" />
+                      <path d={valuePath} fill="none" stroke="#C96442" strokeWidth={2.2} strokeLinejoin="round" />
                       {[0, 0.5, 1].map((t) => {
                         const idx = Math.round(t * (pts.length - 1));
                         return (
-                          <text key={t} x={xAt(idx)} y={ch - 6} textAnchor={t === 0 ? 'start' : t === 1 ? 'end' : 'middle'} fontSize={11} fill="#64748b">
+                          <text key={t} x={xAt(idx)} y={ch - 6} textAnchor={t === 0 ? 'start' : t === 1 ? 'end' : 'middle'} fontSize={11} fill="#767063">
                             {pts[idx].d}
                           </text>
                         );

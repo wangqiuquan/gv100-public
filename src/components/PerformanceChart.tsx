@@ -22,11 +22,11 @@ const SERIES_META: Array<{
   color: string;
   dash?: string;
 }> = [
-  { key: 'R3', stratKey: 'R3_REGRESS_MOM', label: 'R3 25日回归动量', color: '#dc2626' },
-  { key: 'M50', stratKey: 'B_5050_M', label: '50/50 月度', color: '#2563eb' },
-  { key: 'Q50', stratKey: 'B_5050_Q', label: '50/50 季度', color: '#0d9488', dash: '5 3' },
-  { key: 'GRW', stratKey: 'B_GRW', label: '单买成长100', color: '#6366f1', dash: '2 2' },
-  { key: 'VAL', stratKey: 'B_VAL', label: '单买价值100', color: '#d97706', dash: '2 2' },
+  { key: 'R3', stratKey: 'R3_REGRESS_MOM', label: 'R3 25日回归动量', color: '#B83A2D' },
+  { key: 'M50', stratKey: 'B_5050_M', label: '50/50 月度', color: '#C96442' },
+  { key: 'Q50', stratKey: 'B_5050_Q', label: '50/50 季度', color: '#2D6A4F', dash: '5 3' },
+  { key: 'GRW', stratKey: 'B_GRW', label: '单买成长100', color: '#524B8A', dash: '2 2' },
+  { key: 'VAL', stratKey: 'B_VAL', label: '单买价值100', color: '#A85B26', dash: '2 2' },
 ];
 
 export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
@@ -209,9 +209,9 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
         {releaseDate && (
           <span
             className="legend-chip"
-            style={{ cursor: 'default', borderColor: '#fde68a', background: '#fffbeb', color: '#b45309' }}
+            style={{ cursor: 'default', borderColor: '#E9C1B0', background: '#FBF0EB', color: '#B45332' }}
           >
-            <span style={{ display: 'inline-block', width: 10, height: 0, borderTop: '2px dashed #d97706' }} />
+            <span style={{ display: 'inline-block', width: 10, height: 0, borderTop: '2px dashed #C96442' }} />
             {`发布日 ${releaseDate}`}
           </span>
         )}
@@ -230,8 +230,8 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
         <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="策略区间收益率折线图">
           {yTicks.map((tv) => (
             <g key={tv}>
-              <line x1={padL} x2={w - padR} y1={yOf(tv)} y2={yOf(tv)} stroke="#eef2f6" strokeWidth={1} />
-              <text x={padL - 8} y={yOf(tv) + 4} textAnchor="end" fontSize={11} fill="#64748b" className="tabular">
+              <line x1={padL} x2={w - padR} y1={yOf(tv)} y2={yOf(tv)} stroke="#ECE7DB" strokeWidth={1} />
+              <text x={padL - 8} y={yOf(tv) + 4} textAnchor="end" fontSize={11} fill="#767063" className="tabular">
                 {fmtPct(tv, yTickDigits, true)}
               </text>
             </g>
@@ -243,7 +243,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
               x2={w - padR}
               y1={yOf(0)}
               y2={yOf(0)}
-              stroke="#94a3b8"
+              stroke="#B5AE9E"
               strokeDasharray="4 3"
               strokeWidth={1.1}
             />
@@ -257,7 +257,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
                   y={padT}
                   width={Math.max(0, w - padR - releaseMarker.x)}
                   height={h - padT - padB}
-                  fill="rgba(217, 119, 6, 0.06)"
+                  fill="rgba(201, 100, 66, 0.06)"
                 />
               )}
               <line
@@ -265,7 +265,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
                 x2={releaseMarker.x}
                 y1={padT}
                 y2={h - padB}
-                stroke="#d97706"
+                stroke="#C96442"
                 strokeWidth={1.6}
                 strokeDasharray="4 3"
               />
@@ -281,7 +281,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
                 textAnchor={releaseMarker.labelAnchor}
                 fontSize={10.5}
                 fontWeight={600}
-                fill="#b45309"
+                fill="#B45332"
               >
                 {`发布日 ${releaseMarker.date}`}
               </text>
@@ -298,7 +298,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
                   y={h - 8}
                   textAnchor={t === 0 ? 'start' : t === 1 ? 'end' : 'middle'}
                   fontSize={11}
-                  fill="#64748b"
+                  fill="#767063"
                   className="tabular"
                 >
                   {chartPoints[i].d}
@@ -327,7 +327,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
               x2={xOf(hoverIdx)}
               y1={padT}
               y2={h - padB}
-              stroke="#0f172a"
+              stroke="#3D3929"
               strokeWidth={1}
               strokeOpacity={0.32}
             />
@@ -343,7 +343,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
                   style={{
                     fontWeight: 500,
                     fontSize: 10.5,
-                    color: activePt.d > releaseDate ? '#fbbf24' : '#94a3b8',
+                    color: activePt.d > releaseDate ? '#E8AE82' : '#B5AE9E',
                     marginLeft: 6,
                   }}
                 >
@@ -357,7 +357,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
               const normNav = activePt[`norm${s.key}` as const];
               return (
                 <div className="chart-tooltip-row" key={s.key}>
-                  <span style={{ color: '#cbd5e1' }}>
+                  <span style={{ color: '#D8D2C5' }}>
                     <span
                       style={{
                         display: 'inline-block',
@@ -371,10 +371,10 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
                     {s.label}
                   </span>
                   <span style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    <strong style={{ color: cumRet > 0 ? '#fca5a5' : cumRet < 0 ? '#6ee7b7' : '#fff' }}>
+                    <strong style={{ color: cumRet > 0 ? '#F5B7AE' : cumRet < 0 ? '#9ED8BA' : '#FAF9F5' }}>
                       {fmtPct(cumRet, 2, true)}
                     </strong>
-                    <span style={{ color: '#94a3b8', marginLeft: 5 }}>
+                    <span style={{ color: '#A8A295', marginLeft: 5 }}>
                       日 {fmtPct(d1, 2, true)} · {normNav.toFixed(3)}
                     </span>
                   </span>

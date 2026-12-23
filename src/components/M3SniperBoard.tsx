@@ -599,8 +599,8 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
                   const y = chartData.yAt(val);
                   return (
                     <g key={idx}>
-                      <line x1={chartData.padL} x2={chartData.w - chartData.padR} y1={y} y2={y} stroke="#e5e7eb" strokeDasharray="3,3" />
-                      <text x={chartData.padL - 6} y={y + 4} textAnchor="end" fontSize="10" fill="#6b7280" className="tabular">
+                      <line x1={chartData.padL} x2={chartData.w - chartData.padR} y1={y} y2={y} stroke="#ECE7DB" strokeDasharray="3,3" />
+                      <text x={chartData.padL - 6} y={y + 4} textAnchor="end" fontSize="10" fill="#767063" className="tabular">
                         {fmtRatioPct(val, chartData.yTickDigits, true)}
                       </text>
                     </g>
@@ -614,7 +614,7 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
                     x2={chartData.w - chartData.padR}
                     y1={chartData.yAt(0)}
                     y2={chartData.yAt(0)}
-                    stroke="#94a3b8"
+                    stroke="#B5AE9E"
                     strokeDasharray="4,3"
                     strokeWidth="1.15"
                   />
@@ -632,7 +632,7 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
                             y={chartData.padT}
                             width={Math.max(0, chartData.w - chartData.padR - rx)}
                             height={chartData.ph}
-                            fill="rgba(245,158,11,0.08)"
+                            fill="rgba(201, 100, 66, 0.065)"
                           />
                         )}
                         <line
@@ -640,7 +640,7 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
                           x2={rx}
                           y1={chartData.padT}
                           y2={chartData.padT + chartData.ph}
-                          stroke="#d97706"
+                          stroke="#A85B26"
                           strokeWidth="1.4"
                           strokeDasharray="4,3"
                         />
@@ -650,7 +650,7 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
                           textAnchor={rx > chartData.w - 130 ? 'end' : 'start'}
                           fontSize="10"
                           fontWeight="700"
-                          fill="#b45309"
+                          fill="#A85B26"
                         >
                           发布日 {releaseDate}
                         </text>
@@ -659,10 +659,10 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
                   })()}
 
                 {chartData.benchPath && (
-                  <path d={chartData.benchPath} fill="none" stroke="#94a3b8" strokeWidth="1.4" strokeDasharray="4,3" />
+                  <path d={chartData.benchPath} fill="none" stroke="#9C9588" strokeWidth="1.4" strokeDasharray="4,3" />
                 )}
-                <path d={chartData.cashPath} fill="none" stroke="#0d9488" strokeWidth="1.4" opacity="0.72" />
-                <path d={chartData.mainPath} fill="none" stroke="#b45309" strokeWidth="2.2" />
+                <path d={chartData.cashPath} fill="none" stroke="#2D6A4F" strokeWidth="1.45" opacity="0.78" />
+                <path d={chartData.mainPath} fill="none" stroke="#C96442" strokeWidth="2.25" />
 
                 {hoverIdx !== null && chartData.ptsMain[hoverIdx] && (
                   <line
@@ -670,7 +670,7 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
                     x2={chartData.xAt(hoverIdx)}
                     y1={chartData.padT}
                     y2={chartData.padT + chartData.ph}
-                    stroke="#0f172a"
+                    stroke="#3D3929"
                     strokeWidth="1"
                     strokeOpacity="0.35"
                   />
@@ -685,7 +685,7 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
                       y={chartData.h - 8}
                       textAnchor={t === 0 ? 'start' : t === 1 ? 'end' : 'middle'}
                       fontSize="10"
-                      fill="#6b7280"
+                      fill="#767063"
                       className="tabular"
                     >
                       {rangeKey === '1m' || rangeKey === '3m'
@@ -704,7 +704,7 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
                       style={{
                         fontWeight: 500,
                         fontSize: 10.5,
-                        color: activeHover.d > releaseDate ? '#fbbf24' : '#94a3b8',
+                        color: activeHover.d > releaseDate ? '#E8AE82' : '#B5AE9E',
                         marginLeft: 6,
                       }}
                     >
@@ -756,10 +756,10 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
             </div>
 
             <div className="m3-kline-legend">
-              <span><i style={{ background: '#b45309' }} /> {strat.title}</span>
-              <span><i style={{ background: '#0d9488' }} /> {cashBaselineLabel}</span>
-              {bench && <span><i style={{ background: '#94a3b8' }} /> 纯防守底仓基准</span>}
-              <span><i style={{ background: '#d97706' }} /> 发布日实盘前向起点</span>
+              <span><i style={{ background: '#C96442' }} /> {strat.title}</span>
+              <span><i style={{ background: '#2D6A4F' }} /> {cashBaselineLabel}</span>
+              {bench && <span><i style={{ background: '#9C9588' }} /> 纯防守底仓基准</span>}
+              <span><i style={{ background: '#A85B26' }} /> 发布日实盘前向起点</span>
             </div>
           </div>
         )}

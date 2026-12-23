@@ -29,24 +29,24 @@ CHARTS_DIR = APP_ROOT / "public" / "data" / "charts"
 ETF_CARD_PATH = CHARTS_DIR / "etf-daily-card.png"
 M3_CARD_PATH = CHARTS_DIR / "m3-daily-card.png"
 
-# Light financial card palette (A-share convention: red=up, green=down)
-BG_PAGE = "#FAFBFD"
-BG_CARD = "#FFFFFF"
-BORDER = "#E2E8F0"
-TEXT_DARK = "#0F172A"
-TEXT_BODY = "#334155"
-TEXT_MUTED = "#64748B"
-COLOR_UP = "#DC2626"
-COLOR_DOWN = "#16A34A"
-COLOR_FLAT = "#94A3B8"
-COLOR_NAVY = "#1E3A8A"
-COLOR_GOLD = "#D97706"
-COLOR_BADGE_BG = "#EFF6FF"
-COLOR_BADGE_TX = "#1D4ED8"
-COLOR_ALERT_BG = "#FEF2F2"
-COLOR_ALERT_TX = "#B91C1C"
-COLOR_OK_BG = "#F0FDF4"
-COLOR_OK_TX = "#15803D"
+# Claude / Anthropic Warm Editorial Paper Palette (A-share: terracotta-red up, forest-green down)
+BG_PAGE = "#F4F3EE"
+BG_CARD = "#FCFBF8"
+BORDER = "#E2DDD0"
+TEXT_DARK = "#191815"
+TEXT_BODY = "#4A463C"
+TEXT_MUTED = "#767063"
+COLOR_UP = "#B83A2D"
+COLOR_DOWN = "#2D6A4F"
+COLOR_FLAT = "#9C9588"
+COLOR_NAVY = "#C96442"
+COLOR_GOLD = "#A85B26"
+COLOR_BADGE_BG = "#FBF0EB"
+COLOR_BADGE_TX = "#B45332"
+COLOR_ALERT_BG = "#FCEFED"
+COLOR_ALERT_TX = "#B83A2D"
+COLOR_OK_BG = "#ECF5F0"
+COLOR_OK_TX = "#2D6A4F"
 
 CJK_FONT_CANDIDATES = (
     "Microsoft YaHei",
@@ -83,12 +83,12 @@ M3_SHORT_LABELS: dict[str, str] = {
 }
 
 LINE_PALETTE = [
-    "#1D4ED8",  # R3 成长×价值
-    "#7C3AED",  # 50/50 季度
-    "#DC2626",  # V3_3
-    "#0D9488",  # B2_6
-    "#D97706",  # B2_5
-    "#475569",  # REF25
+    "#C96442",  # R3 成长×价值 (terracotta)
+    "#524B8A",  # 50/50 季度 (editorial indigo)
+    "#B83A2D",  # V3_3 (brick red)
+    "#2D6A4F",  # B2_6 (forest green)
+    "#A85B26",  # B2_5 (warm sienna)
+    "#5E6B73",  # REF25 (warm slate)
 ]
 
 
@@ -208,7 +208,7 @@ def render_etf_daily_card(snapshot: dict[str, Any], out_path: Path = ETF_CARD_PA
         badge_bg, badge_fg = COLOR_ALERT_BG, COLOR_ALERT_TX
     elif rebal_due:
         badge_text = "50/50 调仓日"
-        badge_bg, badge_fg = "#FFFBEB", COLOR_GOLD
+        badge_bg, badge_fg = "#FBF4E6", COLOR_GOLD
     else:
         badge_text = "今日无换仓 · 持有"
         badge_bg, badge_fg = COLOR_OK_BG, COLOR_OK_TX
@@ -255,8 +255,8 @@ def render_etf_daily_card(snapshot: dict[str, Any], out_path: Path = ETF_CARD_PA
     colors = [_ret_color(v) for v in vals]
 
     ax_bar.barh(y_pos, vals, height=0.60, color=colors, edgecolor="none", alpha=0.9, zorder=3)
-    ax_bar.axvline(0.0, color="#CBD5E1", linewidth=1.0, zorder=2)
-    ax_bar.grid(axis="x", linestyle="--", linewidth=0.6, color="#E2E8F0", zorder=1)
+    ax_bar.axvline(0.0, color="#D0C9B8", linewidth=1.0, zorder=2)
+    ax_bar.grid(axis="x", linestyle="--", linewidth=0.6, color="#E8E3D7", zorder=1)
 
     max_abs = max([abs(v) for v in vals] + [0.8])
     x_lim = max_abs * 1.38
@@ -329,8 +329,8 @@ def render_etf_daily_card(snapshot: dict[str, Any], out_path: Path = ETF_CARD_PA
         all_y.extend(rets)
         endpoints.append((rets[-1], name, color))
 
-    ax_line.axhline(0.0, color="#CBD5E1", linewidth=0.9, linestyle="--", zorder=2)
-    ax_line.grid(axis="y", linestyle=":", linewidth=0.6, color="#E2E8F0", zorder=1)
+    ax_line.axhline(0.0, color="#D0C9B8", linewidth=0.9, linestyle="--", zorder=2)
+    ax_line.grid(axis="y", linestyle=":", linewidth=0.6, color="#E8E3D7", zorder=1)
     ax_line.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=4, maxticks=6))
     ax_line.xaxis.set_major_formatter(mdates.DateFormatter("%m-%d"))
     ax_line.tick_params(axis="both", labelsize=8.3, colors=TEXT_MUTED)
@@ -404,7 +404,7 @@ def render_m3_daily_card(snapshot: dict[str, Any], out_path: Path = M3_CARD_PATH
         badge_bg, badge_fg = COLOR_ALERT_BG, COLOR_ALERT_TX
     elif any_sell:
         badge_text = "卖出信号触发"
-        badge_bg, badge_fg = "#FFFBEB", COLOR_GOLD
+        badge_bg, badge_fg = "#FBF4E6", COLOR_GOLD
     elif any_hold:
         badge_text = "个股持有中"
         badge_bg, badge_fg = COLOR_BADGE_BG, COLOR_BADGE_TX
@@ -435,8 +435,8 @@ def render_m3_daily_card(snapshot: dict[str, Any], out_path: Path = M3_CARD_PATH
     b_dates = _parse_dates([str(row[0]) for row in hist])
     b_vals = [float(row[1]) * 100.0 for row in hist]
 
-    ax_b.axhspan(0.0, buy_th, color="#FEE2E2", alpha=0.55, zorder=1)
-    ax_b.axhspan(harvest_th, 100.0, color="#DCFCE7", alpha=0.45, zorder=1)
+    ax_b.axhspan(0.0, buy_th, color="#F7E4E1", alpha=0.65, zorder=1)
+    ax_b.axhspan(harvest_th, 100.0, color="#E2EFE8", alpha=0.6, zorder=1)
     ax_b.axhline(buy_th, color=COLOR_UP, linestyle="--", linewidth=1.0, zorder=2)
     ax_b.axhline(harvest_th, color=COLOR_DOWN, linestyle="--", linewidth=1.0, zorder=2)
 
@@ -454,7 +454,7 @@ def render_m3_daily_card(snapshot: dict[str, Any], out_path: Path = M3_CARD_PATH
             color=COLOR_NAVY,
             ha="center",
             va="center",
-            bbox={"boxstyle": "round,pad=0.32", "facecolor": "#FFFFFF", "edgecolor": COLOR_NAVY, "linewidth": 0.9},
+            bbox={"boxstyle": "round,pad=0.32", "facecolor": "#FCFBF8", "edgecolor": COLOR_NAVY, "linewidth": 0.9},
             arrowprops={"arrowstyle": "-", "color": COLOR_NAVY, "linewidth": 0.8},
             zorder=6,
         )
@@ -486,7 +486,7 @@ def render_m3_daily_card(snapshot: dict[str, Any], out_path: Path = M3_CARD_PATH
     ax_b.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=4, maxticks=7))
     ax_b.xaxis.set_major_formatter(mdates.DateFormatter("%m-%d"))
     ax_b.tick_params(axis="both", labelsize=8.4, colors=TEXT_MUTED)
-    ax_b.grid(axis="x", linestyle=":", linewidth=0.6, color="#E2E8F0", zorder=1)
+    ax_b.grid(axis="x", linestyle=":", linewidth=0.6, color="#E8E3D7", zorder=1)
     for spine in ("top", "right"):
         ax_b.spines[spine].set_visible(False)
     ax_b.spines["left"].set_color(BORDER)
@@ -520,8 +520,8 @@ def render_m3_daily_card(snapshot: dict[str, Any], out_path: Path = M3_CARD_PATH
     colors = [_ret_color(v) for v in vals]
 
     ax_s.barh(y_pos, vals, height=0.60, color=colors, edgecolor="none", alpha=0.9, zorder=3)
-    ax_s.axvline(0.0, color="#CBD5E1", linewidth=1.0, zorder=2)
-    ax_s.grid(axis="x", linestyle="--", linewidth=0.6, color="#E2E8F0", zorder=1)
+    ax_s.axvline(0.0, color="#D0C9B8", linewidth=1.0, zorder=2)
+    ax_s.grid(axis="x", linestyle="--", linewidth=0.6, color="#E8E3D7", zorder=1)
 
     max_abs = max([abs(v) for v in vals] + [0.4])
     x_lim = max_abs * 1.45
