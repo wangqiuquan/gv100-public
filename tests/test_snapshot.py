@@ -32,6 +32,7 @@ from update_snapshot import (
     _period_end_indices,
     _pick_usdcny_from_chart,
     _simulate_focus,
+    align_cn_hfq_completeness,
     build_spot_prices,
     fetch_tencent,
     run_gv100_basis,
@@ -534,3 +535,31 @@ def test_snapshot_period_returns_dense_tail_and_no_drift_switches() -> None:
             assert all(sw["turnover"] >= 0.1 for sw in item["recent_switches"]), (
                 f"B2_6 spurious drift switches: {[(s['date'], s['turnover']) for s in item['recent_switches']]}"
             )
+
+
+def test_align_cn_hfq_completeness_bridge_and_guards() -> None:
+    def _df(rows: list[tuple[str, float]]) -> pd.DataFrame:
+        return pd.DataFrame(
+            [{"trade_date": d, "open": c, "close": c, "high": c, "low": c} for d, c in rows]
+        )
+
+    cn_hfq = {
+        "A": _df([("2026-12-21", 10.0), ("2026-12-22", 10.2)]),
+        "B": _df([("2026-12-21", 4.0)]),
+    }
+    cn_unadj = {
+        "A": _df([("2026-12-21", 10.0), ("2026-12-22", 10.2)]),
+        "B": _df([("2026-12-21", 2.0), ("2026-12-22", 2.1)]),
+    }
+    qt = {"B": {"prev_close": 2.0, "qt_date": "2026-12-22"}}
+    aligned, common_dt, ext = align_cn_hfq_completeness(cn_hfq, cn_unadj, qt_info=qt)
+    assert common_dt == "2026-12-22"
+    assert ext == ["B"]
+    assert abs(float(aligned["B"]["close"].iloc[-1]) - 4.2) < 1e-6
+
+    qt_exdiv = {"B": {"prev_close": 1.90, "qt_date": "2026-12-22"}}
+    aligned2, common_dt2, ext2 = align_cn_hfq_completeness(cn_hfq, cn_unadj, qt_info=qt_exdiv)
+    assert common_dt2 == "2026-12-21"
+    assert ext2 == []
+    assert str(aligned2["A"]["trade_date"].iloc[-1]) == "2026-12-21"
+    assert str(aligned2["B"]["trade_date"].iloc[-1]) == "2026-12-21"

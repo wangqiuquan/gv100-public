@@ -225,7 +225,16 @@ def _secid_to_tencent(secid: str) -> str:
     return f"{'sh' if mkt == '1' else 'sz'}{code}"
 
 
-def fetch_tencent(client: httpx.Client, symbol: str, secid: str, *, adjusted: bool, beg_iso: str, end_iso: str) -> pd.DataFrame:
+def fetch_tencent(
+    client: httpx.Client,
+    symbol: str,
+    secid: str,
+    *,
+    adjusted: bool,
+    beg_iso: str,
+    end_iso: str,
+    qt_info: dict[str, dict[str, Any]] | None = None,
+) -> pd.DataFrame:
     """Fetch complete CN ETF daily bars from Tencent fqkline API (hfq backward-adjusted fallback) in 640-bar chunks."""
     tc_sym = _secid_to_tencent(secid)
     adj_param = "hfq" if adjusted else ""
@@ -237,6 +246,19 @@ def fetch_tencent(client: httpx.Client, symbol: str, secid: str, *, adjusted: bo
         url = TENCENT_KLINE_URL.format(tc_sym=tc_sym, beg=beg_iso, end=cur_end, adj=adj_param)
         resp = _http_get_with_retry(client, url, retries=3)
         data = ((resp.json().get("data") or {}).get(tc_sym)) or {}
+        if qt_info is not None and symbol not in qt_info:
+            qt_raw = (data.get("qt") or {}).get(tc_sym)
+            if isinstance(qt_raw, list) and len(qt_raw) > 30:
+                try:
+                    prev_c = float(qt_raw[4])
+                    ts = str(qt_raw[30])
+                    if len(ts) >= 8 and ts[:8].isdigit() and prev_c > 0 and math.isfinite(prev_c):
+                        qt_info[symbol] = {
+                            "prev_close": prev_c,
+                            "qt_date": f"{ts[:4]}-{ts[4:6]}-{ts[6:8]}",
+                        }
+                except (TypeError, ValueError):
+                    pass
         raw = data.get("hfqday") if adjusted else data.get("day")
         if not raw:
             raw = data.get("day") or []
@@ -283,6 +305,7 @@ def fetch_cn_etf(
     beg_compact: str,
     end_compact: str,
     state: dict[str, bool],
+    qt_info: dict[str, dict[str, Any]] | None = None,
 ) -> pd.DataFrame:
     """Fetch CN ETF from EastMoney push2his first; fall back cleanly to Tencent fqkline on WAF drop."""
     if not state.get("em_down"):
@@ -292,7 +315,91 @@ def fetch_cn_etf(
             state["em_down"] = True
     beg_iso = f"{beg_compact[:4]}-{beg_compact[4:6]}-{beg_compact[6:8]}"
     end_iso = f"{end_compact[:4]}-{end_compact[4:6]}-{end_compact[6:8]}"
-    return fetch_tencent(client, symbol, secid, adjusted=(fqt != 0), beg_iso=beg_iso, end_iso=end_iso)
+    return fetch_tencent(
+        client,
+        symbol,
+        secid,
+        adjusted=(fqt != 0),
+        beg_iso=beg_iso,
+        end_iso=end_iso,
+        qt_info=qt_info,
+    )
+
+
+def align_cn_hfq_completeness(
+    cn_dfs: dict[str, pd.DataFrame],
+    cn_unadj_dfs: dict[str, pd.DataFrame],
+    *,
+    qt_info: dict[str, dict[str, Any]] | None = None,
+) -> tuple[dict[str, pd.DataFrame], str, list[str]]:
+    """Safely bridge 1-day Tencent hfqday lag using verified unadjusted bars and lock all CN ETFs to one date.
+
+    If a symbol's adjusted series lags the common unadjusted latest date by exactly one bar,
+    extend that tail bar by the exact previous-day ratio ONLY when:
+      1. The unadjusted move is within +/-15% (no split/abnormal jump), and
+      2. If Tencent qt metadata is present for that date, qt prev_close matches the unadjusted
+         previous close within 0.2% (confirming no overnight ex-dividend / split adjustment).
+
+    Finally, truncate EVERY CN ETF adjusted DataFrame to the global minimum latest date so no
+    mixed-date cross-sectional momentum comparison can ever fire premature switch signals.
+    """
+    if not cn_dfs:
+        return {}, "", []
+
+    unadj_common_date = ""
+    if all(sym in cn_unadj_dfs and not cn_unadj_dfs[sym].empty for sym in cn_dfs):
+        unadj_common_date = min(str(cn_unadj_dfs[sym]["trade_date"].iloc[-1]) for sym in cn_dfs)
+
+    extended_syms: list[str] = []
+    aligned: dict[str, pd.DataFrame] = {}
+
+    for sym, hfq_df in cn_dfs.items():
+        df = hfq_df.copy()
+        hfq_last = str(df["trade_date"].iloc[-1])
+        if unadj_common_date and hfq_last < unadj_common_date and sym in cn_unadj_dfs:
+            udf = cn_unadj_dfs[sym]
+            u_dates = udf["trade_date"].astype(str).tolist()
+            if hfq_last in u_dates and unadj_common_date in u_dates:
+                p_idx = u_dates.index(hfq_last)
+                c_idx = u_dates.index(unadj_common_date)
+                if c_idx == p_idx + 1:
+                    u_prev = udf.iloc[p_idx]
+                    u_curr = udf.iloc[c_idx]
+                    u_prev_c = float(u_prev["close"])
+                    u_curr_c = float(u_curr["close"])
+                    jump_ok = u_prev_c > 0.0 and u_curr_c > 0.0 and abs(u_curr_c / u_prev_c - 1.0) <= 0.15
+
+                    qt_ok = True
+                    q_meta = (qt_info or {}).get(sym)
+                    if q_meta and q_meta.get("qt_date") == unadj_common_date:
+                        qt_prev_c = float(q_meta.get("prev_close") or 0.0)
+                        if qt_prev_c <= 0.0 or abs(qt_prev_c / u_prev_c - 1.0) >= 0.002:
+                            qt_ok = False
+
+                    if jump_ok and qt_ok:
+                        hfq_prev_c = float(df["close"].iloc[-1])
+                        scale = hfq_prev_c / u_prev_c
+                        new_row = pd.DataFrame(
+                            [
+                                {
+                                    "trade_date": unadj_common_date,
+                                    "open": round(float(u_curr["open"]) * scale, 6),
+                                    "close": round(u_curr_c * scale, 6),
+                                    "high": round(float(u_curr["high"]) * scale, 6),
+                                    "low": round(float(u_curr["low"]) * scale, 6),
+                                }
+                            ]
+                        )
+                        df = pd.concat([df, new_row], ignore_index=True)
+                        extended_syms.append(sym)
+        aligned[sym] = df
+
+    common_cn_date = min(str(df["trade_date"].iloc[-1]) for df in aligned.values())
+    for sym, df in aligned.items():
+        if str(df["trade_date"].iloc[-1]) > common_cn_date:
+            aligned[sym] = df[df["trade_date"] <= common_cn_date].reset_index(drop=True)
+
+    return aligned, common_cn_date, sorted(extended_syms)
 
 
 def fetch_eastmoney(client: httpx.Client, symbol: str, secid: str, fqt: int, beg: str, end_compact: str) -> pd.DataFrame:
@@ -1424,15 +1531,31 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
 
     # 2. Public CN ETFs (EastMoney push2his with automatic Tencent fqkline fallback)
     fetch_state: dict[str, bool] = {"em_down": False}
+    qt_info: dict[str, dict[str, Any]] = {}
     cn_dfs: dict[str, pd.DataFrame] = {}
     for sym, secid in FOCUS_CN_SECIDS.items():
         beg = "20250101" if sym in {"USZJ159259", "USZJ159263"} else "20180101"
-        cn_dfs[sym] = fetch_cn_etf(client, sym, secid, fqt=2, beg_compact=beg, end_compact=end_compact, state=fetch_state)
+        cn_dfs[sym] = fetch_cn_etf(
+            client,
+            sym,
+            secid,
+            fqt=2,
+            beg_compact=beg,
+            end_compact=end_compact,
+            state=fetch_state,
+            qt_info=qt_info,
+        )
 
     # Unadjusted quotes for 159259 / 159263 (local 100-lot calculator) & 513100 (V3_3 T-2 de-prem)
-    etf_g_unadj = fetch_cn_etf(client, "USZJ159259", "0.159259", fqt=0, beg_compact="20250101", end_compact=end_compact, state=fetch_state)
-    etf_v_unadj = fetch_cn_etf(client, "USZJ159263", "0.159263", fqt=0, beg_compact="20250101", end_compact=end_compact, state=fetch_state)
-    etf_513100_unadj = fetch_cn_etf(client, "USHJ513100", "1.513100", fqt=0, beg_compact="20180101", end_compact=end_compact, state=fetch_state)
+    etf_g_unadj = fetch_cn_etf(
+        client, "USZJ159259", "0.159259", fqt=0, beg_compact="20250101", end_compact=end_compact, state=fetch_state, qt_info=qt_info
+    )
+    etf_v_unadj = fetch_cn_etf(
+        client, "USZJ159263", "0.159263", fqt=0, beg_compact="20250101", end_compact=end_compact, state=fetch_state, qt_info=qt_info
+    )
+    etf_513100_unadj = fetch_cn_etf(
+        client, "USHJ513100", "1.513100", fqt=0, beg_compact="20180101", end_compact=end_compact, state=fetch_state, qt_info=qt_info
+    )
     # Recent unadjusted quotes (last 45 days) for all remaining CN ETFs (order/lot calculator)
     cn_unadj_dfs: dict[str, pd.DataFrame] = {
         "USZJ159259": etf_g_unadj,
@@ -1446,11 +1569,21 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
             continue
         try:
             cn_unadj_dfs[sym] = fetch_cn_etf(
-                client, sym, secid, fqt=0, beg_compact=beg_spot, end_compact=end_compact, state=fetch_state
+                client,
+                sym,
+                secid,
+                fqt=0,
+                beg_compact=beg_spot,
+                end_compact=end_compact,
+                state=fetch_state,
+                qt_info=qt_info,
             )
         except Exception:  # noqa: BLE001
             cn_unadj_dfs[sym] = cn_dfs[sym]
             cn_unadj_fallback.add(sym)
+
+    # Atomic completeness gate: bridge safe 1-day hfqday lag and lock ALL 21 CN ETFs to one date.
+    cn_dfs, common_cn_date, hfq_tail_extended = align_cn_hfq_completeness(cn_dfs, cn_unadj_dfs, qt_info=qt_info)
     nav_513100 = fetch_513100_nav_map(client)
     t2_prem_513100 = _causal_t2_prem_map(etf_513100_unadj, nav_513100)
 
@@ -1565,6 +1698,8 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
             "generated_at": now_bj.isoformat(),
             "latest_trade_date": etf_basis["latest_date"],
             "index_latest_date": index_basis["latest_date"],
+            "common_cn_date": common_cn_date,
+            "hfq_tail_extended": hfq_tail_extended,
             "sources": ["cnindex_official", "tencent_fqkline" if fetch_state["em_down"] else "eastmoney_push2his", "yahoo_finance"],
             "signal_rule_version": "gv100-public-v1",
             "default_basis": "etf_basis",

@@ -1,8 +1,17 @@
-"""Standalone daily notifier for GV100 (成长×价值) & 7 Focus ETF strategies.
+"""Standalone daily notifier for GV100 (成长×价值), 7 Focus ETF strategies & M3/S14 digest.
 
 Reuses channel senders and atomic deduplication state helpers from
 `notify_m3_signal.py` so zero extra secrets are required (works seamlessly with
 the existing `SERVERCHAN_SENDKEY` and all other configured channels).
+
+Anti-spam guarantees (added 2026-12-23):
+1. All CN focus strategies must share `latest_trade_date` before notifying.
+2. Quiet-hours suppression (23:00–07:30 CST) prevents delayed midnight cron runs
+   from waking the user; the 08:37/08:40 morning run delivers cleanly before open.
+3. Same-day smart deduplication: once a trade date has been pushed, a second push
+   is ONLY allowed if a genuinely NEW strategy switch appears (e.g., US+CN overnight).
+4. Optional compact M3/S14 status summary is appended so normal days need only
+   **1 unified push per trading day** (dedicated M3 push fires only on real trades).
 """
 
 from __future__ import annotations
@@ -10,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -20,15 +30,22 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from notify_m3_signal import (  # noqa: E402
+    BEIJING_TZ,
     _env,
-    dispatch_notifications,
+    _send_channel,
+    detect_channels,
+    load_notify_state,
+    save_notify_state_atomic,
+    should_send_for_mode,
 )
 
 APP_ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT_PATH = APP_ROOT / "public" / "data" / "gv100-snapshot.json"
+M3_SIGNAL_PATH = APP_ROOT / "public" / "data" / "m3-signal.json"
 NOTIFY_STATE_PATH = APP_ROOT / "data" / "gv100_notify_state.json"
 # Primary: VPN-free GitHub Pages; secondary backup: Cloudflare Workers
 DASHBOARD_GH_URL = "https://wangqiuquan.github.io/gv100-public/"
+DASHBOARD_M3_GH_URL = "https://wangqiuquan.github.io/gv100-public/#m3"
 DASHBOARD_CF_URL = "https://gv100-public.wangqiuquan.workers.dev/"
 CHART_BASE_URL = "https://wangqiuquan.github.io/gv100-public/data/charts/etf-daily-card.png"
 
@@ -164,11 +181,14 @@ def _format_single_switch_title(
 
 def _format_r3_prev_holding(eb: dict[str, Any], curr_side: str) -> tuple[str, str]:
     raw_hist = eb.get("switch_history")
-    r3_list = raw_hist.get("R3_REGRESS_MOM", []) if isinstance(raw_hist, dict) else (raw_hist if isinstance(raw_hist, list) else [])
+    r3_list = (
+        raw_hist.get("R3_REGRESS_MOM", [])
+        if isinstance(raw_hist, dict)
+        else (raw_hist if isinstance(raw_hist, list) else [])
+    )
     curr_code = str(eb.get("live_signal", {}).get("current_code") or "")
     dict_items = [x for x in r3_list if isinstance(x, dict)]
     if dict_items:
-        # Sort descending by date so newest previous holding comes first
         dict_items.sort(key=lambda x: str(x.get("date") or ""), reverse=True)
         for item in dict_items:
             t_code = str(item.get("target_code") or item.get("from_code") or "")
@@ -182,12 +202,68 @@ def _format_r3_prev_holding(eb: dict[str, Any], curr_side: str) -> tuple[str, st
     return "", "原持仓"
 
 
+def _parse_switched_ids_from_signal_id(sig_id: str) -> set[str]:
+    """Fallback parser for legacy gv100_notify_state.json records lacking last_switched_ids."""
+    out: set[str] = set()
+    if not sig_id:
+        return out
+    parts = sig_id.split("|")
+    for p in parts:
+        if p.startswith("R3:") and p.endswith(":1"):
+            out.add("R3")
+        elif p.startswith("M:"):
+            if p.startswith("M:1"):
+                out.add("月50/50")
+            if "Q:1" in p:
+                out.add("季50/50")
+        elif p.startswith("F:"):
+            for entry in p[2:].split(";"):
+                bits = entry.split(":")
+                if len(bits) >= 2 and bits[1] == "1":
+                    out.add(bits[0])
+    return out
+
+
+def _is_quiet_hours_bj(now_bj: datetime) -> bool:
+    """Suppress non-urgent notifications during 23:00–07:29 CST."""
+    hm = (now_bj.hour, now_bj.minute)
+    return now_bj.hour >= 23 or hm < (7, 30)
+
+
+def _format_m3_digest_lines(m3_signal: dict[str, Any]) -> list[str]:
+    m3_dt = str(m3_signal.get("latest_trade_date") or "")
+    br = m3_signal.get("breadth") or {}
+    pct_b = float(br.get("pct_above_ma20_100") or 0.0)
+    ew_ret = float(br.get("ew_ret_1d_pct") or 0.0)
+    act_lbl = str(m3_signal.get("action_label") or "空窗期")
+    lines = [
+        "",
+        "### 三、主板冰点狙击 M3 / S14 速览",
+        "",
+        f"> 数据日：`{m3_dt}` ｜ MA20 宽度：**{pct_b:.1f}%**（冰点线 `12%` / 收割线 `60%`）｜ 等权：`{ew_ret:+.2f}%`",
+        f"> 状态：**{act_lbl}**" + ("（🔔 有买卖信号，见独立急报）" if m3_signal.get("has_trade_action") else "（无买卖操作，继续持有防守底仓）"),
+    ]
+    t10 = m3_signal.get("small_capital_10k")
+    t5 = m3_signal.get("small_capital_5k")
+    if isinstance(t10, dict):
+        etfs = t10.get("idle_etf_lots") or []
+        ref = " / ".join(f"{e['code']}{e['name'].replace('ETF', '')}{e['lots']}手" for e in etfs if e.get("lots", 0) > 0)
+        lines.append(f"- **1万·2槽推荐**（净值 `{float(t10.get('latest_nav') or 0):.4f}`）：{ref or '见看板'}")
+    if isinstance(t5, dict):
+        etfs = t5.get("idle_etf_lots") or []
+        ref = " / ".join(f"{e['code']}{e['name'].replace('ETF', '')}{e['lots']}手" for e in etfs if e.get("lots", 0) > 0)
+        lines.append(f"- **5千·1槽推荐**（净值 `{float(t5.get('latest_nav') or 0):.4f}`）：{ref or '见看板'}")
+    lines.append(f"- K线与手数：[主板狙击看板（免VPN）]({DASHBOARD_M3_GH_URL})")
+    return lines
+
+
 def build_etf_signal(
     snapshot: dict[str, Any],
     *,
     chart_version: str | None = None,
+    m3_signal: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Build compact notification payload & action-first mobile Markdown for ETF strategies."""
+    """Build compact notification payload & unified action-first mobile Markdown."""
     meta = snapshot["meta"]
     latest_date = str(meta["latest_trade_date"])
     eb = snapshot["gv100"]["etf_basis"]
@@ -195,6 +271,14 @@ def build_etf_signal(
     rebal = eb["rebalance_assistant"]
     sret = eb["strategy_returns"]
     focus_list: list[dict[str, Any]] = list(snapshot.get("focus_strategies") or [])
+
+    # Verify all pure-CN focus strategies share latest_trade_date (mixed-date guard)
+    cn_dates = {
+        str(f.get("latest_date") or "")
+        for f in focus_list
+        if str(f.get("market_type") or "CN") == "CN"
+    }
+    all_cn_dates_aligned = all(d == latest_date for d in cn_dates) if cn_dates else True
 
     r3_side = str(live.get("current_side") or "")
     r3_code = str(live.get("current_code") or "")
@@ -237,14 +321,13 @@ def build_etf_signal(
     elif changed_names:
         summary_title = f"【ETF调仓】{latest_date} {len(changed_names)}套调仓 · {'/'.join(changed_names[:3])}"
     else:
-        summary_title = f"【ETF日报】{latest_date} 成长×价值持{r3_short} · 实盘精选全览"
+        summary_title = f"【每日总览】{latest_date} 全部持有无换仓 · 成长×价值/精选/M3"
 
     ver = chart_version or latest_date
     chart_url = f"{CHART_BASE_URL}?v={ver}"
 
     lines: list[str] = []
 
-    # Action-first execution block placed ABOVE the chart whenever a switch/rebalance triggers!
     if has_trade_action:
         lines.append("### 🔔 今日调仓操作指令（请优先查看）")
         lines.append("")
@@ -359,6 +442,9 @@ def build_etf_signal(
             st_str = f"持有({mmdd})"
         lines.append(f"| {short} | {d1_str} | {y1_str} | {hold_str} | {st_str} |")
 
+    if isinstance(m3_signal, dict) and m3_signal.get("latest_trade_date"):
+        lines.extend(_format_m3_digest_lines(m3_signal))
+
     lines.extend([
         "",
         "---",
@@ -368,11 +454,13 @@ def build_etf_signal(
     ])
 
     return {
-        "schema_version": 2,
+        "schema_version": 3,
         "signal_id": signal_id,
         "latest_trade_date": latest_date,
+        "all_cn_dates_aligned": all_cn_dates_aligned,
         "has_trade_action": has_trade_action,
         "switched_names": changed_names,
+        "switched_ids": sorted(changed_names),
         "summary_title": summary_title,
         "summary_markdown": "\n".join(lines),
         "chart_url": chart_url,
@@ -388,25 +476,128 @@ def dispatch_etf_notifications(
     force: bool = False,
     dry_run: bool = False,
     client: httpx.Client | None = None,
+    now_bj: datetime | None = None,
 ) -> dict[str, Any]:
-    return dispatch_notifications(
-        signal,
-        state_path=state_path,
-        env=env,
-        mode=mode,
-        force=force,
-        dry_run=dry_run,
-        client=client,
-    )
+    channels = detect_channels(env)
+    sig_id = str(signal.get("signal_id", ""))
+    trade_date = str(signal.get("latest_trade_date", ""))
+    curr_sw = set(signal.get("switched_ids") or signal.get("switched_names") or [])
+    ref_now = now_bj if now_bj is not None else datetime.now(BEIJING_TZ)
+    result: dict[str, Any] = {
+        "signal_id": sig_id,
+        "mode": mode,
+        "channels_detected": channels,
+        "sent": [],
+        "skipped": [],
+        "failed": [],
+        "skip_reason": None,
+    }
+
+    if not channels:
+        print("[notify_etf] No notification channels configured; skipping.", flush=True)
+        return result
+
+    if not force and _is_quiet_hours_bj(ref_now):
+        print(
+            f"[notify_etf] SKIP quiet hours ({ref_now.strftime('%H:%M')} CST); will deliver in morning window.",
+            flush=True,
+        )
+        result["skipped"] = list(channels)
+        result["skip_reason"] = "quiet_hours"
+        return result
+
+    if not force and not signal.get("all_cn_dates_aligned", True):
+        print(
+            f"[notify_etf] SKIP mixed CN strategy dates on {trade_date}; waiting for complete snapshot.",
+            flush=True,
+        )
+        result["skipped"] = list(channels)
+        result["skip_reason"] = "mixed_dates"
+        return result
+
+    if not should_send_for_mode(signal, mode=mode, force=force):
+        print(
+            f"[notify_etf] Mode={mode} skipped signal {sig_id} (has_trade_action={signal.get('has_trade_action')}).",
+            flush=True,
+        )
+        result["skipped"] = list(channels)
+        result["skip_reason"] = "mode_filter"
+        return result
+
+    if dry_run:
+        print(f"[notify_etf] DRY-RUN | mode={mode} | channels={channels} | signal_id={sig_id}", flush=True)
+        print(f"TITLE: {signal['summary_title']}\n{signal['summary_markdown']}", flush=True)
+        return result
+
+    state = load_notify_state(state_path)
+    ch_state = state.setdefault("channels", {})
+    owns_client = client is None
+    http = client if client is not None else httpx.Client(timeout=15.0)
+    changed = False
+    now_iso = ref_now.isoformat(timespec="seconds")
+    try:
+        for ch in channels:
+            prev = ch_state.get(ch) or {}
+            prev_date = str(prev.get("last_trade_date") or "")
+            prev_id = str(prev.get("last_signal_id") or "")
+            if not force:
+                if prev_date and prev_date > trade_date:
+                    print(f"[notify_etf] SKIP {ch}: stale trade_date {trade_date} < {prev_date}", flush=True)
+                    result["skipped"].append(ch)
+                    continue
+                if prev_date == trade_date:
+                    if prev_id == sig_id:
+                        print(f"[notify_etf] SKIP {ch}: already notified {sig_id}", flush=True)
+                        result["skipped"].append(ch)
+                        continue
+                    prev_sw = (
+                        set(prev["last_switched_ids"])
+                        if isinstance(prev.get("last_switched_ids"), list)
+                        else _parse_switched_ids_from_signal_id(prev_id)
+                    )
+                    new_switches = curr_sw - prev_sw
+                    if not new_switches:
+                        print(
+                            f"[notify_etf] SKIP {ch}: same trade_date {trade_date} with no new switches",
+                            flush=True,
+                        )
+                        result["skipped"].append(ch)
+                        continue
+            try:
+                ok, detail = _send_channel(http, ch, signal, env=env)
+            except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError) as exc:
+                ok, detail = False, f"{type(exc).__name__}"
+            if ok:
+                print(f"[notify_etf] SENT {ch}: {detail}", flush=True)
+                result["sent"].append(ch)
+                ch_state[ch] = {
+                    "last_signal_id": sig_id,
+                    "last_trade_date": trade_date,
+                    "last_switched_ids": sorted(curr_sw),
+                    "last_sent_at": now_iso,
+                    "last_status": detail,
+                }
+                changed = True
+            else:
+                print(f"[notify_etf] FAIL {ch}: {detail}", flush=True)
+                result["failed"].append({"channel": ch, "detail": detail})
+    finally:
+        if owns_client:
+            http.close()
+
+    if changed:
+        save_notify_state_atomic(state, state_path)
+    return result
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Send daily GV100 & Focus ETF notifications.")
+    parser = argparse.ArgumentParser(description="Send daily unified GV100, Focus ETF & M3 digest notifications.")
     parser.add_argument("--snapshot", type=Path, default=SNAPSHOT_PATH, help="Path to gv100-snapshot.json")
+    parser.add_argument("--m3-signal", type=Path, default=M3_SIGNAL_PATH, help="Optional path to m3-signal.json")
     parser.add_argument("--state", type=Path, default=NOTIFY_STATE_PATH, help="Path to gv100_notify_state.json")
     parser.add_argument("--chart-version", type=str, default=None, help="Cache-busting query param for chart URL")
     parser.add_argument("--dry-run", action="store_true", help="Print rendered message without sending")
-    parser.add_argument("--force", action="store_true", help="Ignore deduplication and mode filter")
+    parser.add_argument("--force", action="store_true", help="Ignore deduplication, quiet hours, and mode filter")
     parser.add_argument(
         "--mode",
         choices=("daily", "action_only", "action_and_weekly"),
@@ -424,7 +615,14 @@ def main() -> None:
         mode = "daily"
 
     snapshot = json.loads(args.snapshot.read_text(encoding="utf-8"))
-    signal = build_etf_signal(snapshot, chart_version=args.chart_version)
+    m3_signal: dict[str, Any] | None = None
+    if args.m3_signal and args.m3_signal.is_file():
+        try:
+            m3_signal = json.loads(args.m3_signal.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            m3_signal = None
+
+    signal = build_etf_signal(snapshot, chart_version=args.chart_version, m3_signal=m3_signal)
     res = dispatch_etf_notifications(
         signal,
         state_path=args.state,

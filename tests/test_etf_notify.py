@@ -1,10 +1,11 @@
-"""Tests for ETF daily notification builder, dedup logic, and PNG card rendering."""
+"""Tests for unified ETF+M3 daily notification builder, quiet hours, smart dedup, and PNG cards."""
 
 from __future__ import annotations
 
 import copy
 import json
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,8 @@ from render_notify_charts import render_etf_daily_card, render_m3_daily_card  # 
 
 GV100_SNAPSHOT = APP_ROOT / "public" / "data" / "gv100-snapshot.json"
 M3_SNAPSHOT = APP_ROOT / "public" / "data" / "m3-snapshot.json"
+M3_SIGNAL = APP_ROOT / "public" / "data" / "m3-signal.json"
+CST = timezone(timedelta(hours=8))
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -42,25 +45,28 @@ def test_diff_weights_partial_rebalance() -> None:
     assert diffs["159915"]["kind"] == "买入"
 
 
-def test_build_etf_signal_normal_and_switch() -> None:
+def test_build_etf_signal_normal_switch_and_m3_digest() -> None:
     snap = _load_json(GV100_SNAPSHOT)
-    # Build clean hold baseline (clear changed_today flags regardless of live day)
+    m3_sig = _load_json(M3_SIGNAL)
     hold_snap = copy.deepcopy(snap)
     hold_snap["gv100"]["etf_basis"]["live_signal"]["signal_changed_today"] = False
     for f in hold_snap["focus_strategies"]:
         f["changed_today"] = False
 
-    sig = build_etf_signal(hold_snap, chart_version="abc123")
+    sig = build_etf_signal(hold_snap, chart_version="abc123", m3_signal=m3_sig)
     assert sig["latest_trade_date"] == hold_snap["meta"]["latest_trade_date"]
+    assert sig["all_cn_dates_aligned"] is True
     assert "wangqiuquan.github.io/gv100-public/data/charts/etf-daily-card.png?v=abc123" in sig["summary_markdown"]
     assert "成长100 × 价值100" in sig["summary_markdown"]
     assert "实盘精选" in sig["summary_markdown"]
+    assert "主板冰点狙击 M3 / S14 速览" in sig["summary_markdown"]
     assert "免VPN直连" in sig["summary_markdown"]
     assert "今日调仓操作指令" not in sig["summary_markdown"]
+    assert "每日总览" in sig["summary_title"]
     for f in hold_snap["focus_strategies"]:
         assert f["id"] in sig["summary_markdown"]
 
-    # Simulated single switch (must show action block ABOVE chart with exact sell/buy/when/how)
+    # Simulated single switch (action block ABOVE chart with exact sell/buy/when/how)
     one_sw = copy.deepcopy(hold_snap)
     one_sw["focus_strategies"][4]["changed_today"] = True
     one_sw["focus_strategies"][4]["previous_weights"] = [
@@ -80,25 +86,8 @@ def test_build_etf_signal_normal_and_switch() -> None:
     assert "什么时候调" in md1
     assert "怎么调" in md1
 
-    # Simulated multi switch on R3 + V3_3
-    sw_snap = copy.deepcopy(hold_snap)
-    sw_snap["gv100"]["etf_basis"]["live_signal"]["signal_changed_today"] = True
-    sw_snap["gv100"]["etf_basis"]["live_signal"]["current_side"] = "V"
-    sw_snap["gv100"]["etf_basis"]["live_signal"]["current_code"] = "159263"
-    sw_snap["gv100"]["etf_basis"]["live_signal"]["current_label"] = "价值100 ETF"
-    sw_snap["focus_strategies"][0]["changed_today"] = True
-    sw_snap["focus_strategies"][0]["current_weights"] = [
-        {"symbol": "511010", "code": "511010", "name": "国债ETF", "weight": 1.0}
-    ]
-    sw_sig = build_etf_signal(sw_snap, chart_version="def456")
-    assert sw_sig["has_trade_action"] is True
-    assert sw_sig["signal_id"] != sig["signal_id"]
-    assert "ETF调仓" in sw_sig["summary_title"]
-    assert "R3 成长100×价值100 回归轮动" in sw_sig["summary_markdown"]
-    assert "511010" in sw_sig["summary_markdown"]
 
-
-def test_dispatch_etf_notifications_dedup_and_modes(tmp_path: Path) -> None:
+def test_dispatch_quiet_hours_mixed_dates_and_smart_dedup(tmp_path: Path) -> None:
     calls: list[dict[str, Any]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -108,27 +97,52 @@ def test_dispatch_etf_notifications_dedup_and_modes(tmp_path: Path) -> None:
     client = httpx.Client(transport=httpx.MockTransport(handler))
     state_file = tmp_path / "gv100_notify_state.json"
     env = {"SERVERCHAN_SENDKEY": "SCT_TEST_KEY"}
+    daytime = datetime(2026, 12, 22, 16, 30, tzinfo=CST)
+    midnight = datetime(2026, 12, 23, 0, 43, tzinfo=CST)
 
     snap = _load_json(GV100_SNAPSHOT)
-    hold_sig = build_etf_signal(snap)
-    hold_sig["has_trade_action"] = False
+    hold_snap = copy.deepcopy(snap)
+    hold_snap["gv100"]["etf_basis"]["live_signal"]["signal_changed_today"] = False
+    for f in hold_snap["focus_strategies"]:
+        f["changed_today"] = False
+    hold_sig = build_etf_signal(hold_snap)
 
-    # action_only skips hold signal
-    r0 = dispatch_etf_notifications(hold_sig, state_path=state_file, env=env, mode="action_only", client=client)
-    assert r0["sent"] == []
-    assert r0["skipped"] == ["serverchan"]
+    # 1. Quiet hours blocks 00:43 midnight run
+    rq = dispatch_etf_notifications(hold_sig, state_path=state_file, env=env, now_bj=midnight, client=client)
+    assert rq["sent"] == []
+    assert rq["skip_reason"] == "quiet_hours"
 
-    # daily sends once, skips duplicate (e.g., morning US-close run with same holdings)
-    r1 = dispatch_etf_notifications(hold_sig, state_path=state_file, env=env, mode="daily", client=client)
+    # 2. Mixed CN dates blocks alert
+    mixed_sig = copy.deepcopy(hold_sig)
+    mixed_sig["all_cn_dates_aligned"] = False
+    rm = dispatch_etf_notifications(mixed_sig, state_path=state_file, env=env, now_bj=daytime, client=client)
+    assert rm["sent"] == []
+    assert rm["skip_reason"] == "mixed_dates"
+
+    # 3. Daytime sends once
+    r1 = dispatch_etf_notifications(hold_sig, state_path=state_file, env=env, now_bj=daytime, client=client)
     assert r1["sent"] == ["serverchan"]
-    r2 = dispatch_etf_notifications(hold_sig, state_path=state_file, env=env, mode="daily", client=client)
+
+    # 4. Same trade_date with different signal_id hash but NO new switches -> skipped!
+    same_no_new = copy.deepcopy(hold_sig)
+    same_no_new["signal_id"] = hold_sig["signal_id"] + "|diff"
+    r2 = dispatch_etf_notifications(same_no_new, state_path=state_file, env=env, now_bj=daytime, client=client)
     assert r2["sent"] == []
     assert r2["skipped"] == ["serverchan"]
 
-    # force sends even when duplicated
-    r3 = dispatch_etf_notifications(hold_sig, state_path=state_file, env=env, mode="daily", force=True, client=client)
+    # 5. Same trade_date WITH a genuinely new switch (e.g. overnight US+CN B2_5) -> allowed!
+    new_sw = copy.deepcopy(hold_sig)
+    new_sw["signal_id"] = hold_sig["signal_id"] + "|B2_5_NEW"
+    new_sw["switched_ids"] = ["B2_5"]
+    new_sw["switched_names"] = ["B2_5"]
+    new_sw["has_trade_action"] = True
+    r3 = dispatch_etf_notifications(new_sw, state_path=state_file, env=env, now_bj=daytime, client=client)
     assert r3["sent"] == ["serverchan"]
-    assert len(calls) == 2
+
+    # 6. Force bypasses quiet hours and dedup
+    r4 = dispatch_etf_notifications(new_sw, state_path=state_file, env=env, force=True, now_bj=midnight, client=client)
+    assert r4["sent"] == ["serverchan"]
+    assert len(calls) == 3
 
 
 def test_render_notify_charts_produce_valid_png(tmp_path: Path) -> None:

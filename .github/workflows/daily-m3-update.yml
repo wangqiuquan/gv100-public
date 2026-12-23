@@ -88,7 +88,7 @@ jobs:
       - name: Send M3 signal notifications (if secrets configured)
         continue-on-error: true
         env:
-          M3_NOTIFY_MODE: ${{ github.event.inputs.notify_mode || vars.M3_NOTIFY_MODE || 'daily' }}
+          M3_NOTIFY_MODE: ${{ github.event.inputs.notify_mode || vars.M3_NOTIFY_MODE || 'action_only' }}
           OPENCLAW_WEBHOOK_URL: ${{ secrets.OPENCLAW_WEBHOOK_URL }}
           OPENCLAW_WEBHOOK_TOKEN: ${{ secrets.OPENCLAW_WEBHOOK_TOKEN }}
           SERVERCHAN_SENDKEY: ${{ secrets.SERVERCHAN_SENDKEY }}
