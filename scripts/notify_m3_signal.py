@@ -126,7 +126,11 @@ def _send_channel(
     if channel == "serverchan":
         sendkey = _env("SERVERCHAN_SENDKEY", env)
         url = _serverchan_url(sendkey)
-        r = client.post(url, json={"title": title, "desp": md})
+        payload = {"title": title, "desp": md}
+        short_txt = str(signal.get("summary_short") or "").strip()
+        if short_txt:
+            payload["short"] = short_txt[:64]
+        r = client.post(url, json=payload)
         r.raise_for_status()
         body = r.json()
         code = body.get("code")

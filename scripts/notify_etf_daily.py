@@ -79,15 +79,18 @@ def _fmt_weights_compact(weights: list[dict[str, Any]]) -> str:
         return "空仓"
     parts: list[str] = []
     for w in weights:
-        name = str(w.get("name") or w.get("code") or "").replace("ETF", "")
+        name = str(w.get("name") or w.get("code") or "").replace("ETF", "").replace("国泰", "")
         code = str(w.get("code") or "")
         pct_val = round(float(w.get("weight") or 0.0) * 100.0, 1)
         pct_str = f"{int(pct_val)}" if pct_val.is_integer() else f"{pct_val:.1f}"
         if len(weights) == 1:
-            parts.append(f"{name} `{code}`" if code else name)
+            if code and code in name:
+                parts.append(f"`{code}`")
+            else:
+                parts.append(f"{name} `{code}`" if code else name)
         else:
-            parts.append(f"{name} {pct_str}%")
-    return " / ".join(parts)
+            parts.append(f"{name}{pct_str}%")
+    return " · ".join(parts)
 
 
 def _weights_signature(weights: list[dict[str, Any]]) -> str:
@@ -240,20 +243,21 @@ def _format_m3_digest_lines(m3_signal: dict[str, Any]) -> list[str]:
         "",
         "### 三、主板冰点狙击 M3 / S14 速览",
         "",
-        f"> 数据日：`{m3_dt}` ｜ MA20 宽度：**{pct_b:.1f}%**（冰点线 `12%` / 收割线 `60%`）｜ 等权：`{ew_ret:+.2f}%`",
-        f"> 状态：**{act_lbl}**" + ("（🔔 有买卖信号，见独立急报）" if m3_signal.get("has_trade_action") else "（无买卖操作，继续持有防守底仓）"),
+        f"> 数据日 `{m3_dt}` ｜ MA20 宽度 **{pct_b:.1f}%**（冰点 `12%` / 收割 `60%`）｜ 等权 `{ew_ret:+.2f}%`",
+        f"> 状态：**{act_lbl}**" + ("（🔔 有买卖信号，见独立急报）" if m3_signal.get("has_trade_action") else " · 继续持有防守底仓"),
+        "",
     ]
     t10 = m3_signal.get("small_capital_10k")
     t5 = m3_signal.get("small_capital_5k")
     if isinstance(t10, dict):
         etfs = t10.get("idle_etf_lots") or []
-        ref = " / ".join(f"{e['code']}{e['name'].replace('ETF', '')}{e['lots']}手" for e in etfs if e.get("lots", 0) > 0)
+        ref = " · ".join(f"`{e['code']}` {e['name'].replace('ETF', '')}{e['lots']}手" for e in etfs if e.get("lots", 0) > 0)
         lines.append(f"- **1万·2槽推荐**（净值 `{float(t10.get('latest_nav') or 0):.4f}`）：{ref or '见看板'}")
     if isinstance(t5, dict):
         etfs = t5.get("idle_etf_lots") or []
-        ref = " / ".join(f"{e['code']}{e['name'].replace('ETF', '')}{e['lots']}手" for e in etfs if e.get("lots", 0) > 0)
+        ref = " · ".join(f"`{e['code']}` {e['name'].replace('ETF', '')}{e['lots']}手" for e in etfs if e.get("lots", 0) > 0)
         lines.append(f"- **5千·1槽推荐**（净值 `{float(t5.get('latest_nav') or 0):.4f}`）：{ref or '见看板'}")
-    lines.append(f"- K线与手数：[主板狙击看板（免VPN）]({DASHBOARD_M3_GH_URL})")
+    lines.append(f"- 个股 K 线与手数：[主板狙击看板（免VPN直连）]({DASHBOARD_M3_GH_URL})")
     return lines
 
 
@@ -323,6 +327,16 @@ def build_etf_signal(
     else:
         summary_title = f"【每日总览】{latest_date} 全部持有无换仓 · 成长×价值/精选/M3"
 
+    if changed_names:
+        summary_short = f"触发{len(changed_names)}项调仓：{'/'.join(changed_names[:3])} · 点开看类纸简报"
+    else:
+        m3_br = (m3_signal or {}).get("breadth") or {}
+        if m3_br:
+            summary_short = f"全员持有 · R3持{r3_short} · M3宽度{float(m3_br.get('pct_above_ma20_100') or 0.0):.1f}%"
+        else:
+            summary_short = f"全员持有无换仓 · R3持有{r3_short}({r3_code})"
+    summary_short = summary_short[:60]
+
     ver = chart_version or latest_date
     chart_url = f"{CHART_BASE_URL}?v={ver}"
 
@@ -334,11 +348,11 @@ def build_etf_signal(
 
         if r3_changed:
             prev_code, prev_name = _format_r3_prev_holding(eb, r3_side)
-            lines.append("**R3 成长100×价值100 回归轮动**（纯 A股 `CN`）")
+            lines.append("**R3 成长100 × 价值100 回归轮动**（纯 A股）")
             lines.append(f"> - **卖出**：{prev_name} `{prev_code}`（`100% → 0%`）")
             lines.append(f"> - **买入**：{r3_short} `{r3_code}`（`0% → 100%`）")
             lines.append(f"> - **什么时候调**：{_timing_hint('CN', latest_date)}")
-            lines.append("> - **怎么调**：先卖旧仓释放资金，再按目标权重整手（100股=1手）挂贴近盘口限价单买入，不追市价。")
+            lines.append("> - **怎么调**：先卖旧仓释放资金，再整手（100股=1手）贴近盘口限价买入。")
             lines.append("")
 
         for label, rb, due in (
@@ -349,7 +363,7 @@ def build_etf_signal(
                 continue
             gw = float(rb["drifted_growth_weight"])
             vw = float(rb["drifted_value_weight"])
-            lines.append(f"**{label}**（纯 A股 `CN`）")
+            lines.append(f"**{label}**（纯 A股）")
             if gw > vw:
                 lines.append(f"> - **减仓**：成长100 `159259`（`{_fmt_w_pct(gw)} → 50%`）")
                 lines.append(f"> - **加仓**：价值100 `159263`（`{_fmt_w_pct(vw)} → 50%`）")
@@ -357,14 +371,14 @@ def build_etf_signal(
                 lines.append(f"> - **减仓**：价值100 `159263`（`{_fmt_w_pct(vw)} → 50%`）")
                 lines.append(f"> - **加仓**：成长100 `159259`（`{_fmt_w_pct(gw)} → 50%`）")
             lines.append(f"> - **什么时候调**：{_timing_hint('CN', latest_date)}")
-            lines.append("> - **怎么调**：先卖出超配一侧释放资金，再整手限价买回低配一侧，使两侧恢复约 `50% / 50%`。")
+            lines.append("> - **怎么调**：先卖出超配一侧释放资金，再整手限价买回低配一侧至 `50% / 50%`。")
             lines.append("")
 
         for f in switched_focus:
             fid = str(f.get("id", ""))
             title = str(f.get("title", fid))
             mtype = str(f.get("market_type") or "CN")
-            mtype_zh = "跨境 `US+CN`" if mtype == "US+CN" else "纯 A股 `CN`"
+            mtype_zh = "跨境 `US+CN`" if mtype == "US+CN" else "纯 A股"
             diffs = _diff_weights(
                 list(f.get("previous_weights") or []),
                 list(f.get("current_weights") or []),
@@ -379,68 +393,55 @@ def build_etf_signal(
                         f"（`{_fmt_w_pct(d['prev_weight'])} → {_fmt_w_pct(d['curr_weight'])}`）"
                     )
             lines.append(f"> - **什么时候调**：{_timing_hint(mtype, latest_date)}")
-            lines.append("> - **怎么调**：先卖旧仓/超配释放资金，再按目标权重整手（A股 ETF 100股=1手）挂贴近盘口限价单买入，不追市价。")
+            lines.append("> - **怎么调**：先卖旧仓/超配释放资金，再整手（A股100股=1手）贴近盘口限价买入。")
             lines.append("")
 
     status_note = (
-        f"🔔 **今日触发调仓**：{'、'.join(changed_names)}（其余策略继续持有）"
+        f"**触发调仓**：{' / '.join(changed_names)}（其余继续持有）"
         if changed_names
-        else "今日全部 10 套 ETF 策略**无换仓，继续持有**"
+        else "全部 10 套 ETF **无换仓 · 继续持有**"
     )
 
     lines.extend([
         f"![ETF每日战报]({chart_url})",
         "",
-        f"> 📅 交易日：`{latest_date}` ｜ {status_note}",
-        f"> ⏱ R3 下次评估：`{r3_next_chk}` ｜ 50/50 下次再平衡：`{m50.get('next_rebal_date')}`（月） / `{q50.get('next_rebal_date')}`（季）",
+        f"> `{latest_date}` ｜ {status_note}",
+        f"> 下次评估：R3 `{r3_next_chk}` ｜ 50/50 `{m50.get('next_rebal_date')}`（月） / `{q50.get('next_rebal_date')}`（季）",
         "",
-        "### 一、成长100 × 价值100（场内 ETF）",
+        "### 一、成长100 × 价值100",
         "",
-        "| 策略 | 当前持仓 | 今日 | 近1月 | 成立以来 |",
-        "| :--- | :--- | :---: | :---: | :---: |",
         (
-            f"| **R3 回归轮动** | {r3_short} `{r3_code}` |"
-            f" {_fmt_pct(sret['R3_REGRESS_MOM'].get('d1'))} |"
-            f" {_fmt_pct(sret['R3_REGRESS_MOM'].get('m1'))} |"
-            f" {_fmt_pct(sret['R3_REGRESS_MOM'].get('all'))} |"
+            f"- **R3 回归轮动** · {r3_short} `{r3_code}` ｜ 今日 `{_fmt_pct(sret['R3_REGRESS_MOM'].get('d1'))}`"
+            f" · 1月 `{_fmt_pct(sret['R3_REGRESS_MOM'].get('m1'))}` · 成立 `{_fmt_pct(sret['R3_REGRESS_MOM'].get('all'))}`"
         ),
         (
-            f"| 50/50 月度再平衡 | 成长{m50['drifted_growth_weight']*100:.0f}%/价值{m50['drifted_value_weight']*100:.0f}% |"
-            f" {_fmt_pct(sret['B_5050_M'].get('d1'))} |"
-            f" {_fmt_pct(sret['B_5050_M'].get('m1'))} |"
-            f" {_fmt_pct(sret['B_5050_M'].get('all'))} |"
+            f"- **50/50 月度** · 成长{m50['drifted_growth_weight']*100:.0f}%/价值{m50['drifted_value_weight']*100:.0f}%"
+            f" ｜ 今日 `{_fmt_pct(sret['B_5050_M'].get('d1'))}` · 1月 `{_fmt_pct(sret['B_5050_M'].get('m1'))}` · 成立 `{_fmt_pct(sret['B_5050_M'].get('all'))}`"
         ),
         (
-            f"| 50/50 季度再平衡 | 成长{q50['drifted_growth_weight']*100:.0f}%/价值{q50['drifted_value_weight']*100:.0f}% |"
-            f" {_fmt_pct(sret['B_5050_Q'].get('d1'))} |"
-            f" {_fmt_pct(sret['B_5050_Q'].get('m1'))} |"
-            f" {_fmt_pct(sret['B_5050_Q'].get('all'))} |"
+            f"- **50/50 季度** · 成长{q50['drifted_growth_weight']*100:.0f}%/价值{q50['drifted_value_weight']*100:.0f}%"
+            f" ｜ 今日 `{_fmt_pct(sret['B_5050_Q'].get('d1'))}` · 1月 `{_fmt_pct(sret['B_5050_Q'].get('m1'))}` · 成立 `{_fmt_pct(sret['B_5050_Q'].get('all'))}`"
         ),
         "",
         (
-            f"25日回归动量分：成长 **{live['growth_25d']['score']:.3f}** vs 价值 **{live['value_25d']['score']:.3f}**"
+            f"> 动量分：成长 **{live['growth_25d']['score']:.3f}** vs 价值 **{live['value_25d']['score']:.3f}**"
             f"（差值 `{live['score_gap']:+.3f}` ｜ 上次切换 `{r3_last_sw}`）"
         ),
         "",
         "### 二、实盘精选（7 套 ETF 策略）",
         "",
-        "| 策略 | 今日 | 近1年 | 当前持仓 | 状态 |",
-        "| :--- | :---: | :---: | :--- | :---: |",
+        "| 策略 | 今日 | 当前持仓 |",
+        "| :--- | :---: | :--- |",
     ])
 
     for f in focus_list:
         fid = str(f.get("id", ""))
         short = FOCUS_SHORT_TITLES.get(fid, str(f.get("title", fid))[:12])
-        d1_str = _fmt_pct(f.get("latest_daily_return"))
-        y1_str = _fmt_pct((f.get("period_returns") or {}).get("y1"))
-        hold_str = _fmt_weights_compact(list(f.get("current_weights") or []))
         if f.get("changed_today"):
-            st_str = "🔔今日换仓"
-        else:
-            last_sw = str(f.get("last_switch_date") or "")
-            mmdd = last_sw[5:] if len(last_sw) >= 10 else last_sw
-            st_str = f"持有({mmdd})"
-        lines.append(f"| {short} | {d1_str} | {y1_str} | {hold_str} | {st_str} |")
+            short = f"🔔 {short}"
+        d1_str = f"`{_fmt_pct(f.get('latest_daily_return'))}`"
+        hold_str = _fmt_weights_compact(list(f.get("current_weights") or []))
+        lines.append(f"| {short} | {d1_str} | {hold_str} |")
 
     if isinstance(m3_signal, dict) and m3_signal.get("latest_trade_date"):
         lines.extend(_format_m3_digest_lines(m3_signal))
@@ -448,7 +449,7 @@ def build_etf_signal(
     lines.extend([
         "",
         "---",
-        f"[打开看板（免VPN直连）]({DASHBOARD_GH_URL}) ｜ [Cloudflare 备用]({DASHBOARD_CF_URL})",
+        f"[打开网页看板（免VPN直连）]({DASHBOARD_GH_URL}) ｜ [Cloudflare 备用]({DASHBOARD_CF_URL})",
         "",
         "> 仅作策略信号参考，未启用自动实盘交易。",
     ])
@@ -462,6 +463,7 @@ def build_etf_signal(
         "switched_names": changed_names,
         "switched_ids": sorted(changed_names),
         "summary_title": summary_title,
+        "summary_short": summary_short,
         "summary_markdown": "\n".join(lines),
         "chart_url": chart_url,
     }

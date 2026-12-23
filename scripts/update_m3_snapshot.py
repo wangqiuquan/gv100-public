@@ -1526,21 +1526,27 @@ def build_m3_signal_digest(
     if queued_buys or (tier_10k and tier_10k["queued_buys"]) or (tier_5k and tier_5k["queued_buys"]):
         n_b = len(queued_buys) or len((tier_10k or {}).get("queued_buys") or [])
         summary_title = f"【冰点买入提醒】{latest_date} 宽度 {pct_b_100:.1f}% · 触发 {n_b} 只"
+        summary_short = f"冰点买入触发 {n_b} 只 · 宽度{pct_b_100:.1f}% · 次日开盘执行"
     elif queued_sells or (tier_10k and tier_10k["queued_sells"]) or (tier_5k and tier_5k["queued_sells"]):
         n_s = len(queued_sells) or len((tier_10k or {}).get("queued_sells") or [])
         summary_title = f"【卖出提醒】{latest_date} 次日开盘卖出 {n_s} 只"
+        summary_short = f"卖出提醒 {n_s} 只 · 宽度{pct_b_100:.1f}% · 次日开盘执行"
     elif rebalance_ids:
         summary_title = f"【底仓调仓】{latest_date} 防守ETF触发再平衡"
+        summary_short = f"防守ETF触发再平衡 · 宽度{pct_b_100:.1f}%"
     elif urgency == "HOLD_BASKET":
         summary_title = f"【M3/S14持有中】{latest_date} 宽度 {pct_b_100:.1f}%"
+        summary_short = f"个股篮子持有中 · 宽度{pct_b_100:.1f}% · 等权{ew_ret_1d:+.2f}%"
     else:
         summary_title = f"【M3/S14空窗期】{latest_date} 宽度 {pct_b_100:.1f}% · 持有防守ETF"
+        summary_short = f"空窗期防守 · 宽度{pct_b_100:.1f}% · 等权{ew_ret_1d:+.2f}%"
+    summary_short = summary_short[:60]
 
     lines = [
         f"![主板狙击日报]({M3_CHART_BASE_URL}?v={latest_date})",
         "",
-        f"> 📅 交易日：`{latest_date}` ｜ 站上MA20宽度：**{pct_b_100:.2f}%**（冰点 `{buy_th:.0f}%` / 收割 `{harvest_th:.0f}%`）｜ 等权：`{ew_ret_1d:+.2f}%`",
-        f"> 🧭 {action['detail']}",
+        f"> `{latest_date}` ｜ MA20宽度 **{pct_b_100:.1f}%**（冰点 `{buy_th:.0f}%` / 收割 `{harvest_th:.0f}%`）｜ 等权 `{ew_ret_1d:+.2f}%`",
+        f"> {action['detail']}",
     ]
 
     if tier_10k:
@@ -1567,7 +1573,7 @@ def build_m3_signal_digest(
         for h in held_stocks[:10]:
             lines.append(f"- `{h['code']}` {h['name']}｜浮盈 `{h['unrealized_ret_pct']:+.2f}%`｜{h['hold_days']}天")
     else:
-        lines.append("- 空窗期持有 `511010` / `518880` / `513100` 防守底仓。")
+        lines.append("- 空窗期持有 `511010` · `518880` · `513100` 防守底仓。")
 
     lines.append("")
     lines.append("**9套策略最新净值一览：**")
@@ -1576,12 +1582,12 @@ def build_m3_signal_digest(
     lines.append("| :--- | :---: | :---: |")
     for sc in strategies_compact:
         dr_pct = sc.get("latest_daily_return_pct")
-        dr_str = f"{dr_pct:+.2f}%" if dr_pct is not None else "--"
+        dr_str = f"`{dr_pct:+.2f}%`" if dr_pct is not None else "--"
         lines.append(f"| {sc['title']} | {dr_str} | `{sc['latest_nav']:.4f}` |")
 
     lines.append("")
     lines.append("---")
-    lines.append(f"[打开看板（免VPN直连）]({DASHBOARD_M3_URL}) ｜ [Cloudflare 备用]({DASHBOARD_M3_CF_URL})")
+    lines.append(f"[打开网页看板（免VPN直连）]({DASHBOARD_M3_URL}) ｜ [Cloudflare 备用]({DASHBOARD_M3_CF_URL})")
     lines.append("")
     lines.append("> 仅作策略信号参考，未启用自动实盘交易。")
 
@@ -1612,6 +1618,7 @@ def build_m3_signal_digest(
         "rebalance_strategy_ids": rebalance_ids,
         "strategies": strategies_compact,
         "summary_title": summary_title,
+        "summary_short": summary_short,
         "summary_markdown": "\n".join(lines),
     }
 

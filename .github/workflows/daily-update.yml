@@ -39,10 +39,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install CJK font for daily card charts
+      - name: Install CJK serif & sans fonts for editorial brief cards
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fonts-wqy-zenhei
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
 
       - name: Set up Python 3.11
         uses: actions/setup-python@v5

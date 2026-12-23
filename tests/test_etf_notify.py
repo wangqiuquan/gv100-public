@@ -56,6 +56,7 @@ def test_build_etf_signal_normal_switch_and_m3_digest() -> None:
     sig = build_etf_signal(hold_snap, chart_version="abc123", m3_signal=m3_sig)
     assert sig["latest_trade_date"] == hold_snap["meta"]["latest_trade_date"]
     assert sig["all_cn_dates_aligned"] is True
+    assert 0 < len(sig["summary_short"]) <= 64
     assert "wangqiuquan.github.io/gv100-public/data/charts/etf-daily-card.png?v=abc123" in sig["summary_markdown"]
     assert "成长100 × 价值100" in sig["summary_markdown"]
     assert "实盘精选" in sig["summary_markdown"]
@@ -77,6 +78,7 @@ def test_build_etf_signal_normal_switch_and_m3_digest() -> None:
     ]
     sw1 = build_etf_signal(one_sw, chart_version="xyz789")
     assert sw1["has_trade_action"] is True
+    assert 0 < len(sw1["summary_short"]) <= 64
     assert "卖美长债TLT" in sw1["summary_title"]
     assert "511010" in sw1["summary_title"]
     md1 = sw1["summary_markdown"]
@@ -119,9 +121,10 @@ def test_dispatch_quiet_hours_mixed_dates_and_smart_dedup(tmp_path: Path) -> Non
     assert rm["sent"] == []
     assert rm["skip_reason"] == "mixed_dates"
 
-    # 3. Daytime sends once
+    # 3. Daytime sends once (and includes Server酱 short preview summary)
     r1 = dispatch_etf_notifications(hold_sig, state_path=state_file, env=env, now_bj=daytime, client=client)
     assert r1["sent"] == ["serverchan"]
+    assert calls[0]["body"].get("short") == hold_sig["summary_short"]
 
     # 4. Same trade_date with different signal_id hash but NO new switches -> skipped!
     same_no_new = copy.deepcopy(hold_sig)
@@ -146,11 +149,40 @@ def test_dispatch_quiet_hours_mixed_dates_and_smart_dedup(tmp_path: Path) -> Non
 
 
 def test_render_notify_charts_produce_valid_png(tmp_path: Path) -> None:
+    gv_snap = _load_json(GV100_SNAPSHOT)
+    m3_snap = _load_json(M3_SNAPSHOT)
+    m3_sig = _load_json(M3_SIGNAL)
+
     etf_out = tmp_path / "etf-daily-card.png"
+    etf_hold_out = tmp_path / "etf-hold-card.png"
     m3_out = tmp_path / "m3-daily-card.png"
-    render_etf_daily_card(_load_json(GV100_SNAPSHOT), etf_out)
-    render_m3_daily_card(_load_json(M3_SNAPSHOT), m3_out)
-    for p in (etf_out, m3_out):
+    m3_buy_out = tmp_path / "m3-buy-card.png"
+
+    render_etf_daily_card(gv_snap, etf_out, m3_signal=m3_sig)
+    hold_snap = copy.deepcopy(gv_snap)
+    hold_snap["gv100"]["etf_basis"]["live_signal"]["signal_changed_today"] = False
+    for f in hold_snap["focus_strategies"]:
+        f["changed_today"] = False
+    render_etf_daily_card(hold_snap, etf_hold_out)
+
+    render_m3_daily_card(m3_snap, m3_out)
+    buy_snap = copy.deepcopy(m3_snap)
+    buy_snap["breadth"]["latest_pct_above_ma20"] = 0.085
+    buy_snap["strategies"]["M3_BOND70_GOLD30"]["action"] = {
+        "code": "ENTER_M3_PANIC",
+        "label": "触发冰点买入（2只）",
+        "detail": "冰点触发",
+        "queued_buys": [
+            {"symbol": "sh.600519", "name": "贵州茅台", "close": 1400.0},
+            {"symbol": "sz.000858", "name": "五粮液", "close": 130.0},
+        ],
+        "queued_sells": [],
+    }
+    buy_snap["strategies"]["S14_5K_CB70_G30"]["latest_daily_return"] = 0.0185
+    buy_snap["strategies"]["S14_10K_CB70_G30"]["latest_daily_return"] = -0.0062
+    render_m3_daily_card(buy_snap, m3_buy_out)
+
+    for p in (etf_out, etf_hold_out, m3_out, m3_buy_out):
         assert p.is_file()
         raw = p.read_bytes()
         assert raw[:8] == b"\x89PNG\r\n\x1a\n"

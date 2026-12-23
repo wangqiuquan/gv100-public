@@ -1,8 +1,15 @@
-"""Render crisp mobile-friendly PNG summary cards for WeChat/Server酱 notifications.
+"""Render publication-grade Claude Editorial Paper PNG briefs for WeChat/Server酱 pushes.
 
-Outputs:
-  - public/data/charts/etf-daily-card.png  (成长100×价值100 + 实盘精选 7 套)
-  - public/data/charts/m3-daily-card.png   (A股主板冰点狙击 M3 / S14 9 套)
+Design system: Anthropic / Claude Warm Editorial Paper
+  - Linen paper canvas : #F4F3EE
+  - Cotton surface card: #FCFBF8
+  - Terracotta accent  : #C96442
+  - Ink primary        : #191815
+  - A-share up/down    : cinnabar #B83A2D / pine #2D6A4F
+
+Outputs (1296px wide @ 180 DPI, Retina mobile portrait):
+  - public/data/charts/etf-daily-card.png  (成长100×价值100 + 实盘精选 7 套 + 可选 M3/S14 速览)
+  - public/data/charts/m3-daily-card.png   (A股主板冰点狙击 M3 / S14 全 9 套)
 """
 
 from __future__ import annotations
@@ -20,44 +27,88 @@ matplotlib.use("Agg")
 import matplotlib.dates as mdates
 import matplotlib.font_manager as fm
 import matplotlib.pyplot as plt
-from matplotlib.patches import FancyBboxPatch
+from matplotlib.lines import Line2D
+from matplotlib.patches import Circle, FancyBboxPatch, Rectangle
 
 APP_ROOT = Path(__file__).resolve().parents[1]
 GV100_SNAPSHOT_PATH = APP_ROOT / "public" / "data" / "gv100-snapshot.json"
 M3_SNAPSHOT_PATH = APP_ROOT / "public" / "data" / "m3-snapshot.json"
+M3_SIGNAL_PATH = APP_ROOT / "public" / "data" / "m3-signal.json"
 CHARTS_DIR = APP_ROOT / "public" / "data" / "charts"
 ETF_CARD_PATH = CHARTS_DIR / "etf-daily-card.png"
 M3_CARD_PATH = CHARTS_DIR / "m3-daily-card.png"
 
-# Claude / Anthropic Warm Editorial Paper Palette (A-share: terracotta-red up, forest-green down)
+# Canvas geometry (7.2 in * 180 DPI = 1296 px mobile Retina width)
+FIG_W = 7.2
+DPI = 180
+MARGIN_X = 0.042
+CONTENT_W = 1.0 - 2 * MARGIN_X
+
+# Claude / Anthropic Warm Editorial Paper Palette
 BG_PAGE = "#F4F3EE"
 BG_CARD = "#FCFBF8"
-BORDER = "#E2DDD0"
+BG_SUBTLE = "#F8F6F0"
+BG_ACTION = "#FDF6F2"
+BG_HOLD = "#F2F7F4"
+BG_REC = "#FAF1E9"
+BORDER = "#E3DDD0"
+BORDER_STRONG = "#D6CEBF"
+RULE_SOFT = "#ECE7DC"
+ZERO_LINE = "#CEC7B6"
+
 TEXT_DARK = "#191815"
-TEXT_BODY = "#4A463C"
+TEXT_BODY = "#464239"
 TEXT_MUTED = "#767063"
+TEXT_FAINT = "#9A9385"
+
+ACCENT = "#C96442"
+ACCENT_DARK = "#A84E2F"
 COLOR_UP = "#B83A2D"
 COLOR_DOWN = "#2D6A4F"
-COLOR_FLAT = "#9C9588"
-COLOR_NAVY = "#C96442"
-COLOR_GOLD = "#A85B26"
-COLOR_BADGE_BG = "#FBF0EB"
-COLOR_BADGE_TX = "#B45332"
-COLOR_ALERT_BG = "#FCEFED"
-COLOR_ALERT_TX = "#B83A2D"
-COLOR_OK_BG = "#ECF5F0"
-COLOR_OK_TX = "#2D6A4F"
+COLOR_FLAT = "#9B9486"
+COLOR_GOLD = "#9A5B1F"
 
-CJK_FONT_CANDIDATES = (
+PILL_ALERT_BG = "#FCECE9"
+PILL_ALERT_BD = "#E3B6AE"
+PILL_ALERT_TX = "#A63226"
+
+PILL_WARN_BG = "#FAF2E3"
+PILL_WARN_BD = "#E3CAA0"
+PILL_WARN_TX = "#8F531B"
+
+PILL_OK_BG = "#EAF3EE"
+PILL_OK_BD = "#B8D4C5"
+PILL_OK_TX = "#255B43"
+
+PILL_NEUTRAL_BG = "#EFECE4"
+PILL_NEUTRAL_TX = "#6A6457"
+
+SERIF_CANDIDATES = (
+    "Noto Serif CJK SC",
+    "STZhongsong",
+    "STSong",
+    "Noto Serif CJK JP",
+    "SimSun",
+    "DejaVu Serif",
+)
+SERIF_DISPLAY_CANDIDATES = (
+    "Noto Serif CJK SC",
+    "STZhongsong",
+    "STSong",
+    "Noto Serif CJK JP",
+    "SimSun",
+    "DejaVu Serif",
+)
+SANS_CANDIDATES = (
+    "Noto Sans SC",
+    "Noto Sans CJK SC",
     "Microsoft YaHei",
-    "SimHei",
     "PingFang SC",
     "WenQuanYi Zen Hei",
     "WenQuanYi Micro Hei",
-    "Noto Sans CJK SC",
+    "SimHei",
     "Noto Sans CJK JP",
-    "Noto Sans SC",
-    "Source Han Sans SC",
+    "DejaVu Sans",
 )
 
 FOCUS_SHORT_LABELS: dict[str, str] = {
@@ -75,41 +126,88 @@ M3_SHORT_LABELS: dict[str, str] = {
     "M3_BOND70_GOLD30": "M3 10槽 · 70债30金",
     "M3_BOND50_GOLD25_NDX25": "M3 10槽 · 50债25金25纳",
     "S14_5K_CASH": "S14 5千1槽 · 纯现金",
-    "S14_5K_CB70_G30": "★ S14 5千1槽 · 70城30金",
+    "S14_5K_CB70_G30": "S14 5千1槽 · 70城30金",
     "S14_5K_CB50_G25_N25": "S14 5千1槽 · 50城25金25纳",
     "S14_10K_CASH": "S14 1万2槽 · 纯现金",
-    "S14_10K_CB70_G30": "★ S14 1万2槽 · 70城30金",
+    "S14_10K_CB70_G30": "S14 1万2槽 · 70城30金",
     "S14_10K_CB50_G25_N25": "S14 1万2槽 · 50城25金25纳",
 }
 
 LINE_PALETTE = [
     "#C96442",  # R3 成长×价值 (terracotta)
-    "#524B8A",  # 50/50 季度 (editorial indigo)
-    "#B83A2D",  # V3_3 (brick red)
-    "#2D6A4F",  # B2_6 (forest green)
-    "#A85B26",  # B2_5 (warm sienna)
-    "#5E6B73",  # REF25 (warm slate)
+    "#58518E",  # 50/50 季度 (editorial indigo)
+    "#B83A2D",  # V3_3 (cinnabar)
+    "#2D6A4F",  # B2_6 (pine)
+    "#A86B2B",  # B2_5 (warm ochre)
+    "#637079",  # REF25 (warm slate)
 ]
+
+_ACTIVE_SERIF = "DejaVu Serif"
+_ACTIVE_SERIF_DISPLAY = "DejaVu Serif"
+_ACTIVE_SANS = "DejaVu Sans"
+
+
+def _pick_font(available: set[str], candidates: tuple[str, ...], keywords: tuple[str, ...], fallback: str) -> str:
+    for c in candidates:
+        if c in available:
+            return c
+    for name in sorted(available):
+        low = name.lower()
+        if any(k in low for k in keywords):
+            return name
+    return fallback
+
+
+def configure_editorial_fonts() -> tuple[str, str]:
+    """Configure paired CJK editorial serif + humanist sans fonts."""
+    global _ACTIVE_SERIF, _ACTIVE_SERIF_DISPLAY, _ACTIVE_SANS
+    available = {f.name for f in fm.fontManager.ttflist}
+    _ACTIVE_SERIF = _pick_font(
+        available,
+        SERIF_CANDIDATES,
+        ("noto serif cjk", "noto serif sc", "zhongsong", "stsong", "simsun"),
+        "DejaVu Serif",
+    )
+    _ACTIVE_SERIF_DISPLAY = _pick_font(
+        available,
+        SERIF_DISPLAY_CANDIDATES,
+        ("noto serif cjk", "zhongsong", "stsong", "simsun"),
+        _ACTIVE_SERIF,
+    )
+    _ACTIVE_SANS = _pick_font(
+        available,
+        SANS_CANDIDATES,
+        ("noto sans sc", "noto sans cjk", "yahei", "pingfang", "wqy", "zen hei", "simhei"),
+        "DejaVu Sans",
+    )
+    plt.rcParams["font.family"] = "sans-serif"
+    plt.rcParams["font.sans-serif"] = [_ACTIVE_SANS, "DejaVu Sans"]
+    plt.rcParams["font.serif"] = [_ACTIVE_SERIF, "DejaVu Serif"]
+    plt.rcParams["axes.unicode_minus"] = False
+    return _ACTIVE_SERIF, _ACTIVE_SANS
 
 
 def configure_cjk_font() -> str:
-    """Pick the first installed CJK font so Chinese glyphs never render as boxes."""
-    available = {f.name for f in fm.fontManager.ttflist}
-    chosen = "DejaVu Sans"
-    for candidate in CJK_FONT_CANDIDATES:
-        if candidate in available:
-            chosen = candidate
-            break
-    else:
-        for name in sorted(available):
-            low = name.lower()
-            if any(k in low for k in ("yahei", "simhei", "wqy", "zen hei", "cjk", "noto sans sc", "pingfang")):
-                chosen = name
-                break
-    plt.rcParams["font.family"] = "sans-serif"
-    plt.rcParams["font.sans-serif"] = [chosen, "DejaVu Sans"]
-    plt.rcParams["axes.unicode_minus"] = False
-    return chosen
+    """Backward-compatible helper returning the active CJK body font name."""
+    _, sans = configure_editorial_fonts()
+    return sans
+
+
+def _fp(
+    *,
+    serif: bool = False,
+    display: bool = False,
+    size: float = 9.5,
+    weight: str = "normal",
+) -> fm.FontProperties:
+    if display:
+        family = _ACTIVE_SERIF_DISPLAY
+        # Heavy display faces already carry strong stroke weight.
+        eff_weight = "normal" if "heavy" in family.lower() else weight
+        return fm.FontProperties(family=family, size=size, weight=eff_weight)
+    if serif:
+        return fm.FontProperties(family=_ACTIVE_SERIF, size=size, weight=weight)
+    return fm.FontProperties(family=_ACTIVE_SANS, size=size, weight=weight)
 
 
 def _ret_color(val_pct: float) -> str:
@@ -120,54 +218,614 @@ def _ret_color(val_pct: float) -> str:
     return COLOR_FLAT
 
 
+def _fmt_w_pct(weight: float) -> str:
+    pct_val = round(float(weight) * 100.0, 1)
+    return f"{int(pct_val)}%" if pct_val.is_integer() else f"{pct_val:.1f}%"
+
+
+def _clean_etf_name(name: str, code: str) -> str:
+    clean = str(name or code).replace("ETF", "").replace("国泰", "").strip()
+    if not clean:
+        clean = code
+    return clean
+
+
 def _short_holding_label(weights: list[dict[str, Any]]) -> str:
     if not weights:
         return "空仓"
-    parts: list[str] = []
-    for w in weights[:2]:
-        name = str(w.get("name") or w.get("code") or "")
-        name = name.replace("ETF", "")
-        parts.append(name)
-    label = "+".join(parts)
+    parts = [_clean_etf_name(str(w.get("name") or ""), str(w.get("code") or "")) for w in weights[:2]]
+    label = " · ".join(parts)
     if len(weights) > 2:
-        label += f"等{len(weights)}只"
+        label += f" +{len(weights) - 2}"
     return label
 
 
-def _draw_header(
+def _diff_weights(
+    prev_weights: list[dict[str, Any]],
+    curr_weights: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    prev_map: dict[str, tuple[str, float]] = {}
+    for w in prev_weights:
+        code = str(w.get("code") or w.get("symbol") or "")
+        prev_map[code] = (_clean_etf_name(str(w.get("name") or ""), code), float(w.get("weight") or 0.0))
+
+    curr_map: dict[str, tuple[str, float]] = {}
+    for w in curr_weights:
+        code = str(w.get("code") or w.get("symbol") or "")
+        curr_map[code] = (_clean_etf_name(str(w.get("name") or ""), code), float(w.get("weight") or 0.0))
+
+    actions: list[dict[str, Any]] = []
+    for code in sorted(set(prev_map) | set(curr_map)):
+        p_name, p_w = prev_map.get(code, ("", 0.0))
+        c_name, c_w = curr_map.get(code, ("", 0.0))
+        name = c_name or p_name or code
+        diff = c_w - p_w
+        if p_w > 1e-4 and c_w <= 1e-4:
+            kind = "卖"
+        elif c_w > 1e-4 and p_w <= 1e-4:
+            kind = "买"
+        elif diff < -1e-3:
+            kind = "减"
+        elif diff > 1e-3:
+            kind = "加"
+        else:
+            kind = "持"
+        actions.append({"kind": kind, "code": code, "name": name, "prev_w": p_w, "curr_w": c_w})
+
+    order = {"卖": 0, "减": 1, "买": 2, "加": 3, "持": 4}
+    actions.sort(key=lambda x: (order.get(x["kind"], 9), x["code"]))
+    return actions
+
+
+def _format_r3_prev_holding(eb: dict[str, Any], curr_side: str) -> tuple[str, str]:
+    raw_hist = eb.get("switch_history")
+    r3_list = (
+        raw_hist.get("R3_REGRESS_MOM", [])
+        if isinstance(raw_hist, dict)
+        else (raw_hist if isinstance(raw_hist, list) else [])
+    )
+    curr_code = str(eb.get("live_signal", {}).get("current_code") or "")
+    dict_items = sorted(
+        (x for x in r3_list if isinstance(x, dict)),
+        key=lambda x: str(x.get("date") or ""),
+        reverse=True,
+    )
+    for item in dict_items:
+        t_code = str(item.get("target_code") or item.get("from_code") or "")
+        t_name = _clean_etf_name(str(item.get("target") or item.get("from_label") or ""), t_code)
+        if t_code and t_code != curr_code:
+            return t_code, t_name
+    if curr_side == "G":
+        return str(eb.get("value_code") or "159263"), _clean_etf_name(str(eb.get("value_label") or "价值100"), "159263")
+    if curr_side == "V":
+        return str(eb.get("growth_code") or "159259"), _clean_etf_name(str(eb.get("growth_label") or "成长100"), "159259")
+    return "", "原持仓"
+
+
+def _extract_etf_action_items(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    meta = snapshot["meta"]
+    latest_date = str(meta["latest_trade_date"])
+    eb = snapshot["gv100"]["etf_basis"]
+    live = eb["live_signal"]
+    rebal = eb["rebalance_assistant"]
+    focus_list: list[dict[str, Any]] = list(snapshot.get("focus_strategies") or [])
+
+    items: list[dict[str, Any]] = []
+    if live.get("signal_changed_today"):
+        curr_side = str(live.get("current_side") or "")
+        curr_code = str(live.get("current_code") or "")
+        curr_name = _clean_etf_name(str(live.get("current_label") or ""), curr_code)
+        prev_code, prev_name = _format_r3_prev_holding(eb, curr_side)
+        items.append(
+            {
+                "id": "R3",
+                "title": "R3 成长×价值轮动",
+                "market": "A股 CN",
+                "legs": [
+                    {"kind": "卖", "code": prev_code, "name": prev_name, "prev_w": 1.0, "curr_w": 0.0},
+                    {"kind": "买", "code": curr_code, "name": curr_name, "prev_w": 0.0, "curr_w": 1.0},
+                ],
+            }
+        )
+
+    for rid, title, rb in (
+        ("月50/50", "50/50 月度再平衡", rebal.get("monthly_5050") or {}),
+        ("季50/50", "50/50 季度再平衡", rebal.get("quarterly_5050") or {}),
+    ):
+        if str(rb.get("next_rebal_date") or "") == latest_date:
+            gw = float(rb.get("drifted_growth_weight") or 0.5)
+            vw = float(rb.get("drifted_value_weight") or 0.5)
+            if gw >= vw:
+                legs = [
+                    {"kind": "减", "code": "159259", "name": "成长100", "prev_w": gw, "curr_w": 0.5},
+                    {"kind": "加", "code": "159263", "name": "价值100", "prev_w": vw, "curr_w": 0.5},
+                ]
+            else:
+                legs = [
+                    {"kind": "减", "code": "159263", "name": "价值100", "prev_w": vw, "curr_w": 0.5},
+                    {"kind": "加", "code": "159259", "name": "成长100", "prev_w": gw, "curr_w": 0.5},
+                ]
+            items.append({"id": rid, "title": title, "market": "A股 CN", "legs": legs})
+
+    for f in focus_list:
+        if not f.get("changed_today"):
+            continue
+        fid = str(f.get("id", ""))
+        mtype = str(f.get("market_type") or "CN")
+        diffs = _diff_weights(list(f.get("previous_weights") or []), list(f.get("current_weights") or []))
+        active_legs = [d for d in diffs if d["kind"] != "持"]
+        kept_legs = [d for d in diffs if d["kind"] == "持"]
+        items.append(
+            {
+                "id": fid,
+                "title": FOCUS_SHORT_LABELS.get(fid, str(f.get("title", fid))[:12]),
+                "market": "跨境 US+CN" if mtype == "US+CN" else "A股 CN",
+                "legs": active_legs + kept_legs[:1],
+            }
+        )
+    return items
+
+
+def _rect_in(total_h: float, top_in: float, h_in: float, left: float = MARGIN_X, width: float = CONTENT_W) -> list[float]:
+    return [left, (total_h - top_in - h_in) / total_h, width, h_in / total_h]
+
+
+def _make_card_ax(
     fig: plt.Figure,
+    total_h: float,
+    top_in: float,
+    h_in: float,
+    *,
+    facecolor: str = BG_CARD,
+    edgecolor: str = BORDER,
+    linewidth: float = 0.85,
+    radius_in: float = 0.11,
+    left_stripe_color: str | None = None,
+    left_stripe_in: float = 0.052,
+) -> plt.Axes:
+    ax = fig.add_axes(_rect_in(total_h, top_in, h_in))
+    ax.set_axis_off()
+    card_w_in = FIG_W * CONTENT_W
+    ax.set_xlim(0, card_w_in)
+    ax.set_ylim(0, h_in)
+    ax.add_patch(
+        FancyBboxPatch(
+            (0.0, 0.0),
+            card_w_in,
+            h_in,
+            boxstyle=f"round,pad=0,rounding_size={radius_in}",
+            facecolor=facecolor,
+            edgecolor=edgecolor,
+            linewidth=linewidth,
+            clip_on=False,
+        )
+    )
+    if left_stripe_color:
+        ax.add_patch(
+            FancyBboxPatch(
+                (0.0, radius_in * 0.65),
+                left_stripe_in,
+                max(0.05, h_in - radius_in * 1.3),
+                boxstyle=f"round,pad=0,rounding_size={left_stripe_in * 0.45}",
+                facecolor=left_stripe_color,
+                edgecolor="none",
+            )
+        )
+    return ax
+
+
+def _draw_pill_in(
+    ax: plt.Axes,
+    x_right: float,
+    y_center: float,
+    text: str,
+    *,
+    bg: str,
+    fg: str,
+    bd: str = "none",
+    h: float = 0.24,
+    fontsize: float = 8.0,
+    min_w: float = 0.72,
+    pad_x: float = 0.16,
+    align: str = "right",
+) -> float:
+    # Approximate width in inches calibrated for CJK (~0.12in/char @ 8pt) + ASCII (~0.062in/char)
+    est_chars = sum(1.0 if ord(ch) > 127 else 0.56 for ch in text)
+    w = max(min_w, est_chars * (fontsize / 8.0) * 0.118 + pad_x * 2)
+    if align == "right":
+        x0 = x_right - w
+    elif align == "center":
+        x0 = x_right - w / 2
+    else:
+        x0 = x_right
+    ax.add_patch(
+        FancyBboxPatch(
+            (x0, y_center - h / 2),
+            w,
+            h,
+            boxstyle=f"round,pad=0,rounding_size={h * 0.45}",
+            facecolor=bg,
+            edgecolor=bd,
+            linewidth=0.75 if bd != "none" else 0.0,
+        )
+    )
+    ax.text(
+        x0 + w / 2,
+        y_center,
+        text,
+        fontproperties=_fp(size=fontsize, weight="bold"),
+        color=fg,
+        va="center",
+        ha="center",
+    )
+    return w
+
+
+def _draw_top_rule(fig: plt.Figure, total_h: float) -> None:
+    rule_h_in = 0.055
+    ax_r = fig.add_axes([0.0, (total_h - rule_h_in) / total_h, 1.0, rule_h_in / total_h])
+    ax_r.set_axis_off()
+    ax_r.set_xlim(0, 1)
+    ax_r.set_ylim(0, 1)
+    ax_r.add_patch(Rectangle((0, 0), 1, 1, facecolor=ACCENT, edgecolor="none"))
+
+
+def _draw_masthead(
+    fig: plt.Figure,
+    total_h: float,
+    top_in: float,
+    h_in: float,
+    *,
+    kicker: str,
     title: str,
     subtitle: str,
     date_str: str,
     badge_text: str,
     badge_bg: str,
+    badge_bd: str,
     badge_fg: str,
 ) -> None:
-    ax_h = fig.add_axes([0.0, 0.885, 1.0, 0.115])
-    ax_h.set_axis_off()
-    ax_h.set_xlim(0, 1)
-    ax_h.set_ylim(0, 1)
-    # Subtle top accent bar
-    ax_h.add_patch(FancyBboxPatch((0.03, 0.14), 0.94, 0.74, boxstyle="round,pad=0.012,rounding_size=0.03", facecolor=BG_CARD, edgecolor=BORDER, linewidth=1.0))
-    ax_h.add_patch(FancyBboxPatch((0.03, 0.14), 0.009, 0.74, boxstyle="square,pad=0", facecolor=COLOR_NAVY, edgecolor="none"))
-    ax_h.text(0.058, 0.63, title, fontsize=15.5, fontweight="bold", color=TEXT_DARK, va="center", ha="left")
-    ax_h.text(0.058, 0.31, f"{subtitle}  ·  交易日 {date_str}", fontsize=9.8, color=TEXT_MUTED, va="center", ha="left")
+    ax = fig.add_axes(_rect_in(total_h, top_in, h_in))
+    ax.set_axis_off()
+    w = FIG_W * CONTENT_W
+    ax.set_xlim(0, w)
+    ax.set_ylim(0, h_in)
 
-    # Right-side status badge
-    pill_w = min(0.34, max(0.18, 0.018 * len(badge_text) + 0.05))
-    ax_h.add_patch(
-        FancyBboxPatch(
-            (0.955 - pill_w, 0.30),
-            pill_w,
-            0.40,
-            boxstyle="round,pad=0.008,rounding_size=0.04",
-            facecolor=badge_bg,
-            edgecolor=badge_fg,
-            linewidth=0.8,
-            alpha=0.95,
-        )
+    # Kicker line
+    ax.text(
+        0.0,
+        h_in - 0.16,
+        kicker,
+        fontproperties=_fp(size=7.4, weight="bold"),
+        color=ACCENT,
+        va="center",
+        ha="left",
     )
-    ax_h.text(0.955 - pill_w / 2, 0.50, badge_text, fontsize=9.8, fontweight="bold", color=badge_fg, va="center", ha="center")
+    ax.text(
+        w,
+        h_in - 0.16,
+        f"交易日  {date_str}",
+        fontproperties=_fp(size=8.0, weight="bold"),
+        color=TEXT_MUTED,
+        va="center",
+        ha="right",
+    )
+
+    # Thin kicker divider
+    ax.plot([0.0, w], [h_in - 0.29, h_in - 0.29], color=RULE_SOFT, linewidth=0.9)
+
+    # Serif display headline + subtitle
+    ax.text(
+        0.0,
+        h_in - 0.60,
+        title,
+        fontproperties=_fp(display=True, size=20.0, weight="bold"),
+        color=TEXT_DARK,
+        va="center",
+        ha="left",
+    )
+    ax.text(
+        0.0,
+        h_in - 0.90,
+        subtitle,
+        fontproperties=_fp(size=8.7),
+        color=TEXT_MUTED,
+        va="center",
+        ha="left",
+    )
+
+    # Right status pill
+    _draw_pill_in(
+        ax,
+        w,
+        h_in - 0.62,
+        badge_text,
+        bg=badge_bg,
+        bd=badge_bd,
+        fg=badge_fg,
+        h=0.31,
+        fontsize=8.6,
+        min_w=1.22,
+        pad_x=0.18,
+    )
+
+    # Editorial double hairline bottom divider
+    ax.plot([0.0, w], [0.055, 0.055], color=BORDER_STRONG, linewidth=1.1)
+    ax.plot([0.0, w], [0.018, 0.018], color=BORDER, linewidth=0.55)
+
+
+def _draw_colophon(fig: plt.Figure, total_h: float, top_in: float, h_in: float, text: str) -> None:
+    ax = fig.add_axes(_rect_in(total_h, top_in, h_in))
+    ax.set_axis_off()
+    w = FIG_W * CONTENT_W
+    ax.set_xlim(0, w)
+    ax.set_ylim(0, h_in)
+    ax.plot([0.0, w], [h_in - 0.06, h_in - 0.06], color=BORDER, linewidth=0.75)
+    ax.text(
+        w / 2,
+        h_in * 0.40,
+        text,
+        fontproperties=_fp(size=7.4),
+        color=TEXT_FAINT,
+        ha="center",
+        va="center",
+    )
+
+
+def _draw_kpi_strip(
+    fig: plt.Figure,
+    total_h: float,
+    top_in: float,
+    h_in: float,
+    cards: list[tuple[str, str, str, str]],
+) -> None:
+    """Draw a 3-up cotton KPI card row: (label, big_value, value_color, foot_note)."""
+    gap_in = 0.14
+    card_w_total = FIG_W * CONTENT_W
+    single_w_in = (card_w_total - gap_in * 2) / 3.0
+    for i, (lbl, val, val_col, foot) in enumerate(cards):
+        left_norm = MARGIN_X + i * (single_w_in + gap_in) / FIG_W
+        w_norm = single_w_in / FIG_W
+        ax = fig.add_axes(_rect_in(total_h, top_in, h_in, left=left_norm, width=w_norm))
+        ax.set_axis_off()
+        ax.set_xlim(0, single_w_in)
+        ax.set_ylim(0, h_in)
+        ax.add_patch(
+            FancyBboxPatch(
+                (0, 0),
+                single_w_in,
+                h_in,
+                boxstyle="round,pad=0,rounding_size=0.095",
+                facecolor=BG_CARD,
+                edgecolor=BORDER,
+                linewidth=0.85,
+            )
+        )
+        # Subtle top accent tick
+        ax.plot([0.16, 0.42], [h_in - 0.03, h_in - 0.03], color=ACCENT, linewidth=1.8, solid_capstyle="round")
+        ax.text(
+            0.16,
+            h_in * 0.78,
+            lbl,
+            fontproperties=_fp(size=7.5, weight="bold"),
+            color=TEXT_MUTED,
+            va="center",
+            ha="left",
+        )
+        ax.text(
+            0.16,
+            h_in * 0.46,
+            val,
+            fontproperties=_fp(serif=True, size=14.6, weight="bold"),
+            color=val_col,
+            va="center",
+            ha="left",
+        )
+        ax.text(
+            0.16,
+            h_in * 0.18,
+            foot,
+            fontproperties=_fp(size=7.3),
+            color=TEXT_FAINT,
+            va="center",
+            ha="left",
+        )
+
+
+def _draw_action_card(
+    fig: plt.Figure,
+    total_h: float,
+    top_in: float,
+    h_in: float,
+    action_items: list[dict[str, Any]],
+    hold_summary: str,
+    *,
+    discipline_note: str = "执行要点：先卖旧仓/超配释放资金，再按目标权重整手(A股100股=1手)贴近盘口限价买入；美股ETF于当晚开盘执行。",
+) -> None:
+    w = FIG_W * CONTENT_W
+    if not action_items:
+        ax = _make_card_ax(
+            fig,
+            total_h,
+            top_in,
+            h_in,
+            facecolor=BG_HOLD,
+            edgecolor=PILL_OK_BD,
+            linewidth=0.9,
+            left_stripe_color=COLOR_DOWN,
+        )
+        ax.text(
+            0.22,
+            h_in * 0.65,
+            "今日全员持有 · 无需调仓",
+            fontproperties=_fp(serif=True, size=11.5, weight="bold"),
+            color=PILL_OK_TX,
+            va="center",
+            ha="left",
+        )
+        ax.text(
+            0.22,
+            h_in * 0.30,
+            hold_summary,
+            fontproperties=_fp(size=7.8),
+            color=TEXT_BODY,
+            va="center",
+            ha="left",
+        )
+        _draw_pill_in(
+            ax,
+            w - 0.18,
+            h_in * 0.64,
+            "HOLD",
+            bg=PILL_OK_BG,
+            bd=PILL_OK_BD,
+            fg=PILL_OK_TX,
+            h=0.22,
+            fontsize=7.3,
+            min_w=0.62,
+            pad_x=0.12,
+        )
+        return
+
+    ax = _make_card_ax(
+        fig,
+        total_h,
+        top_in,
+        h_in,
+        facecolor=BG_ACTION,
+        edgecolor="#E4BEAD",
+        linewidth=1.0,
+        left_stripe_color=ACCENT,
+        left_stripe_in=0.06,
+    )
+    y_top = h_in - 0.25
+    ax.text(
+        0.22,
+        y_top,
+        f"今日调仓指令（{len(action_items)} 套触发）",
+        fontproperties=_fp(serif=True, size=11.6, weight="bold"),
+        color=TEXT_DARK,
+        va="center",
+        ha="left",
+    )
+    _draw_pill_in(
+        ax,
+        w - 0.18,
+        y_top,
+        "09:30-10:00 限价执行",
+        bg=PILL_ALERT_BG,
+        bd=PILL_ALERT_BD,
+        fg=PILL_ALERT_TX,
+        h=0.23,
+        fontsize=7.3,
+        min_w=1.45,
+        pad_x=0.12,
+    )
+    y_cur = y_top - 0.22
+    ax.plot([0.20, w - 0.18], [y_cur, y_cur], color="#EBD6CB", linewidth=0.8)
+
+    for idx, item in enumerate(action_items):
+        y_row_title = y_cur - 0.18
+        ax.text(
+            0.22,
+            y_row_title,
+            item["title"],
+            fontproperties=_fp(size=8.6, weight="bold"),
+            color=TEXT_DARK,
+            va="center",
+            ha="left",
+        )
+        ax.text(
+            w - 0.18,
+            y_row_title,
+            item["market"],
+            fontproperties=_fp(size=7.2, weight="bold"),
+            color=TEXT_MUTED,
+            va="center",
+            ha="right",
+        )
+
+        # Wrap legs 2 per line cleanly
+        legs = item["legs"]
+        y_leg = y_row_title - 0.24
+        for chunk_i in range(0, len(legs), 2):
+            pair = legs[chunk_i : chunk_i + 2]
+            x_leg = 0.22
+            for leg in pair:
+                kind = leg["kind"]
+                if kind in ("买", "加"):
+                    k_bg, k_fg, k_bd = PILL_ALERT_BG, PILL_ALERT_TX, PILL_ALERT_BD
+                elif kind in ("卖", "减"):
+                    k_bg, k_fg, k_bd = PILL_OK_BG, PILL_OK_TX, PILL_OK_BD
+                else:
+                    k_bg, k_fg, k_bd = PILL_NEUTRAL_BG, PILL_NEUTRAL_TX, BORDER
+
+                pw = _draw_pill_in(
+                    ax,
+                    x_leg,
+                    y_leg,
+                    kind,
+                    bg=k_bg,
+                    fg=k_fg,
+                    bd=k_bd,
+                    h=0.20,
+                    fontsize=7.1,
+                    min_w=0.28,
+                    pad_x=0.06,
+                    align="left",
+                )
+                if leg.get("display_text"):
+                    full_leg_txt = str(leg["display_text"])
+                else:
+                    code_txt = leg["code"]
+                    name_txt = leg["name"]
+                    if code_txt and code_txt in name_txt:
+                        lbl_txt = name_txt
+                    elif code_txt:
+                        lbl_txt = f"{name_txt} {code_txt}"
+                    else:
+                        lbl_txt = name_txt
+                    w_txt = f"{_fmt_w_pct(leg['prev_w'])}→{_fmt_w_pct(leg['curr_w'])}" if kind != "持" else f"维持 {_fmt_w_pct(leg['curr_w'])}"
+                    full_leg_txt = f"{lbl_txt}  {w_txt}"
+                ax.text(
+                    x_leg + pw + 0.06,
+                    y_leg,
+                    full_leg_txt,
+                    fontproperties=_fp(size=7.9, weight="bold" if kind in ("买", "卖") else "normal"),
+                    color=TEXT_DARK if kind != "持" else TEXT_MUTED,
+                    va="center",
+                    ha="left",
+                )
+                x_leg += (w - 0.36) / 2.0
+            y_leg -= 0.25
+
+        y_cur = y_leg + 0.08
+        if idx < len(action_items) - 1:
+            ax.plot([0.22, w - 0.18], [y_cur - 0.02, y_cur - 0.02], color="#EFE0D7", linewidth=0.65, linestyle="--")
+            y_cur -= 0.06
+
+    ax.plot([0.20, w - 0.18], [0.30, 0.30], color="#EBD6CB", linewidth=0.7)
+    ax.text(
+        0.22,
+        0.15,
+        discipline_note,
+        fontproperties=_fp(size=6.9),
+        color=TEXT_MUTED,
+        va="center",
+        ha="left",
+    )
+
+
+def _calc_action_card_height(action_items: list[dict[str, Any]]) -> float:
+    if not action_items:
+        return 0.78
+    h = 0.25 + 0.22 + 0.36  # header + divider + bottom discipline note
+    for idx, item in enumerate(action_items):
+        leg_rows = max(1, (len(item["legs"]) + 1) // 2)
+        h += 0.18 + 0.24 + (leg_rows - 1) * 0.25 + 0.18
+        if idx < len(action_items) - 1:
+            h += 0.06
+    return h
 
 
 def _parse_dates(date_strs: list[str]) -> list[datetime]:
@@ -179,14 +837,17 @@ def _rebase_curve(points: list[tuple[str, float]], lookback: int = 60) -> tuple[
     if not sliced:
         return [], []
     base = float(sliced[0][1]) or 1.0
-    dts = _parse_dates([d for d, _ in sliced])
-    rets = [(float(v) / base - 1.0) * 100.0 for _, v in sliced]
-    return dts, rets
+    return _parse_dates([d for d, _ in sliced]), [(float(v) / base - 1.0) * 100.0 for _, v in sliced]
 
 
-def render_etf_daily_card(snapshot: dict[str, Any], out_path: Path = ETF_CARD_PATH) -> Path:
-    """Generate the mobile daily summary card for GV100 (3) + Focus (7)."""
-    configure_cjk_font()
+def render_etf_daily_card(
+    snapshot: dict[str, Any],
+    out_path: Path = ETF_CARD_PATH,
+    *,
+    m3_signal: dict[str, Any] | None = None,
+) -> Path:
+    """Generate the Claude Editorial Paper portrait brief for GV100 (3) + Focus (7) + optional M3 strip."""
+    configure_editorial_fonts()
     meta = snapshot["meta"]
     latest_date = str(meta["latest_trade_date"])
     eb = snapshot["gv100"]["etf_basis"]
@@ -196,28 +857,30 @@ def render_etf_daily_card(snapshot: dict[str, Any], out_path: Path = ETF_CARD_PA
     focus_list: list[dict[str, Any]] = list(snapshot.get("focus_strategies") or [])
 
     r3_changed = bool(live.get("signal_changed_today"))
-    r3_label = str(live.get("current_label") or live.get("current_code") or "").replace(" ETF", "")
-    switched_count = int(r3_changed) + sum(1 for f in focus_list if f.get("changed_today"))
-    rebal_due = (
-        rebal.get("monthly_5050", {}).get("next_rebal_date") == latest_date
-        or rebal.get("quarterly_5050", {}).get("next_rebal_date") == latest_date
-    )
+    r3_code = str(live.get("current_code") or "")
+    r3_label = _clean_etf_name(str(live.get("current_label") or ""), r3_code)
+    r3_next_chk = str(live.get("next_check_date") or "")
+    m_next = str((rebal.get("monthly_5050") or {}).get("next_rebal_date") or "")
+    q_next = str((rebal.get("quarterly_5050") or {}).get("next_rebal_date") or "")
 
-    if switched_count > 0:
-        badge_text = f"触发 {switched_count} 项换仓"
-        badge_bg, badge_fg = COLOR_ALERT_BG, COLOR_ALERT_TX
+    action_items = _extract_etf_action_items(snapshot)
+    rebal_due = m_next == latest_date or q_next == latest_date
+
+    if action_items:
+        badge_text = f"触发 {len(action_items)} 项调仓"
+        badge_bg, badge_bd, badge_fg = PILL_ALERT_BG, PILL_ALERT_BD, PILL_ALERT_TX
     elif rebal_due:
-        badge_text = "50/50 调仓日"
-        badge_bg, badge_fg = "#FBF4E6", COLOR_GOLD
+        badge_text = "50/50 再平衡日"
+        badge_bg, badge_bd, badge_fg = PILL_WARN_BG, PILL_WARN_BD, PILL_WARN_TX
     else:
-        badge_text = "今日无换仓 · 持有"
-        badge_bg, badge_fg = COLOR_OK_BG, COLOR_OK_TX
+        badge_text = "全员持有 · 无换仓"
+        badge_bg, badge_bd, badge_fg = PILL_OK_BG, PILL_OK_BD, PILL_OK_TX
 
-    # Collect all 10 strategies for horizontal bar chart
+    # Collect 10 strategies
     rows: list[tuple[str, float, str, bool]] = [
         ("GV100 · R3 轮动", float(sret["R3_REGRESS_MOM"]["d1"]) * 100.0, r3_label, r3_changed),
-        ("GV100 · 50/50 月度", float(sret["B_5050_M"]["d1"]) * 100.0, "成长+价值", False),
-        ("GV100 · 50/50 季度", float(sret["B_5050_Q"]["d1"]) * 100.0, "成长+价值", False),
+        ("GV100 · 50/50 月度", float(sret["B_5050_M"]["d1"]) * 100.0, "成长 · 价值", m_next == latest_date),
+        ("GV100 · 50/50 季度", float(sret["B_5050_Q"]["d1"]) * 100.0, "成长 · 价值", q_next == latest_date),
     ]
     for f in focus_list:
         fid = str(f.get("id", ""))
@@ -225,85 +888,226 @@ def render_etf_daily_card(snapshot: dict[str, Any], out_path: Path = ETF_CARD_PA
         d1_pct = float(f.get("latest_daily_return") or 0.0) * 100.0
         holding = _short_holding_label(list(f.get("current_weights") or []))
         rows.append((label, d1_pct, holding, bool(f.get("changed_today"))))
-
     rows.sort(key=lambda x: x[1], reverse=True)
 
-    fig = plt.figure(figsize=(8.6, 10.6), facecolor=BG_PAGE)
-    _draw_header(
+    # Calculate exact vertical band layout in inches
+    has_m3 = isinstance(m3_signal, dict) and bool(m3_signal.get("latest_trade_date"))
+    pad_top = 0.22
+    h_mast = 1.10
+    gap = 0.16
+    h_action = _calc_action_card_height(action_items)
+    h_kpi = 0.96
+    h_ledger = 3.92
+    h_curve = 3.00
+    h_m3 = 1.18 if has_m3 else 0.0
+    h_footer = 0.42
+
+    y_mast = pad_top
+    y_action = y_mast + h_mast + gap
+    y_kpi = y_action + h_action + gap
+    y_ledger = y_kpi + h_kpi + gap
+    y_curve = y_ledger + h_ledger + gap
+    y_m3 = y_curve + h_curve + (gap if has_m3 else 0.0)
+    y_footer = y_m3 + h_m3 + 0.14
+    total_h = y_footer + h_footer
+
+    fig = plt.figure(figsize=(FIG_W, total_h), facecolor=BG_PAGE)
+    _draw_top_rule(fig, total_h)
+
+    sub_txt = "成长100 × 价值100 · 实盘精选 7 套"
+    if has_m3:
+        sub_txt += " · 主板冰点 M3 速览"
+    _draw_masthead(
         fig,
-        "ETF 策略每日战报 · 成长×价值 & 实盘精选",
-        "10 套场内/跨境策略全景",
-        latest_date,
-        badge_text,
-        badge_bg,
-        badge_fg,
+        total_h,
+        y_mast,
+        h_mast,
+        kicker="DAILY PORTFOLIO DISPATCH  ·  GV100 & FOCUS",
+        title="今日策略简报",
+        subtitle=sub_txt,
+        date_str=latest_date,
+        badge_text=badge_text,
+        badge_bg=badge_bg,
+        badge_bd=badge_bd,
+        badge_fg=badge_fg,
     )
 
-    # Top card background: Daily returns bar chart
-    ax_bar_bg = fig.add_axes([0.03, 0.39, 0.94, 0.475])
-    ax_bar_bg.set_axis_off()
-    ax_bar_bg.add_patch(FancyBboxPatch((0, 0), 1, 1, boxstyle="round,pad=0,rounding_size=0.025", facecolor=BG_CARD, edgecolor=BORDER, linewidth=1.0))
+    hold_note = f"R3 持有 {r3_label} ({r3_code}) · 下次评估 {r3_next_chk} · 50/50 下次再平衡 {m_next}"
+    _draw_action_card(fig, total_h, y_action, h_action, action_items, hold_note)
 
-    ax_bar = fig.add_axes([0.275, 0.425, 0.485, 0.39])
-    ax_bar.set_facecolor(BG_CARD)
-
-    y_pos = list(range(len(rows)))[::-1]
-    labels = [r[0] for r in rows]
-    vals = [r[1] for r in rows]
-    holdings = [r[2] for r in rows]
-    changed_flags = [r[3] for r in rows]
-    colors = [_ret_color(v) for v in vals]
-
-    ax_bar.barh(y_pos, vals, height=0.60, color=colors, edgecolor="none", alpha=0.9, zorder=3)
-    ax_bar.axvline(0.0, color="#D0C9B8", linewidth=1.0, zorder=2)
-    ax_bar.grid(axis="x", linestyle="--", linewidth=0.6, color="#E8E3D7", zorder=1)
-
-    max_abs = max([abs(v) for v in vals] + [0.8])
-    x_lim = max_abs * 1.38
-    ax_bar.set_xlim(-x_lim, x_lim)
-    ax_bar.set_yticks(y_pos)
-    ax_bar.set_yticklabels(labels, fontsize=9.8, color=TEXT_DARK)
-    ax_bar.tick_params(axis="y", length=0, pad=8)
-    ax_bar.tick_params(axis="x", labelsize=8.5, colors=TEXT_MUTED)
-    ax_bar.set_xlabel("当日涨跌幅 (%)", fontsize=8.8, color=TEXT_MUTED, labelpad=4)
-    for spine in ("top", "right", "left"):
-        ax_bar.spines[spine].set_visible(False)
-    ax_bar.spines["bottom"].set_color(BORDER)
-
-    # Value labels next to bars + holding tags in right gutter
-    for y, v, h_lbl, is_sw in zip(y_pos, vals, holdings, changed_flags):
-        if v >= 0:
-            ax_bar.text(v + x_lim * 0.025, y, f"{v:+.2f}%", va="center", ha="left", fontsize=9.0, fontweight="bold", color=_ret_color(v))
-        else:
-            ax_bar.text(v - x_lim * 0.025, y, f"{v:+.2f}%", va="center", ha="right", fontsize=9.0, fontweight="bold", color=_ret_color(v))
-        tag = f"{h_lbl} [换仓]" if is_sw else h_lbl
-        tag_color = COLOR_ALERT_TX if is_sw else TEXT_MUTED
-        ax_bar.text(
-            1.02,
-            y,
-            tag,
-            transform=ax_bar.get_yaxis_transform(),
-            va="center",
-            ha="left",
-            fontsize=8.8,
-            fontweight="bold" if is_sw else "normal",
-            color=tag_color,
+    # 3-up KPI strip
+    top_row = rows[0]
+    g_score = float(live["growth_25d"]["score"])
+    v_score = float(live["value_25d"]["score"])
+    g_disp = 0.0 if abs(g_score) < 0.005 else g_score
+    v_disp = 0.0 if abs(v_score) < 0.005 else v_score
+    if has_m3 and m3_signal is not None:
+        m3_br = m3_signal.get("breadth") or {}
+        m3_pct = float(m3_br.get("pct_above_ma20_100") or 0.0)
+        m3_has_act = bool(m3_signal.get("has_trade_action"))
+        kpi_3 = (
+            "主板 M3 宽度",
+            f"{m3_pct:.1f}%",
+            COLOR_UP if m3_pct <= 12.0 else (ACCENT if m3_has_act else COLOR_DOWN),
+            "触发冰点/买卖信号" if m3_has_act else "空窗期 · 持有防守ETF",
+        )
+    else:
+        avg_d1 = sum(r[1] for r in rows) / max(1, len(rows))
+        up_cnt = sum(1 for r in rows if r[1] > 0.005)
+        dn_cnt = sum(1 for r in rows if r[1] < -0.005)
+        kpi_3 = (
+            "10 套策略日均",
+            f"{avg_d1:+.2f}%",
+            _ret_color(avg_d1),
+            f"上涨 {up_cnt} 套 · 下跌 {dn_cnt} 套",
         )
 
-    ax_bar_bg.text(0.03, 0.935, "一、今日涨跌排行（红涨绿跌 · 右侧为当前持仓）", fontsize=11.5, fontweight="bold", color=TEXT_DARK, va="center")
-    ax_bar_bg.text(0.97, 0.935, "共 10 套策略", fontsize=8.8, color=TEXT_MUTED, va="center", ha="right")
+    _draw_kpi_strip(
+        fig,
+        total_h,
+        y_kpi,
+        h_kpi,
+        [
+            ("今日领涨策略", f"{top_row[1]:+.2f}%", _ret_color(top_row[1]), top_row[0]),
+            ("R3 回归动量", r3_label, ACCENT, f"成长 {g_disp:.2f} vs 价值 {v_disp:.2f}"),
+            kpi_3,
+        ],
+    )
 
-    # Bottom card background: 60-trading-day relative cumulative return curves
-    ax_line_bg = fig.add_axes([0.03, 0.048, 0.94, 0.322])
-    ax_line_bg.set_axis_off()
-    ax_line_bg.add_patch(FancyBboxPatch((0, 0), 1, 1, boxstyle="round,pad=0,rounding_size=0.025", facecolor=BG_CARD, edgecolor=BORDER, linewidth=1.0))
+    # Band 4: Editorial 10-strategy ranked ledger (strict 3-column layout, zero overlap)
+    card_w = FIG_W * CONTENT_W
+    ax_l = _make_card_ax(fig, total_h, y_ledger, h_ledger)
+    ax_l.text(0.22, h_ledger - 0.25, "一、今日策略表现排行", fontproperties=_fp(serif=True, size=11.4, weight="bold"), color=TEXT_DARK, va="center")
+    ax_l.text(card_w - 0.22, h_ledger - 0.25, "红涨绿跌 · 右侧为当前持仓", fontproperties=_fp(size=7.6), color=TEXT_MUTED, va="center", ha="right")
 
-    ax_line = fig.add_axes([0.088, 0.095, 0.692, 0.215])
-    ax_line.set_facecolor(BG_CARD)
+    # Table header row
+    y_hdr = h_ledger - 0.56
+    ax_l.plot([0.20, card_w - 0.20], [y_hdr + 0.12, y_hdr + 0.12], color=BORDER, linewidth=0.8)
+    ax_l.text(0.26, y_hdr, "策略名称", fontproperties=_fp(size=7.3, weight="bold"), color=TEXT_FAINT, va="center")
+    ax_l.text(card_w * 0.515, y_hdr, "当日涨跌", fontproperties=_fp(size=7.3, weight="bold"), color=TEXT_FAINT, va="center", ha="center")
+    ax_l.text(card_w - 0.22, y_hdr, "当前持仓", fontproperties=_fp(size=7.3, weight="bold"), color=TEXT_FAINT, va="center", ha="right")
+    ax_l.plot([0.20, card_w - 0.20], [y_hdr - 0.12, y_hdr - 0.12], color=RULE_SOFT, linewidth=0.75)
+
+    # Embedded center diverging bar lane aligned precisely with row centers
+    row_top_in = 0.72
+    row_bot_in = 0.20
+    row_area_in = h_ledger - row_top_in - row_bot_in
+    n_rows = len(rows)
+    row_h_in = row_area_in / max(1, n_rows)
+
+    lane_left = MARGIN_X + CONTENT_W * 0.345
+    lane_w = CONTENT_W * 0.340
+    ax_bar = fig.add_axes(_rect_in(total_h, y_ledger + row_top_in, row_area_in, left=lane_left, width=lane_w))
+    ax_bar.set_facecolor("none")
+    ax_bar.set_axis_off()
+    max_abs = max([abs(r[1]) for r in rows] + [1.0])
+    x_lim = max_abs * 1.56
+    ax_bar.set_xlim(-x_lim, x_lim)
+    ax_bar.set_ylim(0, n_rows)
+    ax_bar.plot([0, 0], [0.12, n_rows - 0.12], color=ZERO_LINE, linewidth=0.85, linestyle="-", zorder=2)
+
+    for idx, (lbl, val, holding, is_sw) in enumerate(rows):
+        y_center_in = h_ledger - row_top_in - (idx + 0.5) * row_h_in
+        if is_sw:
+            ax_l.add_patch(
+                Rectangle(
+                    (0.14, y_center_in - row_h_in * 0.44),
+                    card_w - 0.28,
+                    row_h_in * 0.88,
+                    facecolor="#FDF5F0",
+                    edgecolor="none",
+                    zorder=0,
+                )
+            )
+        # Hairline row divider
+        if idx < n_rows - 1:
+            ax_l.plot(
+                [0.22, card_w - 0.22],
+                [y_center_in - row_h_in * 0.5, y_center_in - row_h_in * 0.5],
+                color=RULE_SOFT,
+                linewidth=0.6,
+            )
+        # Left column: dot + strategy label
+        dot_col = ACCENT if is_sw else BORDER_STRONG
+        ax_l.add_patch(Circle((0.28, y_center_in), radius=0.032 if is_sw else 0.024, facecolor=dot_col, edgecolor="none"))
+        ax_l.text(
+            0.36,
+            y_center_in,
+            lbl,
+            fontproperties=_fp(size=8.3, weight="bold" if is_sw else "normal"),
+            color=TEXT_DARK if is_sw else TEXT_BODY,
+            va="center",
+            ha="left",
+        )
+
+        # Center bar + value label
+        y_bar = n_rows - 0.5 - idx
+        b_col = _ret_color(val)
+        bar_val = val if abs(val) >= 0.02 else (0.04 if val >= 0 else -0.04)
+        ax_bar.barh([y_bar], [bar_val], height=0.50, color=b_col, alpha=0.88, edgecolor="none", zorder=3)
+        if val >= 0:
+            ax_bar.text(
+                max(bar_val, 0.0) + x_lim * 0.045,
+                y_bar,
+                f"{val:+.2f}%",
+                fontproperties=_fp(size=7.9, weight="bold"),
+                color=b_col,
+                va="center",
+                ha="left",
+            )
+        else:
+            ax_bar.text(
+                min(bar_val, 0.0) - x_lim * 0.045,
+                y_bar,
+                f"{val:+.2f}%",
+                fontproperties=_fp(size=7.9, weight="bold"),
+                color=b_col,
+                va="center",
+                ha="right",
+            )
+
+        # Right column: optional 换仓 pill + holding text
+        if is_sw:
+            pw = _draw_pill_in(
+                ax_l,
+                card_w - 0.22,
+                y_center_in,
+                "换仓",
+                bg=PILL_ALERT_BG,
+                bd=PILL_ALERT_BD,
+                fg=PILL_ALERT_TX,
+                h=0.18,
+                fontsize=6.5,
+                min_w=0.38,
+                pad_x=0.06,
+            )
+            ax_l.text(
+                card_w - 0.22 - pw - 0.07,
+                y_center_in,
+                holding,
+                fontproperties=_fp(size=7.7, weight="bold"),
+                color=TEXT_DARK,
+                va="center",
+                ha="right",
+            )
+        else:
+            ax_l.text(
+                card_w - 0.22,
+                y_center_in,
+                holding,
+                fontproperties=_fp(size=7.7),
+                color=TEXT_MUTED,
+                va="center",
+                ha="right",
+            )
+
+    # Band 5: 60-trading-day rebased curve card (legend above plot, labels in clean right gutter)
+    ax_c = _make_card_ax(fig, total_h, y_curve, h_curve)
+    ax_c.text(0.22, h_curve - 0.25, "二、近 60 交易日相对走势", fontproperties=_fp(serif=True, size=11.4, weight="bold"), color=TEXT_DARK, va="center")
+    ax_c.text(card_w - 0.22, h_curve - 0.25, "起点归零 · 6 条核心策略", fontproperties=_fp(size=7.6), color=TEXT_MUTED, va="center", ha="right")
 
     full_curve = eb.get("windows", {}).get("full", {}).get("curve") or []
     focus_map = {str(f.get("id")): f for f in focus_list}
-
     series_specs: list[tuple[str, list[tuple[str, float]], str]] = [
         ("R3 成长×价值", [(pt["d"], float(pt["R3"])) for pt in full_curve], LINE_PALETTE[0]),
         ("50/50 季度", [(pt["d"], float(pt["Q50"])) for pt in full_curve], LINE_PALETTE[1]),
@@ -318,22 +1122,51 @@ def render_etf_daily_card(snapshot: dict[str, Any], out_path: Path = ETF_CARD_PA
         if f_obj and f_obj.get("curve"):
             series_specs.append((sname, [(pt["d"], float(pt["nav"])) for pt in f_obj["curve"]], color))
 
+    # Draw clean horizontal legend strip ABOVE chart axes (zero overlap with lines)
+    y_leg = h_curve - 0.56
+    legend_handles = [Line2D([0], [0], color=col, lw=2.0, label=nm) for nm, _, col in series_specs]
+    ax_c.legend(
+        handles=legend_handles,
+        loc="center left",
+        bbox_to_anchor=(0.025, y_leg / h_curve),
+        ncol=6,
+        frameon=False,
+        prop=_fp(size=6.8),
+        handlelength=1.1,
+        handletextpad=0.45,
+        columnspacing=0.95,
+    )
+
+    ax_line = fig.add_axes(
+        _rect_in(
+            total_h,
+            y_curve + 0.72,
+            h_curve - 1.08,
+            left=MARGIN_X + CONTENT_W * 0.082,
+            width=CONTENT_W * 0.650,
+        )
+    )
+    ax_line.set_facecolor(BG_CARD)
+
     all_y: list[float] = []
     endpoints: list[tuple[float, str, str]] = []
     for name, pts, color in series_specs:
         dts, rets = _rebase_curve(pts, lookback=60)
         if not dts:
             continue
-        ax_line.plot(dts, rets, label=name, color=color, linewidth=1.8, alpha=0.92, zorder=3)
-        ax_line.scatter([dts[-1]], [rets[-1]], color=color, s=22, zorder=4)
+        ax_line.plot(dts, rets, color=color, linewidth=1.85, alpha=0.93, zorder=3)
+        ax_line.scatter([dts[-1]], [rets[-1]], color=color, s=22, edgecolor=BG_CARD, linewidth=0.8, zorder=4)
         all_y.extend(rets)
         endpoints.append((rets[-1], name, color))
 
-    ax_line.axhline(0.0, color="#D0C9B8", linewidth=0.9, linestyle="--", zorder=2)
-    ax_line.grid(axis="y", linestyle=":", linewidth=0.6, color="#E8E3D7", zorder=1)
+    ax_line.axhline(0.0, color=ZERO_LINE, linewidth=0.85, linestyle="--", zorder=2)
+    ax_line.grid(axis="y", linestyle=":", linewidth=0.65, color=RULE_SOFT, zorder=1)
     ax_line.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=4, maxticks=6))
     ax_line.xaxis.set_major_formatter(mdates.DateFormatter("%m-%d"))
-    ax_line.tick_params(axis="both", labelsize=8.3, colors=TEXT_MUTED)
+    ax_line.tick_params(axis="both", labelsize=7.3, colors=TEXT_MUTED)
+    for tl in ax_line.get_xticklabels() + ax_line.get_yticklabels():
+        tl.set_fontproperties(_fp(size=7.3))
+    ax_line.yaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:+.0f}%" if abs(v) >= 0.05 else "0%"))
     for spine in ("top", "right"):
         ax_line.spines[spine].set_visible(False)
     ax_line.spines["left"].set_color(BORDER)
@@ -341,51 +1174,143 @@ def render_etf_daily_card(snapshot: dict[str, Any], out_path: Path = ETF_CARD_PA
 
     if all_y:
         ymin, ymax = min(all_y), max(all_y)
-        pad = max(1.2, (ymax - ymin) * 0.14)
+        pad = max(1.6, (ymax - ymin) * 0.14)
         ax_line.set_ylim(ymin - pad, ymax + pad)
-        # De-overlap right-edge endpoint labels
         endpoints.sort(key=lambda t: t[0])
-        min_gap = (ymax - ymin + 2 * pad) * 0.085
+        min_gap = (ymax - ymin + 2 * pad) * 0.12
         placed_y: list[float] = []
-        for val, _nm, col in endpoints:
+        for val, nm, col in endpoints:
             y_lbl = val
             if placed_y and y_lbl - placed_y[-1] < min_gap:
                 y_lbl = placed_y[-1] + min_gap
             placed_y.append(y_lbl)
             ax_line.text(
-                1.015,
+                1.028,
                 y_lbl,
-                f"{_nm} {val:+.1f}%",
+                f"{nm}  {val:+.1f}%",
                 transform=ax_line.get_yaxis_transform(),
                 va="center",
                 ha="left",
-                fontsize=7.9,
-                fontweight="bold",
+                fontproperties=_fp(size=7.1, weight="bold"),
                 color=col,
+                clip_on=False,
             )
 
-    ax_line_bg.text(0.03, 0.905, "二、近 60 个交易日累计收益率走势（起点归零）", fontsize=11.5, fontweight="bold", color=TEXT_DARK, va="center")
-    ax_line.legend(loc="upper left", ncol=3, frameon=False, fontsize=7.6, handlelength=1.4, columnspacing=0.9)
+    # Band 6: Optional M3 / S14 Breadth Thermometer Strip
+    if has_m3 and m3_signal is not None:
+        ax_m = _make_card_ax(fig, total_h, y_m3, h_m3)
+        br = m3_signal.get("breadth") or {}
+        pct_b = max(0.0, min(100.0, float(br.get("pct_above_ma20_100") or 0.0)))
+        buy_th = float(br.get("buy_threshold_100") or 12.0)
+        harv_th = float(br.get("harvest_threshold_100") or 60.0)
+        m3_has_act = bool(m3_signal.get("has_trade_action"))
+        m3_lbl = str(m3_signal.get("action_label") or "空窗期")
+        m3_dt = str(m3_signal.get("latest_trade_date") or "")
 
-    fig.text(
-        0.5,
-        0.022,
-        "数据来源：公开行情 · wangqiuquan.github.io/gv100-public（免VPN直连） · 仅作信号参考",
-        fontsize=8.2,
-        color=TEXT_MUTED,
-        ha="center",
-        va="center",
+        ax_m.text(0.22, h_m3 - 0.24, "三、主板冰点狙击 M3 / S14 温度计", fontproperties=_fp(serif=True, size=10.6, weight="bold"), color=TEXT_DARK, va="center")
+        _draw_pill_in(
+            ax_m,
+            card_w - 0.22,
+            h_m3 - 0.24,
+            m3_lbl,
+            bg=PILL_ALERT_BG if m3_has_act else PILL_OK_BG,
+            bd=PILL_ALERT_BD if m3_has_act else PILL_OK_BD,
+            fg=PILL_ALERT_TX if m3_has_act else PILL_OK_TX,
+            h=0.22,
+            fontsize=7.1,
+            min_w=1.18,
+            pad_x=0.12,
+        )
+
+        # Horizontal thermometer bar
+        bar_x0 = 0.24
+        bar_w_in = card_w - 0.48
+        bar_y = 0.50
+        bar_h = 0.16
+        ax_m.add_patch(Rectangle((bar_x0, bar_y), bar_w_in * (buy_th / 100.0), bar_h, facecolor="#F3D6D1", edgecolor="none"))
+        ax_m.add_patch(Rectangle((bar_x0 + bar_w_in * (buy_th / 100.0), bar_y), bar_w_in * ((harv_th - buy_th) / 100.0), bar_h, facecolor="#ECE8DE", edgecolor="none"))
+        ax_m.add_patch(Rectangle((bar_x0 + bar_w_in * (harv_th / 100.0), bar_y), bar_w_in * ((100.0 - harv_th) / 100.0), bar_h, facecolor="#D7EAE0", edgecolor="none"))
+        ax_m.add_patch(Rectangle((bar_x0, bar_y), bar_w_in, bar_h, facecolor="none", edgecolor=BORDER_STRONG, linewidth=0.75))
+
+        for th, lbl_t, col_t in ((buy_th, f"冰点 {buy_th:.0f}%", COLOR_UP), (harv_th, f"收割 {harv_th:.0f}%", COLOR_DOWN)):
+            tx = bar_x0 + bar_w_in * (th / 100.0)
+            ax_m.plot([tx, tx], [bar_y - 0.03, bar_y + bar_h + 0.03], color=col_t, linewidth=1.0)
+            ax_m.text(tx, bar_y - 0.09, lbl_t, fontproperties=_fp(size=6.6, weight="bold"), color=col_t, ha="center", va="center")
+
+        mx = bar_x0 + bar_w_in * (pct_b / 100.0)
+        ax_m.plot([mx, mx], [bar_y - 0.03, bar_y + bar_h + 0.06], color=ACCENT, linewidth=2.0, zorder=5)
+        ax_m.add_patch(Circle((mx, bar_y + bar_h / 2), radius=0.055, facecolor=ACCENT, edgecolor=BG_CARD, linewidth=1.1, zorder=6))
+        ax_m.text(
+            max(bar_x0 + 0.35, min(bar_x0 + bar_w_in - 0.35, mx)),
+            bar_y + bar_h + 0.13,
+            f"MA20宽度 {pct_b:.1f}%",
+            fontproperties=_fp(size=6.9, weight="bold"),
+            color=ACCENT_DARK,
+            ha="center",
+            va="center",
+        )
+
+        # Bottom compact lot summary
+        t10 = m3_signal.get("small_capital_10k")
+        t5 = m3_signal.get("small_capital_5k")
+        parts: list[str] = []
+        if isinstance(t10, dict):
+            lots10 = " / ".join(f"{e['code']} {e['lots']}手" for e in (t10.get("idle_etf_lots") or []) if e.get("lots", 0) > 0)
+            if lots10:
+                parts.append(f"1万2槽推荐：{lots10}")
+        if isinstance(t5, dict):
+            lots5 = " / ".join(f"{e['code']} {e['lots']}手" for e in (t5.get("idle_etf_lots") or []) if e.get("lots", 0) > 0)
+            if lots5:
+                parts.append(f"5千1槽推荐：{lots5}")
+        foot_m3 = "  ·  ".join(parts) if parts else f"数据日 {m3_dt} · 详情见主板狙击看板"
+        ax_m.text(0.24, 0.16, foot_m3, fontproperties=_fp(size=7.3), color=TEXT_BODY, va="center", ha="left")
+        ax_m.text(card_w - 0.22, 0.16, f"数据日 {m3_dt}", fontproperties=_fp(size=6.9), color=TEXT_FAINT, va="center", ha="right")
+
+    _draw_colophon(
+        fig,
+        total_h,
+        y_footer,
+        h_footer,
+        "GV100 RESEARCH BRIEF  ·  wangqiuquan.github.io/gv100-public  ·  免VPN直连 · 仅作信号参考",
     )
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out_path, dpi=160, facecolor=BG_PAGE)
+    fig.savefig(out_path, dpi=DPI, facecolor=BG_PAGE)
     plt.close(fig)
     return out_path
 
 
+def _extract_m3_action_items(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    strategies: dict[str, dict[str, Any]] = dict(snapshot.get("strategies") or {})
+    items: list[dict[str, Any]] = []
+    for sid in ("M3_BOND70_GOLD30", "S14_10K_CB70_G30", "S14_5K_CB70_G30"):
+        s = strategies.get(sid)
+        if not s:
+            continue
+        act = s.get("action") or {}
+        buys = list(act.get("queued_buys") or [])
+        sells = list(act.get("queued_sells") or [])
+        if not buys and not sells:
+            continue
+        legs: list[dict[str, Any]] = []
+        for q in sells[:4]:
+            sym = str(q.get("symbol") or "")
+            code = sym[-6:]
+            nm = str(q.get("name") or sym)
+            legs.append({"kind": "卖", "code": code, "name": nm, "prev_w": 1.0, "curr_w": 0.0, "display_text": f"{nm} {code} · 卖出清仓"})
+        for q in buys[:4]:
+            sym = str(q.get("symbol") or "")
+            code = sym[-6:]
+            nm = str(q.get("name") or sym)
+            cl = float(q.get("close") or 0.0)
+            legs.append({"kind": "买", "code": code, "name": nm, "prev_w": 0.0, "curr_w": 1.0, "display_text": f"{nm} {code} · 收 ¥{cl:.2f}"})
+        items.append({"id": sid, "title": M3_SHORT_LABELS.get(sid, sid), "market": "次日开盘", "legs": legs})
+    return items
+
+
 def render_m3_daily_card(snapshot: dict[str, Any], out_path: Path = M3_CARD_PATH) -> Path:
-    """Generate the mobile daily summary card for M3 / S14 (9 strategies)."""
-    configure_cjk_font()
+    """Generate the Claude Editorial Paper portrait brief for M3 / S14 (9 strategies)."""
+    configure_editorial_fonts()
     meta = snapshot["meta"]
     breadth = snapshot["breadth"]
     latest_date = str(meta["latest_trade_date"])
@@ -401,34 +1326,95 @@ def render_m3_daily_card(snapshot: dict[str, Any], out_path: Path = M3_CARD_PATH
 
     if any_buy:
         badge_text = "冰点买入触发"
-        badge_bg, badge_fg = COLOR_ALERT_BG, COLOR_ALERT_TX
+        badge_bg, badge_bd, badge_fg = PILL_ALERT_BG, PILL_ALERT_BD, PILL_ALERT_TX
     elif any_sell:
         badge_text = "卖出信号触发"
-        badge_bg, badge_fg = "#FBF4E6", COLOR_GOLD
+        badge_bg, badge_bd, badge_fg = PILL_WARN_BG, PILL_WARN_BD, PILL_WARN_TX
     elif any_hold:
         badge_text = "个股持有中"
-        badge_bg, badge_fg = COLOR_BADGE_BG, COLOR_BADGE_TX
+        badge_bg, badge_bd, badge_fg = "#FBF0EB", "#E8C6B6", ACCENT_DARK
     else:
         badge_text = "空窗期 · 防守ETF"
-        badge_bg, badge_fg = COLOR_OK_BG, COLOR_OK_TX
+        badge_bg, badge_bd, badge_fg = PILL_OK_BG, PILL_OK_BD, PILL_OK_TX
 
-    fig = plt.figure(figsize=(8.6, 10.2), facecolor=BG_PAGE)
-    _draw_header(
+    action_items = _extract_m3_action_items(snapshot)
+    has_action = bool(action_items)
+
+    pad_top = 0.22
+    h_mast = 1.10
+    gap = 0.16
+    h_action = _calc_action_card_height(action_items) if has_action else 0.0
+    h_kpi = 0.96
+    h_breadth = 3.12
+    h_ledger = 3.88
+    h_footer = 0.42
+
+    y_mast = pad_top
+    y_action = y_mast + h_mast + (gap if has_action else 0.0)
+    y_kpi = y_action + h_action + gap
+    y_breadth = y_kpi + h_kpi + gap
+    y_ledger = y_breadth + h_breadth + gap
+    y_footer = y_ledger + h_ledger + 0.14
+    total_h = y_footer + h_footer
+
+    fig = plt.figure(figsize=(FIG_W, total_h), facecolor=BG_PAGE)
+    _draw_top_rule(fig, total_h)
+
+    _draw_masthead(
         fig,
-        "A股主板冰点狙击 · M3 / S14 每日战报",
-        f"站上 MA20 宽度 {pct_b_100:.1f}%  ·  等权 {ew_ret:+.2f}%",
-        latest_date,
-        badge_text,
-        badge_bg,
-        badge_fg,
+        total_h,
+        y_mast,
+        h_mast,
+        kicker="MAINBOARD SNIPER DISPATCH  ·  M3 & S14",
+        title="主板冰点狙击简报",
+        subtitle="全主板站上 MA20 宽度监控 · 9 套策略净值总览",
+        date_str=latest_date,
+        badge_text=badge_text,
+        badge_bg=badge_bg,
+        badge_bd=badge_bd,
+        badge_fg=badge_fg,
     )
 
-    # Top card: 90-day MA20 breadth curve
-    ax_b_bg = fig.add_axes([0.03, 0.505, 0.94, 0.36])
-    ax_b_bg.set_axis_off()
-    ax_b_bg.add_patch(FancyBboxPatch((0, 0), 1, 1, boxstyle="round,pad=0,rounding_size=0.025", facecolor=BG_CARD, edgecolor=BORDER, linewidth=1.0))
+    if has_action:
+        _draw_action_card(
+            fig,
+            total_h,
+            y_action,
+            h_action,
+            action_items,
+            "",
+            discipline_note="执行要点：次日开盘卖出防守ETF，按可用仓位等权整手(100股=1手)贴近盘口限价买入；注意核对停牌与涨跌停。",
+        )
 
-    ax_b = fig.add_axes([0.085, 0.552, 0.845, 0.245])
+    s14_5k_nav = float((strategies.get("S14_5K_CB70_G30") or {}).get("latest_nav") or 0.0)
+    s14_10k_nav = float((strategies.get("S14_10K_CB70_G30") or {}).get("latest_nav") or 0.0)
+    _draw_kpi_strip(
+        fig,
+        total_h,
+        y_kpi,
+        h_kpi,
+        [
+            ("站上 MA20 宽度", f"{pct_b_100:.1f}%", COLOR_UP if pct_b_100 <= buy_th else ACCENT, f"距冰点线 {pct_b_100 - buy_th:+.1f}pp"),
+            ("主板等权日涨跌", f"{ew_ret:+.2f}%", _ret_color(ew_ret), f"交易日 {latest_date}"),
+            ("小资金推荐净值", f"{s14_5k_nav:.4f}", TEXT_DARK, f"5千1槽 · 1万2槽 {s14_10k_nav:.4f}"),
+        ],
+    )
+
+    # Band 4: 90-day breadth curve (non-overlapping zone labels)
+    card_w = FIG_W * CONTENT_W
+    ax_b_card = _make_card_ax(fig, total_h, y_breadth, h_breadth)
+    ax_b_card.text(0.22, h_breadth - 0.25, "一、近 90 交易日全主板站上 MA20 宽度", fontproperties=_fp(serif=True, size=11.4, weight="bold"), color=TEXT_DARK, va="center")
+    ax_b_card.text(card_w - 0.22, h_breadth - 0.25, f"冰点线 {buy_th:.0f}% · 收割线 {harvest_th:.0f}%", fontproperties=_fp(size=7.6), color=TEXT_MUTED, va="center", ha="right")
+
+    ax_b = fig.add_axes(
+        _rect_in(
+            total_h,
+            y_breadth + 0.56,
+            h_breadth - 0.92,
+            left=MARGIN_X + CONTENT_W * 0.088,
+            width=CONTENT_W * 0.855,
+        )
+    )
     ax_b.set_facecolor(BG_CARD)
 
     hist = list(breadth.get("history") or [])[-90:]
@@ -436,158 +1422,194 @@ def render_m3_daily_card(snapshot: dict[str, Any], out_path: Path = M3_CARD_PATH
     b_vals = [float(row[1]) * 100.0 for row in hist]
 
     ax_b.axhspan(0.0, buy_th, color="#F7E4E1", alpha=0.65, zorder=1)
-    ax_b.axhspan(harvest_th, 100.0, color="#E2EFE8", alpha=0.6, zorder=1)
-    ax_b.axhline(buy_th, color=COLOR_UP, linestyle="--", linewidth=1.0, zorder=2)
-    ax_b.axhline(harvest_th, color=COLOR_DOWN, linestyle="--", linewidth=1.0, zorder=2)
+    ax_b.axhspan(harvest_th, 100.0, color="#E4F0E9", alpha=0.60, zorder=1)
+    ax_b.axhline(buy_th, color=COLOR_UP, linestyle="--", linewidth=0.95, zorder=2)
+    ax_b.axhline(harvest_th, color=COLOR_DOWN, linestyle="--", linewidth=0.95, zorder=2)
 
     if b_dates:
-        ax_b.plot(b_dates, b_vals, color=COLOR_NAVY, linewidth=2.1, zorder=3)
-        ax_b.scatter([b_dates[-1]], [b_vals[-1]], color=COLOR_UP if b_vals[-1] <= buy_th else COLOR_NAVY, s=46, zorder=5, edgecolor="#FFFFFF", linewidth=1.4)
-        # Annotation pill slightly inside right edge
-        y_ann = b_vals[-1] - 11.5 if b_vals[-1] > 78 else b_vals[-1] + 9.5
-        ax_b.annotate(
-            f"今日 {b_vals[-1]:.1f}%\n等权 {ew_ret:+.2f}%",
-            xy=(b_dates[-1], b_vals[-1]),
-            xytext=(b_dates[max(0, len(b_dates) - 18)], max(6.0, min(92.0, y_ann))),
-            fontsize=8.6,
-            fontweight="bold",
-            color=COLOR_NAVY,
-            ha="center",
-            va="center",
-            bbox={"boxstyle": "round,pad=0.32", "facecolor": "#FCFBF8", "edgecolor": COLOR_NAVY, "linewidth": 0.9},
-            arrowprops={"arrowstyle": "-", "color": COLOR_NAVY, "linewidth": 0.8},
+        ax_b.fill_between(b_dates, b_vals, 0, color=ACCENT, alpha=0.075, zorder=2)
+        ax_b.plot(b_dates, b_vals, color=ACCENT, linewidth=2.0, zorder=3)
+        latest_col = COLOR_UP if b_vals[-1] <= buy_th else ACCENT
+        ax_b.scatter([b_dates[-1]], [b_vals[-1]], color=latest_col, s=44, edgecolor=BG_CARD, linewidth=1.4, zorder=5)
+
+        # Clean pinned zone labels inside top/bottom corners away from the line
+        ax_b.text(
+            0.015,
+            0.94,
+            f"修复收割区 ≥{harvest_th:.0f}%",
+            transform=ax_b.transAxes,
+            fontproperties=_fp(size=7.0, weight="bold"),
+            color=COLOR_DOWN,
+            va="top",
+            ha="left",
+            bbox={"boxstyle": "round,pad=0.22", "facecolor": BG_CARD, "alpha": 0.88, "edgecolor": "none"},
             zorder=6,
         )
         ax_b.text(
-            b_dates[1],
-            buy_th - 3.5,
+            0.015,
+            0.04,
             f"冰点买入区 ≤{buy_th:.0f}%",
-            fontsize=7.9,
+            transform=ax_b.transAxes,
+            fontproperties=_fp(size=7.0, weight="bold"),
             color=COLOR_UP,
-            fontweight="bold",
-            va="top",
-            bbox={"facecolor": "#FFFFFF", "alpha": 0.80, "edgecolor": "none", "pad": 1.2},
-            zorder=4,
-        )
-        ax_b.text(
-            b_dates[1],
-            harvest_th + 3.5,
-            f"修复收割区 ≥{harvest_th:.0f}%",
-            fontsize=7.9,
-            color=COLOR_DOWN,
-            fontweight="bold",
             va="bottom",
-            bbox={"facecolor": "#FFFFFF", "alpha": 0.80, "edgecolor": "none", "pad": 1.2},
-            zorder=4,
+            ha="left",
+            bbox={"boxstyle": "round,pad=0.22", "facecolor": BG_CARD, "alpha": 0.88, "edgecolor": "none"},
+            zorder=6,
+        )
+
+        y_ann = b_vals[-1] - 18.0 if b_vals[-1] > 76 else b_vals[-1] + 15.0
+        ax_b.annotate(
+            f"今日 {b_vals[-1]:.1f}%\n等权 {ew_ret:+.2f}%",
+            xy=(b_dates[-1], b_vals[-1]),
+            xytext=(b_dates[max(0, len(b_dates) - 20)], max(10.0, min(88.0, y_ann))),
+            fontproperties=_fp(size=7.3, weight="bold"),
+            color=ACCENT_DARK,
+            ha="center",
+            va="center",
+            bbox={"boxstyle": "round,pad=0.30", "facecolor": BG_CARD, "edgecolor": ACCENT, "linewidth": 0.85},
+            arrowprops={"arrowstyle": "-", "color": ACCENT, "linewidth": 0.8},
+            zorder=7,
         )
 
     ax_b.set_ylim(0, 100)
-    ax_b.set_ylabel("占比 (%)", fontsize=8.6, color=TEXT_MUTED)
-    ax_b.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=4, maxticks=7))
+    ax_b.set_yticks([0, 12, 40, 60, 80, 100])
+    ax_b.yaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{int(v)}%"))
+    ax_b.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=4, maxticks=6))
     ax_b.xaxis.set_major_formatter(mdates.DateFormatter("%m-%d"))
-    ax_b.tick_params(axis="both", labelsize=8.4, colors=TEXT_MUTED)
-    ax_b.grid(axis="x", linestyle=":", linewidth=0.6, color="#E8E3D7", zorder=1)
+    ax_b.tick_params(axis="both", labelsize=7.3, colors=TEXT_MUTED)
+    for tl in ax_b.get_xticklabels() + ax_b.get_yticklabels():
+        tl.set_fontproperties(_fp(size=7.3))
+    ax_b.grid(axis="x", linestyle=":", linewidth=0.6, color=RULE_SOFT, zorder=1)
     for spine in ("top", "right"):
         ax_b.spines[spine].set_visible(False)
     ax_b.spines["left"].set_color(BORDER)
     ax_b.spines["bottom"].set_color(BORDER)
 
-    ax_b_bg.text(0.03, 0.915, "一、近 90 个交易日全主板站上 MA20 宽度走势", fontsize=11.5, fontweight="bold", color=TEXT_DARK, va="center")
-    ax_b_bg.text(0.97, 0.915, f"距冰点线 {pct_b_100 - buy_th:+.1f}pp", fontsize=8.9, color=TEXT_MUTED, va="center", ha="right")
+    # Band 5: Editorial 9-strategy performance ledger
+    ax_t = _make_card_ax(fig, total_h, y_ledger, h_ledger)
+    ax_t.text(0.22, h_ledger - 0.25, "二、9 套策略净值与收益总览", fontproperties=_fp(serif=True, size=11.4, weight="bold"), color=TEXT_DARK, va="center")
+    ax_t.text(card_w - 0.22, h_ledger - 0.25, "◆ 为小资金推荐组合", fontproperties=_fp(size=7.5, weight="bold"), color=ACCENT, va="center", ha="right")
 
-    # Bottom card: 9 strategies daily returns & NAV
-    ax_s_bg = fig.add_axes([0.03, 0.048, 0.94, 0.437])
-    ax_s_bg.set_axis_off()
-    ax_s_bg.add_patch(FancyBboxPatch((0, 0), 1, 1, boxstyle="round,pad=0,rounding_size=0.025", facecolor=BG_CARD, edgecolor=BORDER, linewidth=1.0))
+    y_hdr = h_ledger - 0.56
+    ax_t.plot([0.20, card_w - 0.20], [y_hdr + 0.12, y_hdr + 0.12], color=BORDER, linewidth=0.8)
+    ax_t.text(0.26, y_hdr, "策略组合", fontproperties=_fp(size=7.3, weight="bold"), color=TEXT_FAINT, va="center")
+    ax_t.text(card_w * 0.565, y_hdr, "今日涨跌", fontproperties=_fp(size=7.3, weight="bold"), color=TEXT_FAINT, va="center", ha="center")
+    ax_t.text(card_w * 0.775, y_hdr, "近 1 年", fontproperties=_fp(size=7.3, weight="bold"), color=TEXT_FAINT, va="center", ha="right")
+    ax_t.text(card_w - 0.22, y_hdr, "最新净值", fontproperties=_fp(size=7.3, weight="bold"), color=TEXT_FAINT, va="center", ha="right")
+    ax_t.plot([0.20, card_w - 0.20], [y_hdr - 0.12, y_hdr - 0.12], color=RULE_SOFT, linewidth=0.75)
 
-    ax_s = fig.add_axes([0.315, 0.095, 0.435, 0.325])
-    ax_s.set_facecolor(BG_CARD)
-
-    rows: list[tuple[str, float, float, bool]] = []
+    t_rows: list[tuple[str, float, float | None, float, bool]] = []
     for sid, sdata in strategies.items():
         lbl = M3_SHORT_LABELS.get(sid, str(sdata.get("title", sid))[:16])
         dr_pct = float(sdata.get("latest_daily_return") or 0.0) * 100.0
+        y1_raw = (sdata.get("period_returns") or {}).get("y1")
+        y1_pct = float(y1_raw) * 100.0 if y1_raw is not None else None
         nav = float(sdata.get("latest_nav") or 1.0)
         is_rec = sid in ("S14_10K_CB70_G30", "S14_5K_CB70_G30")
-        rows.append((lbl, dr_pct, nav, is_rec))
+        t_rows.append((lbl, dr_pct, y1_pct, nav, is_rec))
 
-    rows.sort(key=lambda x: x[1], reverse=True)
-    y_pos = list(range(len(rows)))[::-1]
-    labels = [r[0] for r in rows]
-    vals = [r[1] for r in rows]
-    navs = [r[2] for r in rows]
-    recs = [r[3] for r in rows]
-    colors = [_ret_color(v) for v in vals]
+    has_nonzero = max((abs(r[1]) for r in t_rows), default=0.0) > 0.05
+    if has_nonzero:
+        t_rows.sort(key=lambda x: (x[1], x[3]), reverse=True)
 
-    ax_s.barh(y_pos, vals, height=0.60, color=colors, edgecolor="none", alpha=0.9, zorder=3)
-    ax_s.axvline(0.0, color="#D0C9B8", linewidth=1.0, zorder=2)
-    ax_s.grid(axis="x", linestyle="--", linewidth=0.6, color="#E8E3D7", zorder=1)
+    row_top_in = 0.72
+    row_bot_in = 0.20
+    row_area_in = h_ledger - row_top_in - row_bot_in
+    n_rows = len(t_rows)
+    row_h_in = row_area_in / max(1, n_rows)
 
-    max_abs = max([abs(v) for v in vals] + [0.4])
-    x_lim = max_abs * 1.45
-    ax_s.set_xlim(-x_lim, x_lim)
-    ax_s.set_yticks(y_pos)
-    yt_labels = ax_s.set_yticklabels(labels, fontsize=9.2, color=TEXT_DARK)
-    for t_obj, is_rec in zip(yt_labels, recs):
+    for idx, (lbl, dr_pct, y1_pct, nav, is_rec) in enumerate(t_rows):
+        yc = h_ledger - row_top_in - (idx + 0.5) * row_h_in
         if is_rec:
-            t_obj.set_fontweight("bold")
-            t_obj.set_color(COLOR_NAVY)
-    ax_s.tick_params(axis="y", length=0, pad=8)
-    ax_s.tick_params(axis="x", labelsize=8.4, colors=TEXT_MUTED)
-    ax_s.set_xlabel("当日涨跌幅 (%)", fontsize=8.8, color=TEXT_MUTED, labelpad=4)
-    for spine in ("top", "right", "left"):
-        ax_s.spines[spine].set_visible(False)
-    ax_s.spines["bottom"].set_color(BORDER)
+            ax_t.add_patch(
+                Rectangle(
+                    (0.14, yc - row_h_in * 0.43),
+                    card_w - 0.28,
+                    row_h_in * 0.86,
+                    facecolor=BG_REC,
+                    edgecolor="#ECD5C5",
+                    linewidth=0.65,
+                )
+            )
+        if idx < n_rows - 1 and not is_rec:
+            ax_t.plot([0.22, card_w - 0.22], [yc - row_h_in * 0.5, yc - row_h_in * 0.5], color=RULE_SOFT, linewidth=0.6)
 
-    for y, v, nav, is_rec in zip(y_pos, vals, navs, recs):
-        if v >= 0:
-            ax_s.text(v + x_lim * 0.03, y, f"{v:+.2f}%", va="center", ha="left", fontsize=8.8, fontweight="bold", color=_ret_color(v))
-        else:
-            ax_s.text(v - x_lim * 0.03, y, f"{v:+.2f}%", va="center", ha="right", fontsize=8.8, fontweight="bold", color=_ret_color(v))
-        suffix = " · 推荐" if is_rec else ""
-        ax_s.text(
-            1.02,
-            y,
-            f"净值 {nav:.4f}{suffix}",
-            transform=ax_s.get_yaxis_transform(),
+        prefix = "◆ " if is_rec else ""
+        ax_t.text(
+            0.26,
+            yc,
+            f"{prefix}{lbl}",
+            fontproperties=_fp(size=8.1, weight="bold" if is_rec else "normal"),
+            color=ACCENT_DARK if is_rec else TEXT_DARK,
             va="center",
             ha="left",
-            fontsize=8.6,
-            fontweight="bold" if is_rec else "normal",
-            color=COLOR_NAVY if is_rec else TEXT_MUTED,
         )
 
-    ax_s_bg.text(0.03, 0.925, "二、M3 / S14 全 9 套策略当日涨跌与最新净值", fontsize=11.5, fontweight="bold", color=TEXT_DARK, va="center")
-    ax_s_bg.text(0.97, 0.925, "★ 为小资金推荐组合", fontsize=8.6, color=COLOR_NAVY, va="center", ha="right")
+        # Daily return pill centered strictly under the header
+        dr_col = _ret_color(dr_pct)
+        if has_nonzero and abs(dr_pct) > 0.005:
+            p_bg = PILL_ALERT_BG if dr_pct > 0 else PILL_OK_BG
+            p_tx = PILL_ALERT_TX if dr_pct > 0 else PILL_OK_TX
+            _draw_pill_in(ax_t, card_w * 0.565, yc, f"{dr_pct:+.2f}%", bg=p_bg, fg=p_tx, h=0.20, fontsize=7.5, min_w=0.72, pad_x=0.08, align="center")
+        else:
+            _draw_pill_in(ax_t, card_w * 0.565, yc, f"{dr_pct:+.2f}%", bg=PILL_NEUTRAL_BG, fg=PILL_NEUTRAL_TX, h=0.19, fontsize=7.4, min_w=0.68, pad_x=0.08, align="center")
 
-    fig.text(
-        0.5,
-        0.022,
-        "数据来源：沪深主板公开行情 · wangqiuquan.github.io/gv100-public/#m3（免VPN直连） · 仅作信号参考",
-        fontsize=8.2,
-        color=TEXT_MUTED,
-        ha="center",
-        va="center",
+        y1_txt = f"{y1_pct:+.1f}%" if y1_pct is not None else "--"
+        y1_col = _ret_color(y1_pct) if y1_pct is not None else TEXT_FAINT
+        ax_t.text(
+            card_w * 0.775,
+            yc,
+            y1_txt,
+            fontproperties=_fp(size=8.0, weight="bold" if is_rec else "normal"),
+            color=y1_col,
+            va="center",
+            ha="right",
+        )
+        ax_t.text(
+            card_w - 0.22,
+            yc,
+            f"{nav:.4f}",
+            fontproperties=_fp(serif=is_rec, size=8.3, weight="bold" if is_rec else "normal"),
+            color=dr_col if (has_nonzero and abs(dr_pct) > 0.05) else (ACCENT_DARK if is_rec else TEXT_DARK),
+            va="center",
+            ha="right",
+        )
+
+    _draw_colophon(
+        fig,
+        total_h,
+        y_footer,
+        h_footer,
+        "M3 & S14 SNIPER BRIEF  ·  wangqiuquan.github.io/gv100-public/#m3  ·  免VPN直连 · 仅作信号参考",
     )
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out_path, dpi=160, facecolor=BG_PAGE)
+    fig.savefig(out_path, dpi=DPI, facecolor=BG_PAGE)
     plt.close(fig)
     return out_path
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Render PNG daily notification cards for ETF & M3 pushes.")
+    parser = argparse.ArgumentParser(description="Render Claude Editorial Paper PNG briefs for ETF & M3 pushes.")
     parser.add_argument("--target", choices=("etf", "m3", "all"), default="all")
     parser.add_argument("--etf-snapshot", type=Path, default=GV100_SNAPSHOT_PATH)
     parser.add_argument("--m3-snapshot", type=Path, default=M3_SNAPSHOT_PATH)
+    parser.add_argument("--m3-signal", type=Path, default=M3_SIGNAL_PATH)
     parser.add_argument("--etf-out", type=Path, default=ETF_CARD_PATH)
     parser.add_argument("--m3-out", type=Path, default=M3_CARD_PATH)
     args = parser.parse_args()
 
+    m3_sig: dict[str, Any] | None = None
+    if args.m3_signal and args.m3_signal.is_file():
+        try:
+            m3_sig = json.loads(args.m3_signal.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            m3_sig = None
+
     if args.target in ("etf", "all"):
         etf_snap = json.loads(args.etf_snapshot.read_text(encoding="utf-8"))
-        out = render_etf_daily_card(etf_snap, args.etf_out)
+        out = render_etf_daily_card(etf_snap, args.etf_out, m3_signal=m3_sig)
         print(f"[render_charts] OK: {out} ({out.stat().st_size} bytes)", flush=True)
 
     if args.target in ("m3", "all"):
