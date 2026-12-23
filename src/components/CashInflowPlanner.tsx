@@ -766,7 +766,7 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
                         return (
                           <g key={t}>
                             <line x1={padL} x2={cw - padR} y1={yAt(tv)} y2={yAt(tv)} stroke="#ECE7DB" strokeWidth={1} />
-                            <text x={padL - 8} y={yAt(tv) + 4} textAnchor="end" fontSize={11} fill="#767063">
+                            <text x={padL - 8} y={yAt(tv) + 4} textAnchor="end" fontSize={11} fill="#86847C">
                               {tv >= 10000 ? `${(tv / 10000).toFixed(1)}万` : Math.round(tv)}
                             </text>
                           </g>
@@ -815,7 +815,7 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
                       {[0, 0.5, 1].map((t) => {
                         const idx = Math.round(t * (pts.length - 1));
                         return (
-                          <text key={t} x={xAt(idx)} y={ch - 6} textAnchor={t === 0 ? 'start' : t === 1 ? 'end' : 'middle'} fontSize={11} fill="#767063">
+                          <text key={t} x={xAt(idx)} y={ch - 6} textAnchor={t === 0 ? 'start' : t === 1 ? 'end' : 'middle'} fontSize={11} fill="#86847C">
                             {pts[idx].d}
                           </text>
                         );

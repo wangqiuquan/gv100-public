@@ -600,7 +600,7 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
                   return (
                     <g key={idx}>
                       <line x1={chartData.padL} x2={chartData.w - chartData.padR} y1={y} y2={y} stroke="#ECE7DB" strokeDasharray="3,3" />
-                      <text x={chartData.padL - 6} y={y + 4} textAnchor="end" fontSize="10" fill="#767063" className="tabular">
+                      <text x={chartData.padL - 6} y={y + 4} textAnchor="end" fontSize="10" fill="#86847C" className="tabular">
                         {fmtRatioPct(val, chartData.yTickDigits, true)}
                       </text>
                     </g>
@@ -685,7 +685,7 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
                       y={chartData.h - 8}
                       textAnchor={t === 0 ? 'start' : t === 1 ? 'end' : 'middle'}
                       fontSize="10"
-                      fill="#767063"
+                      fill="#86847C"
                       className="tabular"
                     >
                       {rangeKey === '1m' || rangeKey === '3m'

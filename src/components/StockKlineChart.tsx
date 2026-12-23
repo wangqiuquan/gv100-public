@@ -200,7 +200,7 @@ export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
             return (
               <g key={idx}>
                 <line x1={layout.padL} x2={layout.width - layout.padR} y1={y} y2={y} stroke="#ECE7DB" strokeDasharray="3,3" />
-                <text x={layout.padL - 6} y={y + 4} textAnchor="end" fontSize="10" fill="#767063" className="tabular">
+                <text x={layout.padL - 6} y={y + 4} textAnchor="end" fontSize="10" fill="#86847C" className="tabular">
                   {val.toFixed(2)}
                 </text>
               </g>
@@ -323,7 +323,7 @@ export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
               x2={layout.xAt(hoverIdx)}
               y1={layout.padT}
               y2={layout.volTop + layout.volH}
-              stroke="#767063"
+              stroke="#86847C"
               strokeWidth="0.9"
               strokeDasharray="3,3"
             />
@@ -337,7 +337,7 @@ export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
               y={layout.height - 6}
               textAnchor="middle"
               fontSize="10"
-              fill="#767063"
+              fill="#86847C"
               className="tabular"
             >
               {bars[idx][0].slice(2)}

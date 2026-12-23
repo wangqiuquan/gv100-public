@@ -274,7 +274,7 @@ export function FocusMonitorBoard({
                 return (
                   <g key={t}>
                     <line x1={padL} x2={w - padR} y1={yOf(tv)} y2={yOf(tv)} stroke="#ECE7DB" strokeWidth={1} />
-                    <text x={padL - 8} y={yOf(tv) + 4} textAnchor="end" fontSize={11} fill="#767063" className="tabular">
+                    <text x={padL - 8} y={yOf(tv) + 4} textAnchor="end" fontSize={11} fill="#86847C" className="tabular">
                       {fmtPct(tv, yTickDigits, true)}
                     </text>
                   </g>
@@ -341,7 +341,7 @@ export function FocusMonitorBoard({
                       y={h - 6}
                       textAnchor={t === 0 ? 'start' : t === 1 ? 'end' : 'middle'}
                       fontSize={11}
-                      fill="#767063"
+                      fill="#86847C"
                       className="tabular"
                     >
                       {plotCurve[i].d}

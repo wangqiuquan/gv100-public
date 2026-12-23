@@ -25,7 +25,7 @@ const SERIES_META: Array<{
   { key: 'R3', stratKey: 'R3_REGRESS_MOM', label: 'R3 25日回归动量', color: '#B83A2D' },
   { key: 'M50', stratKey: 'B_5050_M', label: '50/50 月度', color: '#C96442' },
   { key: 'Q50', stratKey: 'B_5050_Q', label: '50/50 季度', color: '#2D6A4F', dash: '5 3' },
-  { key: 'GRW', stratKey: 'B_GRW', label: '单买成长100', color: '#524B8A', dash: '2 2' },
+  { key: 'GRW', stratKey: 'B_GRW', label: '单买成长100', color: '#495878', dash: '2 2' },
   { key: 'VAL', stratKey: 'B_VAL', label: '单买价值100', color: '#A85B26', dash: '2 2' },
 ];
 
@@ -231,7 +231,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
           {yTicks.map((tv) => (
             <g key={tv}>
               <line x1={padL} x2={w - padR} y1={yOf(tv)} y2={yOf(tv)} stroke="#ECE7DB" strokeWidth={1} />
-              <text x={padL - 8} y={yOf(tv) + 4} textAnchor="end" fontSize={11} fill="#767063" className="tabular">
+              <text x={padL - 8} y={yOf(tv) + 4} textAnchor="end" fontSize={11} fill="#86847C" className="tabular">
                 {fmtPct(tv, yTickDigits, true)}
               </text>
             </g>
@@ -298,7 +298,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
                   y={h - 8}
                   textAnchor={t === 0 ? 'start' : t === 1 ? 'end' : 'middle'}
                   fontSize={11}
-                  fill="#767063"
+                  fill="#86847C"
                   className="tabular"
                 >
                   {chartPoints[i].d}
