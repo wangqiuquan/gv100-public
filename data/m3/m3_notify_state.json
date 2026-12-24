@@ -1,9 +1,9 @@
 {
   "channels": {
     "serverchan": {
-      "last_signal_id": "2026-12-23|HOLD_DEFENSIVE|B:|S:|R:|S10:HOLD_DEFENSIVE:|S5:HOLD_DEFENSIVE:",
-      "last_trade_date": "2026-12-23",
-      "last_sent_at": "2026-12-23T16:27:31+08:00",
+      "last_signal_id": "2026-12-24|HOLD_DEFENSIVE|B:|S:|R:|S10:HOLD_DEFENSIVE:|S5:HOLD_DEFENSIVE:",
+      "last_trade_date": "2026-12-24",
+      "last_sent_at": "2026-12-24T16:27:24+08:00",
       "last_status": "code=0"
     }
   }
