@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { BasisKey, PeriodReturns, SnapshotData, StrategyKey } from '../types';
 import type { M3SnapshotData } from '../m3Types';
+import type { P48SnapshotData } from '../p48Types';
 import { resolvePeriodReturns } from '../curveUtils';
 import { fmtPct, retTone } from '../format';
 
@@ -8,17 +9,19 @@ interface Props {
   data: SnapshotData;
   m3Data: M3SnapshotData | null;
   m3Error: string;
+  p48Data?: P48SnapshotData | null;
+  p48Error?: string;
   activeBasis: BasisKey;
   onSwitchBasis: (basis: BasisKey) => void;
-  onJumpToStrategy: (tab: 'gv100' | 'focus' | 'm3', strategyId: string) => void;
+  onJumpToStrategy: (tab: 'gv100' | 'focus' | 'm3' | 'p48', strategyId: string) => void;
 }
 
-type GroupFilter = 'all' | 'gv100' | 'focus' | 'm3';
+type GroupFilter = 'all' | 'gv100' | 'focus' | 'm3' | 'p48';
 type SortKey = 'd1' | 'm1' | 'm3' | 'y1' | 'all' | 'mdd';
 
 interface OverviewRow {
   uid: string;
-  tab: 'gv100' | 'focus' | 'm3';
+  tab: 'gv100' | 'focus' | 'm3' | 'p48';
   strategyId: string;
   groupLabel: string;
   groupBadgeClass: string;
@@ -66,6 +69,8 @@ export function DailyOverviewBoard({
   data,
   m3Data,
   m3Error,
+  p48Data,
+  p48Error,
   activeBasis,
   onSwitchBasis,
   onJumpToStrategy,
@@ -195,8 +200,50 @@ export function DailyOverviewBoard({
       }
     }
 
+    // 4. P48_1 low-vol dividend fortress (6 strategies, distinct from M3)
+    if (p48Data) {
+      for (const sid of p48Data.selected_strategies) {
+        const s = p48Data.strategies[sid];
+        if (!s) continue;
+        const mappedCurve = (s.curve || []).map(([d, nav]) => ({ d, nav }));
+        const resolved = resolvePeriodReturns(s.period_returns, mappedCurve);
+        const returns: PeriodReturns = {
+          ...resolved,
+          d1: resolved.d1 !== null ? resolved.d1 : (typeof s.latest_daily_return === 'number' && Number.isFinite(s.latest_daily_return) ? s.latest_daily_return : null),
+        };
+        const mdd = typeof s.metrics?.full?.mdd_pct === 'number' && Number.isFinite(s.metrics.full.mdd_pct)
+          ? s.metrics.full.mdd_pct / 100
+          : null;
+        let holdingChip = s.action?.label || '持有中';
+        if (s.held_stocks.length > 0) {
+          holdingChip = `持仓 ${s.held_stocks.length}只`;
+        } else if (s.action.queued_buys.length > 0) {
+          holdingChip = `明日买 ${s.action.queued_buys.length}只`;
+        } else if (Object.keys(s.target_weights || {}).length === 0) {
+          holdingChip = '空窗纯现金';
+        } else {
+          holdingChip = '空窗防守ETF';
+        }
+        const changedToday = s.action.code === 'ENTER_P48_FORTRESS' || s.action.code === 'ENTER_S14_RELAY' || s.action.code === 'EXIT_P48_POSITIONS';
+        rows.push({
+          uid: `p48:${sid}`,
+          tab: 'p48',
+          strategyId: sid,
+          groupLabel: '低波P48',
+          groupBadgeClass: 'p48',
+          title: s.title,
+          subtitle: `${s.group === 'small_10k' ? '1万2槽' : '标准8槽'} · ${s.badge}`,
+          latestDate: p48Data.meta.latest_trade_date,
+          returns,
+          mdd,
+          holdingChip,
+          changedToday,
+        });
+      }
+    }
+
     return rows;
-  }, [data, gvPack, activeBasis, m3Data]);
+  }, [data, gvPack, activeBasis, m3Data, p48Data]);
 
   const summary = useMemo(() => {
     let up = 0;
@@ -248,8 +295,9 @@ export function DailyOverviewBoard({
   }, [allRows, groupFilter, sortKey, sortDir]);
 
   const m3Count = m3Data ? allRows.filter((r) => r.tab === 'm3').length : 9;
+  const p48Count = p48Data ? allRows.filter((r) => r.tab === 'p48').length : 6;
   const sortArrow = (key: SortKey) => (sortKey === key ? (sortDir === 'desc' ? ' ↓' : ' ↑') : '');
-  const totalLabelCount = 3 + data.focus_strategies.length + m3Count;
+  const totalLabelCount = 3 + data.focus_strategies.length + m3Count + p48Count;
 
   return (
     <div className="overview-board">
@@ -258,7 +306,7 @@ export function DailyOverviewBoard({
           <div>
             <h2>全策略每日涨跌总览（{totalLabelCount}套）</h2>
             <p className="card-desc">
-              汇总成长×价值（3套）、实盘精选（{data.focus_strategies.length}套）、主板狙击（{m3Count}套）统一口径日/周/月/年收益，点击任意行直达详情
+              汇总成长×价值（3套）、实盘精选（{data.focus_strategies.length}套）、主板狙击M3（{m3Count}套）、独立低波股息P48（{p48Count}套）统一口径收益，点击任意行直达详情
             </p>
           </div>
           <div className="segmented compact" role="group" aria-label="成长价值口径切换">
@@ -335,7 +383,8 @@ export function DailyOverviewBoard({
               { id: 'all', label: `全部 ${totalLabelCount} 套` },
               { id: 'gv100', label: '成长×价值 3' },
               { id: 'focus', label: `实盘精选 ${data.focus_strategies.length}` },
-              { id: 'm3', label: `主板狙击 ${m3Count}` },
+              { id: 'm3', label: `主板狙击M3 ${m3Count}` },
+              { id: 'p48', label: `低波股息P48 ${p48Count}` },
             ] as Array<{ id: GroupFilter; label: string }>).map((g) => (
               <button
                 key={g.id}
@@ -374,6 +423,11 @@ export function DailyOverviewBoard({
           </div>
         )}
 
+        {p48Error && (groupFilter === 'all' || groupFilter === 'p48') && (
+          <div className="ref-strip diverged" style={{ marginBottom: 12 }}>
+            <span>独立 P48_1 低波股息快照加载失败：{p48Error}</span>
+          </div>
+        )}
         <div className="table-scroll-hint">← 左右滑动查看完整收益列 →</div>
         <div className="table-wrap">
           <table className="data-table overview-table">

@@ -2125,6 +2125,317 @@ body {
   color: var(--value);
 }
 
+.overview-grp-badge.p48 {
+  background: #E4F0E9;
+  color: #255B43;
+}
+
+/* ============================================================
+   Standalone P48_1 Low-Vol Dividend Fortress Board (#p48)
+   Pine editorial accent distinguishing P48 from M3 terracotta
+   ============================================================ */
+.p48-board {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.p48-hero {
+  border-top: 3px solid #2D6A4F;
+}
+
+.p48-hero-enter_p48_fortress,
+.p48-hero-enter_s14_relay {
+  background: linear-gradient(180deg, #FBFDFB 0%, #FCFBF8 100%);
+  border-color: #B8D4C5;
+}
+
+.p48-vs-m3-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  margin-bottom: 14px;
+  background: #F1F6F3;
+  border: 1px solid #CCE0D4;
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+.p48-identity-pill {
+  background: #2D6A4F;
+  color: #FCFBF8;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  letter-spacing: 0.02em;
+}
+
+.p48-mutex-note {
+  color: #255B43;
+  font-weight: 600;
+}
+
+.p48-mutex-status {
+  color: var(--ink-muted);
+  margin-left: auto;
+}
+
+.p48-hero-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(110px, 1fr));
+  gap: 10px;
+  min-width: 240px;
+}
+
+.p48-sum-item {
+  background: #F8FAF8;
+  border: 1px solid #E1EAE4;
+  border-radius: 10px;
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.p48-sum-item small {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.p48-sum-item strong {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.p48-gate-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.p48-gate-card {
+  border-radius: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  background: #F8F6F0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.p48-gate-card.is-ok {
+  background: #EAF3EE;
+  border-color: #B8D4C5;
+}
+
+.p48-gate-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.p48-gate-card.is-ok .p48-gate-head {
+  color: #255B43;
+}
+
+.p48-gate-dot {
+  font-weight: 700;
+}
+
+.p48-gate-val {
+  font-family: var(--font-serif);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.p48-gate-rule {
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+
+.p48-variant-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.p48-variant-card {
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.p48-variant-card:hover {
+  border-color: #2D6A4F;
+  transform: translateY(-1px);
+}
+
+.p48-variant-card.active {
+  border-color: #2D6A4F;
+  background: #F1F7F4;
+  box-shadow: 0 0 0 1px #2D6A4F inset;
+}
+
+.p48-variant-top {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.p48-variant-top strong {
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.p48-variant-badge {
+  align-self: flex-start;
+  font-size: 11px;
+  color: #255B43;
+  background: #E4F0E9;
+  padding: 1px 7px;
+  border-radius: 6px;
+  font-weight: 600;
+}
+
+.p48-variant-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.p48-variant-sub {
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+
+.p48-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.p48-chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.p48-chart-legend i {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+.p48-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.p48-cap-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.p48-plan-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.p48-seg-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.p48-year-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 6px;
+}
+
+.p48-year-cell {
+  background: #F8F6F0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.p48-year-cell small {
+  font-size: 10.5px;
+  color: var(--ink-faint);
+}
+
+.p48-year-cell strong {
+  font-size: 12.5px;
+}
+
+.p48-leg-tag {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.p48-leg-tag.p48 {
+  background: #E4F0E9;
+  color: #255B43;
+}
+
+.p48-leg-tag.s14 {
+  background: #FCECE9;
+  color: #A63226;
+}
+
+@media (max-width: 900px) {
+  .p48-gate-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .p48-variant-grid,
+  .p48-two-col {
+    grid-template-columns: 1fr;
+  }
+  .p48-mutex-status {
+    margin-left: 0;
+  }
+}
+
 .overview-name-cell {
   display: flex;
   flex-direction: column;

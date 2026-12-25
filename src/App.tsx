@@ -9,16 +9,18 @@ import { MarketRegimeStrip } from './components/MarketRegimeStrip';
 import { FocusMonitorBoard } from './components/FocusMonitorBoard';
 import { CashInflowPlanner } from './components/CashInflowPlanner';
 import { M3SniperBoard } from './components/M3SniperBoard';
+import { P48FortressBoard } from './components/P48FortressBoard';
 import { DailyOverviewBoard } from './components/DailyOverviewBoard';
 import { DisclaimerFooter } from './components/DisclaimerFooter';
 import type { M3KlineMap, M3SnapshotData } from './m3Types';
+import type { P48SnapshotData } from './p48Types';
 
-type MainTab = 'overview' | 'gv100' | 'focus' | 'm3' | 'planner';
+type MainTab = 'overview' | 'gv100' | 'focus' | 'm3' | 'p48' | 'planner';
 
 function readTabFromHash(): MainTab {
   if (typeof window === 'undefined') return 'gv100';
   const h = window.location.hash.replace(/^#/, '');
-  if (h === 'overview' || h === 'focus' || h === 'planner' || h === 'gv100' || h === 'm3') return h;
+  if (h === 'overview' || h === 'focus' || h === 'planner' || h === 'gv100' || h === 'm3' || h === 'p48') return h;
   return 'gv100';
 }
 
@@ -27,12 +29,16 @@ export function App() {
   const [m3Data, setM3Data] = useState<M3SnapshotData | null>(null);
   const [m3Klines, setM3Klines] = useState<M3KlineMap | null>(null);
   const [m3Error, setM3Error] = useState<string>('');
+  const [p48Data, setP48Data] = useState<P48SnapshotData | null>(null);
+  const [p48Klines, setP48Klines] = useState<M3KlineMap | null>(null);
+  const [p48Error, setP48Error] = useState<string>('');
   const [error, setError] = useState<string>('');
   const [mainTab, setMainTab] = useState<MainTab>(() => readTabFromHash());
   const [basis, setBasis] = useState<BasisKey>('etf_basis');
   const [plannerStrategyId, setPlannerStrategyId] = useState<string>('GV100_5050_M');
   const [focusStrategyId, setFocusStrategyId] = useState<string>('');
   const [m3StrategyId, setM3StrategyId] = useState<string>('');
+  const [p48StrategyId, setP48StrategyId] = useState<string>('');
 
   const selectMainTab = (tab: MainTab) => {
     setMainTab(tab);
@@ -47,11 +53,13 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const jumpToStrategy = (tab: 'gv100' | 'focus' | 'm3', strategyId: string) => {
+  const jumpToStrategy = (tab: 'gv100' | 'focus' | 'm3' | 'p48', strategyId: string) => {
     if (tab === 'focus') {
       setFocusStrategyId(strategyId);
     } else if (tab === 'm3') {
       setM3StrategyId(strategyId);
+    } else if (tab === 'p48') {
+      setP48StrategyId(strategyId);
     }
     selectMainTab(tab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -131,6 +139,53 @@ export function App() {
     };
   }, [mainTab, m3Klines]);
 
+  const needsP48Snapshot = mainTab === 'overview' || mainTab === 'p48';
+
+  useEffect(() => {
+    if (!needsP48Snapshot || p48Data) return;
+    let cancelled = false;
+    setP48Error('');
+    fetch('./data/p48-snapshot.json', { cache: 'no-store' })
+      .then((r) => {
+        if (!r.ok) throw new Error(`P48 snapshot HTTP ${r.status}`);
+        return r.json() as Promise<P48SnapshotData>;
+      })
+      .then((snap) => {
+        if (!cancelled) {
+          setP48Data(snap);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setP48Error(err instanceof Error ? err.message : 'P48 数据加载失败');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsP48Snapshot, p48Data]);
+
+  useEffect(() => {
+    if (mainTab !== 'p48' || p48Klines) return;
+    let cancelled = false;
+    fetch('./data/p48-klines.json', { cache: 'no-store' })
+      .then((r) => {
+        if (!r.ok) throw new Error(`P48 klines HTTP ${r.status}`);
+        return r.json() as Promise<M3KlineMap>;
+      })
+      .then((kl) => {
+        if (!cancelled) {
+          setP48Klines(kl);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          console.warn('P48 klines fetch failed:', err);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mainTab, p48Klines]);
+
   if (error) {
     return (
       <div className="page-shell">
@@ -189,7 +244,14 @@ export function App() {
               className={`nav-tab ${mainTab === 'm3' ? 'active' : ''}`}
               onClick={() => selectMainTab('m3')}
             >
-              主板狙击<span className="hide-mobile">（9套）</span>
+              主板狙击<span className="hide-mobile">（M3）</span>
+            </button>
+            <button
+              type="button"
+              className={`nav-tab ${mainTab === 'p48' ? 'active' : ''}`}
+              onClick={() => selectMainTab('p48')}
+            >
+              低波股息<span className="hide-mobile">（P48）</span>
             </button>
             <button
               type="button"
@@ -213,6 +275,8 @@ export function App() {
             data={data}
             m3Data={m3Data}
             m3Error={m3Error}
+            p48Data={p48Data}
+            p48Error={p48Error}
             activeBasis={basis}
             onSwitchBasis={setBasis}
             onJumpToStrategy={jumpToStrategy}
@@ -280,6 +344,14 @@ export function App() {
             <M3SniperBoard data={m3Data} klines={m3Klines} initialStrategyId={m3StrategyId} />
           ) : (
             <div className="loading-box">正在加载主板 M3 狙击策略与个股 K 线…</div>
+          )
+        ) : mainTab === 'p48' ? (
+          p48Error ? (
+            <div className="loading-box">P48 低波股息快照读取失败：{p48Error}</div>
+          ) : p48Data ? (
+            <P48FortressBoard data={p48Data} klines={p48Klines} initialStrategyId={p48StrategyId} />
+          ) : (
+            <div className="loading-box">正在加载独立 P48_1 低波股息堡垒策略与个股 K 线…</div>
           )
         ) : (
           <CashInflowPlanner

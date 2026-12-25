@@ -1,0 +1,1216 @@
+{
+  "as_of_date": "2026-12-25",
+  "last_ext_fin_date": "2026-12-07",
+  "last_div_date": "2026-12-25",
+  "strategies": {
+    "P48_10K_CB70_G30": {
+      "as_of_date": "2026-12-25",
+      "cash": 1166.09,
+      "held_stocks": [
+        {
+          "symbol": "sh.601601",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-28",
+          "signal_date": "2026-10-15",
+          "entry_date": "2026-10-16",
+          "entry_px": 29.4394,
+          "entry_fac": 1.408247,
+          "entry_hfq": 41.45796,
+          "mark_hfq": 44.980267,
+          "mark_raw": 31.9406,
+          "hold_days": 50,
+          "shares": 800,
+          "shares_left": 800,
+          "cost": 23557.65,
+          "received": 0.0,
+          "entry_ep": 0.20976,
+          "entry_div": 0.03914,
+          "entry_dist_ma20": -0.066,
+          "entry_vol20": 0.01589
+        },
+        {
+          "symbol": "sz.002532",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-19",
+          "signal_date": "2026-10-16",
+          "entry_date": "2026-10-19",
+          "entry_px": 11.5115,
+          "entry_fac": 2.142556,
+          "entry_hfq": 24.664038,
+          "mark_hfq": 22.006559,
+          "mark_raw": 10.2712,
+          "hold_days": 49,
+          "shares": 2000,
+          "shares_left": 2000,
+          "cost": 23028.99,
+          "received": 0.0,
+          "entry_ep": 0.15469,
+          "entry_div": 0.07391,
+          "entry_dist_ma20": -0.06871,
+          "entry_vol20": 0.02264
+        }
+      ],
+      "etf_held": {},
+      "etf_cost_basis": {
+        "USHJ518880": 0.0,
+        "USHJ511220": 0.0
+      },
+      "etf_last_mark": {
+        "USHJ518880": 8.472,
+        "USHJ511220": 10.269
+      },
+      "queued_sell_next": [],
+      "queued_buy_next": [],
+      "queued_etf_target_next": null,
+      "cur_campaign": {
+        "start_date": "2026-10-16",
+        "start_nav": 47752.73,
+        "n_trades": 0,
+        "realized_pnl": 0.0,
+        "holding_bars": 51
+      },
+      "forward_nav_points": [
+        [
+          "2026-12-08",
+          4.93972
+        ],
+        [
+          "2026-12-09",
+          4.91641
+        ],
+        [
+          "2026-12-10",
+          4.91334
+        ],
+        [
+          "2026-12-11",
+          4.84323
+        ],
+        [
+          "2026-12-14",
+          4.88014
+        ],
+        [
+          "2026-12-15",
+          4.7488
+        ],
+        [
+          "2026-12-16",
+          4.74422
+        ],
+        [
+          "2026-12-17",
+          4.78566
+        ],
+        [
+          "2026-12-18",
+          4.76429
+        ],
+        [
+          "2026-12-21",
+          4.75242
+        ],
+        [
+          "2026-12-22",
+          4.76741
+        ],
+        [
+          "2026-12-23",
+          4.77299
+        ],
+        [
+          "2026-12-24",
+          4.6896
+        ],
+        [
+          "2026-12-25",
+          4.7261
+        ]
+      ],
+      "forward_closed_trades": [],
+      "forward_closed_campaigns": [],
+      "forward_macro_points": [
+        [
+          "2026-12-08",
+          0.5025,
+          0.0833,
+          0.2084,
+          117.6147,
+          127.2126,
+          3.065
+        ],
+        [
+          "2026-12-09",
+          0.4087,
+          0.0833,
+          0.1916,
+          116.3237,
+          127.0433,
+          -1.098
+        ],
+        [
+          "2026-12-10",
+          0.6186,
+          0.0833,
+          0.2231,
+          117.9838,
+          126.8856,
+          1.427
+        ],
+        [
+          "2026-12-11",
+          0.7316,
+          0.0833,
+          0.242,
+          118.6145,
+          126.7438,
+          0.535
+        ],
+        [
+          "2026-12-14",
+          0.8256,
+          0.0833,
+          0.2816,
+          119.6704,
+          126.6193,
+          0.89
+        ],
+        [
+          "2026-12-15",
+          0.7966,
+          0.0833,
+          0.2735,
+          119.058,
+          126.4816,
+          -0.512
+        ],
+        [
+          "2026-12-16",
+          0.7135,
+          0.0833,
+          0.2478,
+          117.9229,
+          126.336,
+          -0.953
+        ],
+        [
+          "2026-12-17",
+          0.6891,
+          0.0833,
+          0.2515,
+          117.8631,
+          126.2065,
+          -0.051
+        ],
+        [
+          "2026-12-18",
+          0.6265,
+          0.0833,
+          0.2515,
+          117.4982,
+          126.0882,
+          -0.31
+        ],
+        [
+          "2026-12-21",
+          0.7553,
+          0.0833,
+          0.2988,
+          119.4391,
+          126.0131,
+          1.652
+        ],
+        [
+          "2026-12-22",
+          0.6137,
+          0.0833,
+          0.2825,
+          118.0033,
+          125.9261,
+          -1.202
+        ],
+        [
+          "2026-12-23",
+          0.4032,
+          0.0917,
+          0.2506,
+          115.8221,
+          125.8169,
+          -1.848
+        ],
+        [
+          "2026-12-24",
+          0.354,
+          0.1678,
+          0.2636,
+          115.8821,
+          125.6849,
+          0.052
+        ],
+        [
+          "2026-12-25",
+          0.2487,
+          0.2265,
+          0.2235,
+          112.8624,
+          125.5293,
+          -2.606
+        ]
+      ],
+      "etf_realized_pnl": 0.0,
+      "last_exit_dates": {}
+    },
+    "P48_10K_RELAY_CB70_G30": {
+      "as_of_date": "2026-12-25",
+      "cash": 2741.68,
+      "held_stocks": [
+        {
+          "symbol": "sh.601601",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-28",
+          "signal_date": "2026-10-15",
+          "entry_date": "2026-10-16",
+          "entry_px": 29.4394,
+          "entry_fac": 1.408247,
+          "entry_hfq": 41.45796,
+          "mark_hfq": 44.980267,
+          "mark_raw": 31.9406,
+          "hold_days": 50,
+          "shares": 1300,
+          "shares_left": 1300,
+          "cost": 38281.18,
+          "received": 0.0,
+          "entry_ep": 0.20976,
+          "entry_div": 0.03914,
+          "entry_dist_ma20": -0.066,
+          "entry_vol20": 0.01589
+        },
+        {
+          "symbol": "sz.002532",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-19",
+          "signal_date": "2026-10-16",
+          "entry_date": "2026-10-19",
+          "entry_px": 11.5115,
+          "entry_fac": 2.142556,
+          "entry_hfq": 24.664038,
+          "mark_hfq": 22.006559,
+          "mark_raw": 10.2712,
+          "hold_days": 49,
+          "shares": 3400,
+          "shares_left": 3400,
+          "cost": 39149.28,
+          "received": 0.0,
+          "entry_ep": 0.15469,
+          "entry_div": 0.07391,
+          "entry_dist_ma20": -0.06871,
+          "entry_vol20": 0.02264
+        }
+      ],
+      "etf_held": {},
+      "etf_cost_basis": {
+        "USHJ518880": 0.0,
+        "USHJ511220": 0.0
+      },
+      "etf_last_mark": {
+        "USHJ518880": 8.472,
+        "USHJ511220": 10.269
+      },
+      "queued_sell_next": [],
+      "queued_buy_next": [],
+      "queued_etf_target_next": null,
+      "cur_campaign": {
+        "start_date": "2026-10-16",
+        "start_nav": 80172.14,
+        "n_trades": 0,
+        "realized_pnl": 0.0,
+        "holding_bars": 51
+      },
+      "forward_nav_points": [
+        [
+          "2026-12-08",
+          8.27091
+        ],
+        [
+          "2026-12-09",
+          8.23335
+        ],
+        [
+          "2026-12-10",
+          8.2265
+        ],
+        [
+          "2026-12-11",
+          8.1093
+        ],
+        [
+          "2026-12-14",
+          8.17224
+        ],
+        [
+          "2026-12-15",
+          7.95943
+        ],
+        [
+          "2026-12-16",
+          7.95152
+        ],
+        [
+          "2026-12-17",
+          8.02089
+        ],
+        [
+          "2026-12-18",
+          7.98739
+        ],
+        [
+          "2026-12-21",
+          7.96764
+        ],
+        [
+          "2026-12-22",
+          7.99216
+        ],
+        [
+          "2026-12-23",
+          7.99982
+        ],
+        [
+          "2026-12-24",
+          7.86121
+        ],
+        [
+          "2026-12-25",
+          7.91865
+        ]
+      ],
+      "forward_closed_trades": [],
+      "forward_closed_campaigns": [],
+      "forward_macro_points": [],
+      "etf_realized_pnl": 0.0,
+      "last_exit_dates": {}
+    },
+    "P48_10K_CASH": {
+      "as_of_date": "2026-12-25",
+      "cash": 3061.71,
+      "held_stocks": [
+        {
+          "symbol": "sh.601601",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-28",
+          "signal_date": "2026-10-15",
+          "entry_date": "2026-10-16",
+          "entry_px": 29.4394,
+          "entry_fac": 1.408247,
+          "entry_hfq": 41.45796,
+          "mark_hfq": 44.980267,
+          "mark_raw": 31.9406,
+          "hold_days": 50,
+          "shares": 600,
+          "shares_left": 600,
+          "cost": 17668.24,
+          "received": 0.0,
+          "entry_ep": 0.20976,
+          "entry_div": 0.03914,
+          "entry_dist_ma20": -0.066,
+          "entry_vol20": 0.01589
+        },
+        {
+          "symbol": "sz.002532",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-19",
+          "signal_date": "2026-10-16",
+          "entry_date": "2026-10-19",
+          "entry_px": 11.5115,
+          "entry_fac": 2.142556,
+          "entry_hfq": 24.664038,
+          "mark_hfq": 22.006559,
+          "mark_raw": 10.2712,
+          "hold_days": 49,
+          "shares": 1700,
+          "shares_left": 1700,
+          "cost": 19574.64,
+          "received": 0.0,
+          "entry_ep": 0.15469,
+          "entry_div": 0.07391,
+          "entry_dist_ma20": -0.06871,
+          "entry_vol20": 0.02264
+        }
+      ],
+      "etf_held": {},
+      "etf_cost_basis": {},
+      "etf_last_mark": {},
+      "queued_sell_next": [],
+      "queued_buy_next": [],
+      "queued_etf_target_next": null,
+      "cur_campaign": {
+        "start_date": "2026-10-16",
+        "start_nav": 40304.58,
+        "n_trades": 0,
+        "realized_pnl": 0.0,
+        "holding_bars": 51
+      },
+      "forward_nav_points": [
+        [
+          "2026-12-08",
+          4.13576
+        ],
+        [
+          "2026-12-09",
+          4.11869
+        ],
+        [
+          "2026-12-10",
+          4.11391
+        ],
+        [
+          "2026-12-11",
+          4.05697
+        ],
+        [
+          "2026-12-14",
+          4.08859
+        ],
+        [
+          "2026-12-15",
+          3.99092
+        ],
+        [
+          "2026-12-16",
+          3.98686
+        ],
+        [
+          "2026-12-17",
+          4.02063
+        ],
+        [
+          "2026-12-18",
+          4.00626
+        ],
+        [
+          "2026-12-21",
+          3.99674
+        ],
+        [
+          "2026-12-22",
+          4.00819
+        ],
+        [
+          "2026-12-23",
+          4.01051
+        ],
+        [
+          "2026-12-24",
+          3.94382
+        ],
+        [
+          "2026-12-25",
+          3.96871
+        ]
+      ],
+      "forward_closed_trades": [],
+      "forward_closed_campaigns": [],
+      "forward_macro_points": [],
+      "etf_realized_pnl": 0.0,
+      "last_exit_dates": {}
+    },
+    "P48_STD_B70_G30": {
+      "as_of_date": "2026-12-25",
+      "cash": 770827.04,
+      "held_stocks": [
+        {
+          "symbol": "sh.601601",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-28",
+          "signal_date": "2026-10-15",
+          "entry_date": "2026-10-16",
+          "entry_px": 29.4394,
+          "entry_fac": 1.408247,
+          "entry_hfq": 41.45796,
+          "mark_hfq": 44.980267,
+          "mark_raw": 31.9406,
+          "hold_days": 50,
+          "shares": 12600,
+          "shares_left": 12600,
+          "cost": 371033.01,
+          "received": 0.0,
+          "entry_ep": 0.20976,
+          "entry_div": 0.03914,
+          "entry_dist_ma20": -0.066,
+          "entry_vol20": 0.01589
+        },
+        {
+          "symbol": "sz.002532",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-19",
+          "signal_date": "2026-10-16",
+          "entry_date": "2026-10-19",
+          "entry_px": 11.5115,
+          "entry_fac": 2.142556,
+          "entry_hfq": 24.664038,
+          "mark_hfq": 22.006559,
+          "mark_raw": 10.2712,
+          "hold_days": 49,
+          "shares": 32400,
+          "shares_left": 32400,
+          "cost": 373069.57,
+          "received": 0.0,
+          "entry_ep": 0.15469,
+          "entry_div": 0.07391,
+          "entry_dist_ma20": -0.06871,
+          "entry_vol20": 0.02264
+        },
+        {
+          "symbol": "sh.600710",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-28",
+          "signal_date": "2026-10-16",
+          "entry_date": "2026-10-19",
+          "entry_px": 10.4705,
+          "entry_fac": 1.344373,
+          "entry_hfq": 14.076207,
+          "mark_hfq": 16.716394,
+          "mark_raw": 12.4343,
+          "hold_days": 49,
+          "shares": 35600,
+          "shares_left": 35600,
+          "cost": 372845.29,
+          "received": 0.0,
+          "entry_ep": 0.10153,
+          "entry_div": 0.03975,
+          "entry_dist_ma20": -0.06981,
+          "entry_vol20": 0.01787
+        },
+        {
+          "symbol": "sh.601336",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-27",
+          "signal_date": "2026-10-19",
+          "entry_date": "2026-10-20",
+          "entry_px": 52.5425,
+          "entry_fac": 1.328467,
+          "entry_hfq": 69.800954,
+          "mark_hfq": 69.199387,
+          "mark_raw": 52.0897,
+          "hold_days": 48,
+          "shares": 7100,
+          "shares_left": 7100,
+          "cost": 373148.68,
+          "received": 0.0,
+          "entry_ep": 0.26832,
+          "entry_div": 0.05181,
+          "entry_dist_ma20": -0.06335,
+          "entry_vol20": 0.01304
+        },
+        {
+          "symbol": "sz.000338",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-28",
+          "signal_date": "2026-10-23",
+          "entry_date": "2026-10-26",
+          "entry_px": 21.4114,
+          "entry_fac": 2.84036,
+          "entry_hfq": 60.816063,
+          "mark_hfq": 53.175644,
+          "mark_raw": 18.7214,
+          "hold_days": 44,
+          "shares": 17100,
+          "shares_left": 17100,
+          "cost": 366229.95,
+          "received": 0.0,
+          "entry_ep": 0.07985,
+          "entry_div": 0.05812,
+          "entry_dist_ma20": -0.0775,
+          "entry_vol20": 0.02442
+        },
+        {
+          "symbol": "sh.600479",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-10-28",
+          "signal_date": "2026-10-28",
+          "entry_date": "2026-10-29",
+          "entry_px": 10.5005,
+          "entry_fac": 1.879082,
+          "entry_hfq": 19.731286,
+          "mark_hfq": 20.777124,
+          "mark_raw": 11.0571,
+          "hold_days": 41,
+          "shares": 35100,
+          "shares_left": 35100,
+          "cost": 368663.02,
+          "received": 0.0,
+          "entry_ep": 0.06545,
+          "entry_div": 0.05338,
+          "entry_dist_ma20": -0.07829,
+          "entry_vol20": 0.02394
+        }
+      ],
+      "etf_held": {},
+      "etf_cost_basis": {
+        "USHJ511010": 0.0,
+        "USHJ518880": 0.0
+      },
+      "etf_last_mark": {
+        "USHJ511010": 146.2582,
+        "USHJ518880": 8.472
+      },
+      "queued_sell_next": [],
+      "queued_buy_next": [],
+      "queued_etf_target_next": null,
+      "cur_campaign": {
+        "start_date": "2026-10-16",
+        "start_nav": 2989588.18,
+        "n_trades": 2,
+        "realized_pnl": 6228.3862160200515,
+        "holding_bars": 51
+      },
+      "forward_nav_points": [
+        [
+          "2026-12-08",
+          3.0204
+        ],
+        [
+          "2026-12-09",
+          2.99623
+        ],
+        [
+          "2026-12-10",
+          3.02721
+        ],
+        [
+          "2026-12-11",
+          3.01514
+        ],
+        [
+          "2026-12-14",
+          3.07003
+        ],
+        [
+          "2026-12-15",
+          3.04103
+        ],
+        [
+          "2026-12-16",
+          3.03101
+        ],
+        [
+          "2026-12-17",
+          3.0523
+        ],
+        [
+          "2026-12-18",
+          3.046
+        ],
+        [
+          "2026-12-21",
+          3.03347
+        ],
+        [
+          "2026-12-22",
+          3.03704
+        ],
+        [
+          "2026-12-23",
+          3.04832
+        ],
+        [
+          "2026-12-24",
+          3.02514
+        ],
+        [
+          "2026-12-25",
+          3.0268
+        ]
+      ],
+      "forward_closed_trades": [
+        {
+          "symbol": "sz.002345",
+          "name": "潮宏基",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-27",
+          "signal_date": "2026-10-27",
+          "entry_date": "2026-10-28",
+          "exit_date": "2026-12-15",
+          "entry_px": 7.778,
+          "exit_px": 9.429,
+          "hold_days": 33,
+          "net_ret_pct": 21.1,
+          "net_pnl": 77985.22,
+          "reason": "VAL_TARGET_22",
+          "kline_key": "sz.002345|2026-10-28|2026-12-15"
+        }
+      ],
+      "forward_closed_campaigns": [],
+      "forward_macro_points": [],
+      "etf_realized_pnl": 0.0,
+      "last_exit_dates": {
+        "sz.002558": "2026-11-23",
+        "sz.002345": "2026-12-15"
+      }
+    },
+    "P48_STD_B50_G25_N25": {
+      "as_of_date": "2026-12-25",
+      "cash": 786436.0,
+      "held_stocks": [
+        {
+          "symbol": "sh.601601",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-28",
+          "signal_date": "2026-10-15",
+          "entry_date": "2026-10-16",
+          "entry_px": 29.4394,
+          "entry_fac": 1.408247,
+          "entry_hfq": 41.45796,
+          "mark_hfq": 44.980267,
+          "mark_raw": 31.9406,
+          "hold_days": 50,
+          "shares": 12900,
+          "shares_left": 12900,
+          "cost": 379867.13,
+          "received": 0.0,
+          "entry_ep": 0.20976,
+          "entry_div": 0.03914,
+          "entry_dist_ma20": -0.066,
+          "entry_vol20": 0.01589
+        },
+        {
+          "symbol": "sz.002532",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-19",
+          "signal_date": "2026-10-16",
+          "entry_date": "2026-10-19",
+          "entry_px": 11.5115,
+          "entry_fac": 2.142556,
+          "entry_hfq": 24.664038,
+          "mark_hfq": 22.006559,
+          "mark_raw": 10.2712,
+          "hold_days": 49,
+          "shares": 33100,
+          "shares_left": 33100,
+          "cost": 381129.72,
+          "received": 0.0,
+          "entry_ep": 0.15469,
+          "entry_div": 0.07391,
+          "entry_dist_ma20": -0.06871,
+          "entry_vol20": 0.02264
+        },
+        {
+          "symbol": "sh.600710",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-28",
+          "signal_date": "2026-10-16",
+          "entry_date": "2026-10-19",
+          "entry_px": 10.4705,
+          "entry_fac": 1.344373,
+          "entry_hfq": 14.076207,
+          "mark_hfq": 16.716394,
+          "mark_raw": 12.4343,
+          "hold_days": 49,
+          "shares": 36400,
+          "shares_left": 36400,
+          "cost": 381223.84,
+          "received": 0.0,
+          "entry_ep": 0.10153,
+          "entry_div": 0.03975,
+          "entry_dist_ma20": -0.06981,
+          "entry_vol20": 0.01787
+        },
+        {
+          "symbol": "sh.601336",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-27",
+          "signal_date": "2026-10-19",
+          "entry_date": "2026-10-20",
+          "entry_px": 52.5425,
+          "entry_fac": 1.328467,
+          "entry_hfq": 69.800954,
+          "mark_hfq": 69.199387,
+          "mark_raw": 52.0897,
+          "hold_days": 48,
+          "shares": 7200,
+          "shares_left": 7200,
+          "cost": 378404.3,
+          "received": 0.0,
+          "entry_ep": 0.26832,
+          "entry_div": 0.05181,
+          "entry_dist_ma20": -0.06335,
+          "entry_vol20": 0.01304
+        },
+        {
+          "symbol": "sz.000338",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-28",
+          "signal_date": "2026-10-23",
+          "entry_date": "2026-10-26",
+          "entry_px": 21.4114,
+          "entry_fac": 2.84036,
+          "entry_hfq": 60.816063,
+          "mark_hfq": 53.175644,
+          "mark_raw": 18.7214,
+          "hold_days": 44,
+          "shares": 17500,
+          "shares_left": 17500,
+          "cost": 374796.74,
+          "received": 0.0,
+          "entry_ep": 0.07985,
+          "entry_div": 0.05812,
+          "entry_dist_ma20": -0.0775,
+          "entry_vol20": 0.02442
+        },
+        {
+          "symbol": "sh.600479",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-10-28",
+          "signal_date": "2026-10-28",
+          "entry_date": "2026-10-29",
+          "entry_px": 10.5005,
+          "entry_fac": 1.879082,
+          "entry_hfq": 19.731286,
+          "mark_hfq": 20.777124,
+          "mark_raw": 11.0571,
+          "hold_days": 41,
+          "shares": 35800,
+          "shares_left": 35800,
+          "cost": 376015.27,
+          "received": 0.0,
+          "entry_ep": 0.06545,
+          "entry_div": 0.05338,
+          "entry_dist_ma20": -0.07829,
+          "entry_vol20": 0.02394
+        }
+      ],
+      "etf_held": {},
+      "etf_cost_basis": {
+        "USHJ511010": 0.0,
+        "USHJ518880": 0.0,
+        "USHJ513100": 0.0
+      },
+      "etf_last_mark": {
+        "USHJ511010": 146.2582,
+        "USHJ518880": 8.472,
+        "USHJ513100": 11.605
+      },
+      "queued_sell_next": [],
+      "queued_buy_next": [],
+      "queued_etf_target_next": null,
+      "cur_campaign": {
+        "start_date": "2026-10-16",
+        "start_nav": 3051225.94,
+        "n_trades": 2,
+        "realized_pnl": 6647.052452146847,
+        "holding_bars": 51
+      },
+      "forward_nav_points": [
+        [
+          "2026-12-08",
+          3.08306
+        ],
+        [
+          "2026-12-09",
+          3.0584
+        ],
+        [
+          "2026-12-10",
+          3.09005
+        ],
+        [
+          "2026-12-11",
+          3.0777
+        ],
+        [
+          "2026-12-14",
+          3.13373
+        ],
+        [
+          "2026-12-15",
+          3.10412
+        ],
+        [
+          "2026-12-16",
+          3.09388
+        ],
+        [
+          "2026-12-17",
+          3.1156
+        ],
+        [
+          "2026-12-18",
+          3.10916
+        ],
+        [
+          "2026-12-21",
+          3.09637
+        ],
+        [
+          "2026-12-22",
+          3.10001
+        ],
+        [
+          "2026-12-23",
+          3.11153
+        ],
+        [
+          "2026-12-24",
+          3.08787
+        ],
+        [
+          "2026-12-25",
+          3.08957
+        ]
+      ],
+      "forward_closed_trades": [
+        {
+          "symbol": "sz.002345",
+          "name": "潮宏基",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-27",
+          "signal_date": "2026-10-27",
+          "entry_date": "2026-10-28",
+          "exit_date": "2026-12-15",
+          "entry_px": 7.778,
+          "exit_px": 9.429,
+          "hold_days": 33,
+          "net_ret_pct": 21.1,
+          "net_pnl": 79627.01,
+          "reason": "VAL_TARGET_22",
+          "kline_key": "sz.002345|2026-10-28|2026-12-15"
+        }
+      ],
+      "forward_closed_campaigns": [],
+      "forward_macro_points": [],
+      "etf_realized_pnl": 0.0,
+      "last_exit_dates": {
+        "sz.002558": "2026-11-23",
+        "sz.002345": "2026-12-15"
+      }
+    },
+    "P48_STD_CASH": {
+      "as_of_date": "2026-12-25",
+      "cash": 638001.26,
+      "held_stocks": [
+        {
+          "symbol": "sh.601601",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-28",
+          "signal_date": "2026-10-15",
+          "entry_date": "2026-10-16",
+          "entry_px": 29.4394,
+          "entry_fac": 1.408247,
+          "entry_hfq": 41.45796,
+          "mark_hfq": 44.980267,
+          "mark_raw": 31.9406,
+          "hold_days": 50,
+          "shares": 10400,
+          "shares_left": 10400,
+          "cost": 306249.47,
+          "received": 0.0,
+          "entry_ep": 0.20976,
+          "entry_div": 0.03914,
+          "entry_dist_ma20": -0.066,
+          "entry_vol20": 0.01589
+        },
+        {
+          "symbol": "sz.002532",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-19",
+          "signal_date": "2026-10-16",
+          "entry_date": "2026-10-19",
+          "entry_px": 11.5115,
+          "entry_fac": 2.142556,
+          "entry_hfq": 24.664038,
+          "mark_hfq": 22.006559,
+          "mark_raw": 10.2712,
+          "hold_days": 49,
+          "shares": 26700,
+          "shares_left": 26700,
+          "cost": 307436.96,
+          "received": 0.0,
+          "entry_ep": 0.15469,
+          "entry_div": 0.07391,
+          "entry_dist_ma20": -0.06871,
+          "entry_vol20": 0.02264
+        },
+        {
+          "symbol": "sh.600710",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-28",
+          "signal_date": "2026-10-16",
+          "entry_date": "2026-10-19",
+          "entry_px": 10.4705,
+          "entry_fac": 1.344373,
+          "entry_hfq": 14.076207,
+          "mark_hfq": 16.716394,
+          "mark_raw": 12.4343,
+          "hold_days": 49,
+          "shares": 29400,
+          "shares_left": 29400,
+          "cost": 307911.56,
+          "received": 0.0,
+          "entry_ep": 0.10153,
+          "entry_div": 0.03975,
+          "entry_dist_ma20": -0.06981,
+          "entry_vol20": 0.01787
+        },
+        {
+          "symbol": "sh.601336",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-27",
+          "signal_date": "2026-10-19",
+          "entry_date": "2026-10-20",
+          "entry_px": 52.5425,
+          "entry_fac": 1.328467,
+          "entry_hfq": 69.800954,
+          "mark_hfq": 69.199387,
+          "mark_raw": 52.0897,
+          "hold_days": 48,
+          "shares": 5800,
+          "shares_left": 5800,
+          "cost": 304825.69,
+          "received": 0.0,
+          "entry_ep": 0.26832,
+          "entry_div": 0.05181,
+          "entry_dist_ma20": -0.06335,
+          "entry_vol20": 0.01304
+        },
+        {
+          "symbol": "sz.000338",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-28",
+          "signal_date": "2026-10-23",
+          "entry_date": "2026-10-26",
+          "entry_px": 21.4114,
+          "entry_fac": 2.84036,
+          "entry_hfq": 60.816063,
+          "mark_hfq": 53.175644,
+          "mark_raw": 18.7214,
+          "hold_days": 44,
+          "shares": 14100,
+          "shares_left": 14100,
+          "cost": 301979.08,
+          "received": 0.0,
+          "entry_ep": 0.07985,
+          "entry_div": 0.05812,
+          "entry_dist_ma20": -0.0775,
+          "entry_vol20": 0.02442
+        },
+        {
+          "symbol": "sh.600479",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-10-28",
+          "signal_date": "2026-10-28",
+          "entry_date": "2026-10-29",
+          "entry_px": 10.5005,
+          "entry_fac": 1.879082,
+          "entry_hfq": 19.731286,
+          "mark_hfq": 20.777124,
+          "mark_raw": 11.0571,
+          "hold_days": 41,
+          "shares": 29000,
+          "shares_left": 29000,
+          "cost": 304593.38,
+          "received": 0.0,
+          "entry_ep": 0.06545,
+          "entry_div": 0.05338,
+          "entry_dist_ma20": -0.07829,
+          "entry_vol20": 0.02394
+        }
+      ],
+      "etf_held": {},
+      "etf_cost_basis": {},
+      "etf_last_mark": {},
+      "queued_sell_next": [],
+      "queued_buy_next": [],
+      "queued_etf_target_next": null,
+      "cur_campaign": {
+        "start_date": "2026-10-16",
+        "start_nav": 2465756.92,
+        "n_trades": 2,
+        "realized_pnl": 5240.4904561681615,
+        "holding_bars": 51
+      },
+      "forward_nav_points": [
+        [
+          "2026-12-08",
+          2.49139
+        ],
+        [
+          "2026-12-09",
+          2.47147
+        ],
+        [
+          "2026-12-10",
+          2.49706
+        ],
+        [
+          "2026-12-11",
+          2.48715
+        ],
+        [
+          "2026-12-14",
+          2.53241
+        ],
+        [
+          "2026-12-15",
+          2.50851
+        ],
+        [
+          "2026-12-16",
+          2.50023
+        ],
+        [
+          "2026-12-17",
+          2.51776
+        ],
+        [
+          "2026-12-18",
+          2.51257
+        ],
+        [
+          "2026-12-21",
+          2.50224
+        ],
+        [
+          "2026-12-22",
+          2.50518
+        ],
+        [
+          "2026-12-23",
+          2.51449
+        ],
+        [
+          "2026-12-24",
+          2.4954
+        ],
+        [
+          "2026-12-25",
+          2.49674
+        ]
+      ],
+      "forward_closed_trades": [
+        {
+          "symbol": "sz.002345",
+          "name": "潮宏基",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-27",
+          "signal_date": "2026-10-27",
+          "entry_date": "2026-10-28",
+          "exit_date": "2026-12-15",
+          "entry_px": 7.778,
+          "exit_px": 9.429,
+          "hold_days": 33,
+          "net_ret_pct": 21.1,
+          "net_pnl": 64358.33,
+          "reason": "VAL_TARGET_22",
+          "kline_key": "sz.002345|2026-10-28|2026-12-15"
+        }
+      ],
+      "forward_closed_campaigns": [],
+      "forward_macro_points": [],
+      "etf_realized_pnl": 0.0,
+      "last_exit_dates": {
+        "sz.002558": "2026-11-23",
+        "sz.002345": "2026-12-15"
+      }
+    }
+  }
+}
