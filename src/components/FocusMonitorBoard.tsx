@@ -6,6 +6,7 @@ import {
   computeDailyChanges,
   resolvePeriodReturns,
   sliceCurveByRange,
+  snapEventIndex,
   type CurveRangeKey,
 } from '../curveUtils';
 
@@ -38,6 +39,7 @@ export function FocusMonitorBoard({
   });
   const [rangeId, setRangeId] = useState<(typeof RANGE_OPTIONS)[number]['id']>('1y');
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [showMarks, setShowMarks] = useState(true);
   const detailRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -112,6 +114,22 @@ export function FocusMonitorBoard({
   const yOf = (v: number) => padT + (1 - (v - minY) / Math.max(maxY - minY, 1e-6)) * (h - padT - padB);
   const pathD = plotCurve.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(p.ret).toFixed(1)}`).join(' ');
   const activePt = hoverIdx !== null && plotCurve[hoverIdx] ? plotCurve[hoverIdx] : null;
+
+  // Switch / rebalance markers snapped onto visible curve points
+  const fmtWeights = (ws: Array<{ name: string; weight: number }>) =>
+    ws.map((x) => `${x.name}${Math.round(x.weight * 100)}%`).join(' + ') || '空仓';
+  const switchMarks = useMemo(() => {
+    if (!selected) return [];
+    const dates = plotCurve.map((p) => p.d);
+    const out: Array<{ idx: number; date: string; text: string }> = [];
+    for (const sw of selected.recent_switches) {
+      const idx = snapEventIndex(dates, sw.date);
+      if (idx === null) continue;
+      out.push({ idx, date: sw.date, text: `${fmtWeights(sw.from)} → ${fmtWeights(sw.to)}` });
+    }
+    return out;
+  }, [selected, plotCurve]);
+  const hoverSwitches = hoverIdx !== null ? switchMarks.filter((m) => m.idx === hoverIdx) : [];
   const releaseMarker = useMemo(
     () => findReleaseMarkerX(plotCurve.map((p) => p.d), selected?.release_date, xOf, { padL, w, padR }),
     [plotCurve, selected?.release_date],
@@ -252,6 +270,14 @@ export function FocusMonitorBoard({
           </div>
 
           <div className="focus-meta-line tabular">
+            <button
+              type="button"
+              className={`chip-btn ${showMarks ? 'active' : ''}`}
+              onClick={() => setShowMarks((v) => !v)}
+              title="在曲线上标注调仓点"
+            >
+              ◆ 标注调仓点（当前区间 {switchMarks.length} 个{selected.switch_total ? ` / 共 ${selected.switch_total} 次` : ''}）
+            </button>
             <span>全期年化 <strong className={retTone(selected.metrics_full.cagr)}>{fmtPct(selected.metrics_full.cagr, 1, true)}</strong></span>
             <span>全期最大回撤 <strong className="tone-down">{fmtPct(selected.metrics_full.mdd, 1)}</strong></span>
             <span>全期夏普 <strong>{fmtNum(selected.metrics_full.sharpe, 2)}</strong></span>
@@ -331,6 +357,22 @@ export function FocusMonitorBoard({
                 </g>
               )}
               <path d={pathD} fill="none" stroke="#C96442" strokeWidth={2.2} strokeLinejoin="round" />
+              {showMarks &&
+                switchMarks.map((m, i) => {
+                  const cx = xOf(m.idx);
+                  const cy = yOf(plotCurve[m.idx].ret);
+                  return (
+                    <g key={`sw-${m.date}-${i}`}>
+                      <line x1={cx} x2={cx} y1={padT} y2={h - padB} stroke="#C96442" strokeOpacity={0.2} strokeWidth={1} strokeDasharray="2 3" />
+                      <path
+                        d={`M${cx},${cy - 6.5} L${cx + 6.5},${cy} L${cx},${cy + 6.5} L${cx - 6.5},${cy} Z`}
+                        fill="#C96442"
+                        stroke="#FFFFFF"
+                        strokeWidth={1.6}
+                      />
+                    </g>
+                  );
+                })}
               {plotCurve.length > 1 &&
                 [0, 0.5, 1].map((t) => {
                   const i = Math.round(t * (plotCurve.length - 1));
@@ -362,6 +404,12 @@ export function FocusMonitorBoard({
             </svg>
             {activePt && (
               <div className="chart-tooltip tabular">
+                {showMarks &&
+                  hoverSwitches.map((m, i) => (
+                    <div key={`tip-${i}`} style={{ marginBottom: 5, fontSize: 11, color: '#F0D9CC', maxWidth: 260, lineHeight: 1.45 }}>
+                      <span style={{ color: '#E8AE82' }}>◆ 调仓</span> {m.text}
+                    </div>
+                  ))}
                 <div style={{ fontWeight: 700, marginBottom: 3 }}>
                   {activePt.d}
                   {selected.release_date && (

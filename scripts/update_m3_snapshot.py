@@ -33,6 +33,15 @@ import httpx
 import numpy as np
 import pandas as pd
 
+from hithink_client import (
+    SOURCE_NAME as HITHINK_SOURCE_NAME,
+    fetch_a_share_daily_k_10d as hithink_fetch_daily_k_10d,
+    fetch_fund_historical_batch as hithink_fetch_etf_batch,
+    fetch_fund_snapshot as hithink_fetch_etf_snapshot,
+    get_api_key as hithink_get_api_key,
+    to_thscode as hithink_to_thscode,
+)
+
 APP_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = APP_ROOT / "data" / "m3"
 PUBLIC_DATA_DIR = APP_ROOT / "public" / "data"
@@ -677,13 +686,42 @@ def _fetch_incremental_financials(fund_df: pd.DataFrame, last_fin_date: str) -> 
 
 
 def _fetch_etf_series(end_str: str) -> dict[str, dict[str, dict[str, float]]]:
-    """Fetch backward-adjusted OHLC for 511010/518880/513100 via Tencent (fallback Eastmoney)."""
+    """Fetch adjusted OHLC for 511010/511220/518880/513100 via Hithink Financial-API first, fallback Tencent/Sina/EM."""
     headers = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64)"}
     out: dict[str, dict[str, dict[str, float]]] = {}
+    ths_key = hithink_get_api_key()
     with httpx.Client(timeout=15.0, headers=headers) as client:
+        if ths_key:
+            try:
+                end_dt = date.fromisoformat(end_str)
+                start_dt = date(2026, 10, 1)
+                ths_dfs = hithink_fetch_etf_batch(client, list(ETF_META.keys()), start=start_dt, end=end_dt, api_key=ths_key)
+                ths_snaps = hithink_fetch_etf_snapshot(client, list(ETF_META.keys()), api_key=ths_key)
+                now_bj = datetime.now(BEIJING_TZ)
+                for sym, tdf in ths_dfs.items():
+                    if tdf is None or tdf.empty:
+                        continue
+                    series: dict[str, dict[str, float]] = {}
+                    for r in tdf.itertuples(index=False):
+                        if str(r.trade_date) <= end_str:
+                            series[str(r.trade_date)] = {"open": float(r.open), "close": float(r.close)}
+                    snap = ths_snaps.get(sym)
+                    if snap and (now_bj.hour, now_bj.minute) >= (15, 5):
+                        sdt = str(snap.get("trade_date") or "")
+                        if sdt and sdt <= end_str and sdt not in series:
+                            series[sdt] = {"open": float(snap["open"]), "close": float(snap["close"])}
+                    if series:
+                        out[sym] = series
+                if out:
+                    print(f"[update_m3] Hithink Financial-API fetched ETF series for {len(out)}/{len(ETF_META)} symbols", flush=True)
+            except Exception as exc:  # noqa: BLE001
+                print(f"[update_m3] WARN: Hithink ETF series failed, falling back ({exc})", flush=True)
+
         for sym in ETF_META:
+            if sym in out:
+                continue
             tc_sym = _etf_tc_sym(sym)
-            series: dict[str, dict[str, float]] = {}
+            series = {}
             try:
                 r = client.get(TENCENT_KLINE_URL.format(tc_sym=tc_sym, beg="2026-10-01", end=end_str, cnt=120, adj="hfq"))
                 r.raise_for_status()
@@ -725,11 +763,32 @@ def _fetch_etf_series(end_str: str) -> dict[str, dict[str, dict[str, float]]]:
 
 
 def _fetch_etf_raw_latest(fallback_date: str) -> dict[str, dict[str, Any]]:
-    """Fetch real unadjusted latest prices for 511010/511220/518880/513100 (for exact 100-share lot sizing)."""
+    """Fetch real unadjusted latest prices for 511010/511220/518880/513100 (Hithink first, fallback Tencent/Sina)."""
     headers = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64)"}
     out: dict[str, dict[str, Any]] = {}
+    ths_key = hithink_get_api_key()
     q_syms = ",".join(_etf_tc_sym(s) for s in ETF_META)
     with httpx.Client(timeout=12.0, headers=headers) as client:
+        if ths_key:
+            try:
+                snaps = hithink_fetch_etf_snapshot(client, list(ETF_META.keys()), api_key=ths_key)
+                now_bj = datetime.now(BEIJING_TZ)
+                for sym, s in snaps.items():
+                    px = float(s["close"])
+                    pre_close = float(s.get("prev_close") or px)
+                    td_str = str(s.get("trade_date") or fallback_date)
+                    if td_str == now_bj.date().isoformat() and (now_bj.hour < 15 or (now_bj.hour == 15 and now_bj.minute < 5)):
+                        px = pre_close if pre_close > 0 else px
+                        td_str = fallback_date
+                    if px > 0:
+                        out[sym] = {
+                            "code": str(s["code"]),
+                            "name": ETF_META[sym],
+                            "close": round(px, 3),
+                            "trade_date": td_str,
+                        }
+            except Exception as exc:  # noqa: BLE001
+                print(f"[update_m3] WARN: Hithink raw ETF latest failed ({exc})", flush=True)
         try:
             r = client.get(f"https://qt.gtimg.cn/q={q_syms}")
             r.raise_for_status()
@@ -1695,6 +1754,35 @@ def main() -> None:
     else:
         print(f"[update_m3] Fetching Tencent batch quote for {len(active_syms)} stocks...", flush=True)
         snap, consensus_dt = _fetch_tencent_batch_snapshot(active_syms)
+        stock_source_tag = "tencent_qt"
+        ths_key = hithink_get_api_key()
+        if ths_key and consensus_dt and consensus_dt > last_bar_date.isoformat():
+            try:
+                with httpx.Client(timeout=25.0) as ths_http:
+                    dump_df, dump_max_dt = hithink_fetch_daily_k_10d(ths_http, api_key=ths_key)
+                if not dump_df.empty and dump_max_dt >= consensus_dt:
+                    day_df = dump_df[dump_df["trade_date"] == consensus_dt]
+                    tc_to_sym = {hithink_to_thscode(s): s for s in active_syms}
+                    overlay_cnt = 0
+                    for row in day_df.itertuples(index=False):
+                        orig_sym = tc_to_sym.get(str(row.thscode).upper())
+                        if not orig_sym or orig_sym not in snap:
+                            continue
+                        cl = float(row.close_price or 0.0)
+                        if cl <= 0.0:
+                            continue
+                        snap[orig_sym]["open"] = float(row.open_price or cl)
+                        snap[orig_sym]["high"] = float(row.high_price or cl)
+                        snap[orig_sym]["low"] = float(row.low_price or cl)
+                        snap[orig_sym]["close"] = cl
+                        snap[orig_sym]["volume"] = float(row.volume or 0.0)
+                        snap[orig_sym]["amount"] = float(row.turnover or 0.0)
+                        overlay_cnt += 1
+                    if overlay_cnt > len(active_syms) * 0.85:
+                        stock_source_tag = f"{HITHINK_SOURCE_NAME}_daily_k_10d+tencent_meta"
+                        print(f"[update_m3] Overlaid {overlay_cnt} official Hithink OHLCV bars for {consensus_dt}", flush=True)
+            except Exception as exc:  # noqa: BLE001
+                print(f"[update_m3] WARN: Hithink daily-k-10d overlay skipped ({exc})", flush=True)
         now_bj = datetime.now(BEIJING_TZ)
         is_intraday_today = (
             consensus_dt == now_bj.date().isoformat()
@@ -2009,6 +2097,10 @@ def main() -> None:
             "frozen_backtest_end": hist["frozen_backtest_end"],
             "active_stock_count": len(active_syms),
             "last_fin_date": state["last_fin_date"],
+            "data_sources": {
+                "stocks": locals().get("stock_source_tag", "catchup_sina"),
+                "etfs": HITHINK_SOURCE_NAME if hithink_get_api_key() else "tencent_fqkline",
+            },
         },
         "breadth": {
             "latest_date": latest_b[0],

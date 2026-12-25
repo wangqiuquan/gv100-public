@@ -54,7 +54,9 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r scripts/requirements.txt
 
-      - name: Fetch mainboard quotes & update M3 snapshot
+      - name: Fetch mainboard quotes & update M3 snapshot (Hithink Financial-API primary)
+        env:
+          HITHINK_FINANCE_API_KEY: ${{ secrets.HITHINK_FINANCE_API_KEY }}
         run: python scripts/update_m3_snapshot.py
 
       - name: Render M3 daily summary chart card

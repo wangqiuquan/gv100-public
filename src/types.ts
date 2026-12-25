@@ -160,6 +160,7 @@ export interface FocusStrategy {
   metrics_full: StrategyMetrics;
   metrics_1y: StrategyMetrics;
   recent_switches: FocusSwitch[];
+  switch_total?: number;
   curve: Array<{ d: string; nav: number }>;
 }
 

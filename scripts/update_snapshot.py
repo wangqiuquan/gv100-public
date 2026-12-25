@@ -29,6 +29,15 @@ import httpx
 import numpy as np
 import pandas as pd
 
+from hithink_client import (
+    SOURCE_NAME as HITHINK_SOURCE_NAME,
+    fetch_fund_historical_batch as hithink_fetch_etf_batch,
+    fetch_fund_snapshot as hithink_fetch_etf_snapshot,
+    fetch_fund_unit_nav as hithink_fetch_unit_nav,
+    get_api_key as hithink_get_api_key,
+    stitch_recent_series,
+)
+
 APP_ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_PATH = APP_ROOT / "public" / "data" / "gv100-snapshot.json"
 BEIJING_TZ = timezone(timedelta(hours=8))
@@ -1016,6 +1025,8 @@ def run_gv100_basis(
     both_neg = bool(live_gs and live_vs and live_gs.score <= 0.0 and live_vs.score <= 0.0)
     last_sw = r3_switches[-1]["date"] if r3_switches else dates[0]
 
+    _event_dates = {str(e["date"]) for e in (list(r3_switches) + list(ev_m) + list(ev_q)) if e.get("date")}
+
     # Build period windows
     def _window_pack(start_dt: str | None, max_pts: int = 360) -> dict[str, Any]:
         idx_dates = dates if start_dt is None else [d for d in dates if d >= start_dt]
@@ -1039,7 +1050,7 @@ def run_gv100_basis(
                 arrs,
                 max_points=max_pts,
                 dense_tail_points=260,
-                keep_dates={release_date} if release_date else None,
+                keep_dates=(({release_date} if release_date else set()) | _event_dates),
             ),
             "metrics": {
                 "R3_REGRESS_MOM": _metrics_from_nav(pd.Series(arrs["R3"], index=idx_dates)),
@@ -1294,13 +1305,14 @@ def _simulate_focus(
         "metrics_full": metrics_all,
         "metrics_1y": metrics_1y,
         "period_returns": period_returns,
-        "recent_switches": list(reversed(switches[-12:])),
+        "recent_switches": list(reversed(switches[-80:])),
+        "switch_total": len(switches),
         "curve": _downsample_curve(
             out_dates,
             {"nav": nav_s.to_numpy(dtype=float)},
             max_points=360,
             dense_tail_points=260,
-            keep_dates={str(meta["release_date"])} if meta.get("release_date") else None,
+            keep_dates=(({str(meta["release_date"])} if meta.get("release_date") else set()) | {str(s["date"]) for s in switches if s.get("date")}),
         ),
     }
 
@@ -1529,22 +1541,80 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
     idx_g_px = fetch_cnindex(client, "980080", end_iso)
     idx_v_px = fetch_cnindex(client, "980081", end_iso)
 
-    # 2. Public CN ETFs (EastMoney push2his with automatic Tencent fqkline fallback)
+    # 2. CN ETFs: Official Tonghuashun Financial-API primary when HITHINK_FINANCE_API_KEY is set,
+    #    with automatic EastMoney/Tencent fallback and pre-5y history stitching.
     fetch_state: dict[str, bool] = {"em_down": False}
     qt_info: dict[str, dict[str, Any]] = {}
     cn_dfs: dict[str, pd.DataFrame] = {}
+    cn_unadj_dfs: dict[str, pd.DataFrame] = {}
+    cn_unadj_fallback: set[str] = set()
+    ths_key = hithink_get_api_key()
+    ths_cn_dfs: dict[str, pd.DataFrame] = {}
+    ths_cn_snaps: dict[str, dict[str, Any]] = {}
+    ths_nav_513100: dict[str, float] = {}
+    ths_error = ""
+    cn_etf_fallbacks: list[str] = []
+
+    if ths_key:
+        try:
+            ths_start = now_bj.date() - timedelta(days=365 * 5 - 5)
+            ths_cn_dfs = hithink_fetch_etf_batch(client, list(FOCUS_CN_SECIDS.keys()), start=ths_start, end=now_bj.date(), api_key=ths_key)
+            ths_cn_snaps = hithink_fetch_etf_snapshot(client, list(FOCUS_CN_SECIDS.keys()), api_key=ths_key)
+            # Only append/verify snapshot bar after CN market close (15:05 CST).
+            if (now_bj.hour, now_bj.minute) >= (15, 5):
+                for sym, snap in ths_cn_snaps.items():
+                    s_dt = str(snap.get("trade_date") or "")
+                    if not s_dt or sym not in ths_cn_dfs:
+                        continue
+                    tdf = ths_cn_dfs[sym]
+                    last_dt = str(tdf["trade_date"].iloc[-1])
+                    if s_dt > last_dt:
+                        new_row = pd.DataFrame([{
+                            "trade_date": s_dt,
+                            "open": float(snap["open"]),
+                            "close": float(snap["close"]),
+                            "high": float(snap["high"]),
+                            "low": float(snap["low"]),
+                        }])
+                        ths_cn_dfs[sym] = pd.concat([tdf, new_row], ignore_index=True)
+            print(f"[update_snapshot] Hithink Financial-API fetched {len(ths_cn_dfs)}/{len(FOCUS_CN_SECIDS)} CN ETFs", flush=True)
+        except Exception as exc:  # noqa: BLE001
+            ths_error = str(exc)[:180]
+            print(f"[update_snapshot] WARN: Hithink Financial-API failed, falling back ({ths_error})", flush=True)
+            ths_cn_dfs = {}
+            ths_cn_snaps = {}
+        try:
+            ths_nav_513100 = hithink_fetch_unit_nav(client, "USHJ513100", range_="fyear", api_key=ths_key)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[update_snapshot] WARN: Hithink 513100 NAV fallback ({type(exc).__name__})", flush=True)
+
     for sym, secid in FOCUS_CN_SECIDS.items():
         beg = "20250101" if sym in {"USZJ159259", "USZJ159263"} else "20180101"
-        cn_dfs[sym] = fetch_cn_etf(
-            client,
-            sym,
-            secid,
-            fqt=2,
-            beg_compact=beg,
-            end_compact=end_compact,
-            state=fetch_state,
-            qt_info=qt_info,
-        )
+        tdf = ths_cn_dfs.get(sym)
+        if tdf is not None and not tdf.empty:
+            tdf = _filter_closed_bars(tdf, "CN")
+            # For newer ETFs (159259/159263), THS already covers 100% of listing history.
+            if sym in {"USZJ159259", "USZJ159263"} or str(tdf["trade_date"].iloc[0]) <= "2020-01-10":
+                cn_dfs[sym] = tdf
+            else:
+                try:
+                    fb_df = fetch_cn_etf(client, sym, secid, fqt=2, beg_compact=beg, end_compact=end_compact, state=fetch_state, qt_info=qt_info)
+                    cn_dfs[sym] = stitch_recent_series(fb_df, tdf)
+                except Exception:  # noqa: BLE001
+                    cn_dfs[sym] = tdf
+            validate_ohlc(cn_dfs[sym], sym)
+        else:
+            cn_etf_fallbacks.append(sym)
+            cn_dfs[sym] = fetch_cn_etf(
+                client,
+                sym,
+                secid,
+                fqt=2,
+                beg_compact=beg,
+                end_compact=end_compact,
+                state=fetch_state,
+                qt_info=qt_info,
+            )
 
     # Unadjusted quotes for 159259 / 159263 (local 100-lot calculator) & 513100 (V3_3 T-2 de-prem)
     etf_g_unadj = fetch_cn_etf(
@@ -1556,16 +1626,41 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
     etf_513100_unadj = fetch_cn_etf(
         client, "USHJ513100", "1.513100", fqt=0, beg_compact="20180101", end_compact=end_compact, state=fetch_state, qt_info=qt_info
     )
+    # Apply latest official THS snapshot price to unadjusted spot series when newer post-close.
+    if (now_bj.hour, now_bj.minute) >= (15, 5):
+        for sym_u, df_u in (("USZJ159259", etf_g_unadj), ("USZJ159263", etf_v_unadj), ("USHJ513100", etf_513100_unadj)):
+            snap = ths_cn_snaps.get(sym_u)
+            if snap and str(snap.get("trade_date") or "") == str(df_u["trade_date"].iloc[-1]):
+                df_u.loc[df_u.index[-1], "close"] = float(snap["close"])
+            elif snap and str(snap.get("trade_date") or "") > str(df_u["trade_date"].iloc[-1]):
+                df_u.loc[len(df_u)] = {
+                    "trade_date": str(snap["trade_date"]),
+                    "open": float(snap["open"]),
+                    "close": float(snap["close"]),
+                    "high": float(snap["high"]),
+                    "low": float(snap["low"]),
+                }
+                df_u.reset_index(drop=True, inplace=True)
+
     # Recent unadjusted quotes (last 45 days) for all remaining CN ETFs (order/lot calculator)
-    cn_unadj_dfs: dict[str, pd.DataFrame] = {
+    cn_unadj_dfs = {
         "USZJ159259": etf_g_unadj,
         "USZJ159263": etf_v_unadj,
         "USHJ513100": etf_513100_unadj,
     }
-    cn_unadj_fallback: set[str] = set()
     beg_spot = (now_bj - timedelta(days=45)).strftime("%Y%m%d")
     for sym, secid in FOCUS_CN_SECIDS.items():
         if sym in cn_unadj_dfs:
+            continue
+        snap = ths_cn_snaps.get(sym)
+        if snap and (now_bj.hour, now_bj.minute) >= (15, 5) and snap.get("trade_date"):
+            cn_unadj_dfs[sym] = pd.DataFrame([{
+                "trade_date": str(snap["trade_date"]),
+                "open": float(snap["open"]),
+                "close": float(snap["close"]),
+                "high": float(snap["high"]),
+                "low": float(snap["low"]),
+            }])
             continue
         try:
             cn_unadj_dfs[sym] = fetch_cn_etf(
@@ -1585,6 +1680,11 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
     # Atomic completeness gate: bridge safe 1-day hfqday lag and lock ALL 21 CN ETFs to one date.
     cn_dfs, common_cn_date, hfq_tail_extended = align_cn_hfq_completeness(cn_dfs, cn_unadj_dfs, qt_info=qt_info)
     nav_513100 = fetch_513100_nav_map(client)
+    nav_513100_source = "eastmoney_pingzhongdata"
+    if ths_nav_513100:
+        # Merge official THS unit NAV on top of historical EastMoney NAV (covering pre-5y dates).
+        nav_513100 = {**nav_513100, **ths_nav_513100}
+        nav_513100_source = f"{HITHINK_SOURCE_NAME}+eastmoney_pingzhongdata"
     t2_prem_513100 = _causal_t2_prem_map(etf_513100_unadj, nav_513100)
 
     # 3. Public Yahoo Finance US ETFs (for B2_5 / B2_4 / PAA) + USD/CNY reference rate
@@ -1693,6 +1793,15 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
     # Agreement badge between ETF live basis & TR index reference
     signals_match = etf_basis["live_signal"]["current_side"] == index_basis["live_signal"]["current_side"]
 
+    cn_etf_source = (
+        HITHINK_SOURCE_NAME
+        if (ths_cn_dfs and not cn_etf_fallbacks)
+        else (
+            f"{HITHINK_SOURCE_NAME}+{'tencent_fqkline' if fetch_state['em_down'] else 'eastmoney_push2his'}"
+            if ths_cn_dfs
+            else ("tencent_fqkline" if fetch_state["em_down"] else "eastmoney_push2his")
+        )
+    )
     snapshot: dict[str, Any] = {
         "meta": {
             "generated_at": now_bj.isoformat(),
@@ -1700,7 +1809,16 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
             "index_latest_date": index_basis["latest_date"],
             "common_cn_date": common_cn_date,
             "hfq_tail_extended": hfq_tail_extended,
-            "sources": ["cnindex_official", "tencent_fqkline" if fetch_state["em_down"] else "eastmoney_push2his", "yahoo_finance"],
+            "sources": ["cnindex_official", cn_etf_source, "yahoo_finance"],
+            "data_sources": {
+                "cn_etf": cn_etf_source,
+                "cn_etf_ths_count": len(ths_cn_dfs),
+                "cn_etf_fallbacks": sorted(cn_etf_fallbacks),
+                "cn_etf_ths_error": ths_error or None,
+                "cn_index": "cnindex_official",
+                "us_etf": "yahoo_finance",
+                "nav_513100": nav_513100_source,
+            },
             "signal_rule_version": "gv100-public-v1",
             "default_basis": "etf_basis",
             "qdii_deprem_days": len(t2_prem_513100),

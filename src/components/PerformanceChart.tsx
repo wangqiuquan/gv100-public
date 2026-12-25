@@ -6,6 +6,7 @@ import {
   computeDailyChanges,
   resolvePeriodReturns,
   sliceCurveByRange,
+  snapEventIndex,
   type CurveRangeKey,
 } from '../curveUtils';
 
@@ -33,6 +34,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
   const [rangeKey, setRangeKey] = useState<CurveRangeKey>('all');
   const [hidden, setHidden] = useState<Record<string, boolean>>({});
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [showMarks, setShowMarks] = useState(true);
 
   useEffect(() => {
     setRangeKey('all');
@@ -164,6 +166,43 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
     setHidden((prev) => ({ ...prev, [k]: !prev[k] }));
   };
 
+  // Switch (R3) and rebalance (50/50 monthly / quarterly) markers snapped onto visible chart points
+  const eventMarks = useMemo(() => {
+    const dates = chartPoints.map((p) => p.d);
+    const out: Array<{ idx: number; key: 'R3' | 'M50' | 'Q50'; date: string; text: string; color: string }> = [];
+    for (const ev of basisPack.switch_history.R3_REGRESS_MOM) {
+      if (ev.direction !== 'G_TO_V' && ev.direction !== 'V_TO_G') continue;
+      const idx = snapEventIndex(dates, ev.date);
+      if (idx === null) continue;
+      const toG = ev.direction === 'V_TO_G';
+      out.push({
+        idx,
+        key: 'R3',
+        date: ev.date,
+        text: `R3 切换 → ${toG ? '成长100' : '价值100'}（持有 ${ev.holding_days} 天，上段 ${fmtPct(ev.segment_return, 2, true)}）`,
+        color: toG ? '#495878' : '#9A642E',
+      });
+    }
+    for (const [key, label, list] of [
+      ['M50', '50/50 月度再平衡', basisPack.switch_history.B_5050_M],
+      ['Q50', '50/50 季度再平衡', basisPack.switch_history.B_5050_Q],
+    ] as const) {
+      for (const ev of list) {
+        const idx = snapEventIndex(dates, ev.date);
+        if (idx === null) continue;
+        out.push({
+          idx,
+          key,
+          date: ev.date,
+          text: `${label}（调前成长 ${fmtPct(ev.pre_g, 1)} → 50%）`,
+          color: key === 'M50' ? '#C96442' : '#2D6A4F',
+        });
+      }
+    }
+    return out;
+  }, [chartPoints, basisPack]);
+  const hoverMarks = hoverIdx !== null ? eventMarks.filter((m) => m.idx === hoverIdx && !hidden[m.key]) : [];
+
   const rangeStart = chartPoints[0]?.d ?? fullPack.start_date;
   const rangeEnd = chartPoints[chartPoints.length - 1]?.d ?? fullPack.end_date;
 
@@ -215,6 +254,16 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
             {`发布日 ${releaseDate}`}
           </span>
         )}
+        <button
+          type="button"
+          className={`legend-chip ${showMarks ? '' : 'off'}`}
+          onClick={() => setShowMarks((v) => !v)}
+          title="在曲线上标注 R3 切换点与 50/50 再平衡点"
+        >
+          <span style={{ color: '#495878', fontSize: 11, lineHeight: 1 }}>◆</span>
+          <span style={{ color: '#9A642E', fontSize: 11, lineHeight: 1 }}>◆</span>
+          切换点 / 再平衡点
+        </button>
       </div>
 
       <div
@@ -321,6 +370,37 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
               />
             );
           })}
+          {showMarks &&
+            eventMarks
+              .filter((m) => !hidden[m.key] && chartPoints[m.idx])
+              .map((m, i) => {
+                const cx = xOf(m.idx);
+                const cy = yOf(chartPoints[m.idx][m.key]);
+                if (m.key === 'R3') {
+                  return (
+                    <g key={`ev-${m.key}-${m.date}-${i}`}>
+                      <line x1={cx} x2={cx} y1={padT} y2={h - padB} stroke={m.color} strokeOpacity={0.22} strokeWidth={1} strokeDasharray="2 3" />
+                      <path
+                        d={`M${cx},${cy - 6.5} L${cx + 6.5},${cy} L${cx},${cy + 6.5} L${cx - 6.5},${cy} Z`}
+                        fill={m.color}
+                        stroke="#FFFFFF"
+                        strokeWidth={1.6}
+                      />
+                    </g>
+                  );
+                }
+                return (
+                  <circle
+                    key={`ev-${m.key}-${m.date}-${i}`}
+                    cx={cx}
+                    cy={cy}
+                    r={m.key === 'Q50' ? 4.4 : 3.2}
+                    fill="#FFFFFF"
+                    stroke={m.color}
+                    strokeWidth={1.7}
+                  />
+                );
+              })}
           {hoverIdx !== null && chartPoints[hoverIdx] && (
             <line
               x1={xOf(hoverIdx)}
@@ -351,6 +431,12 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
                 </span>
               )}
             </div>
+            {showMarks &&
+              hoverMarks.map((m, i) => (
+                <div key={`tip-${m.key}-${i}`} style={{ marginBottom: 4, fontSize: 11, color: '#F0D9CC', maxWidth: 260, lineHeight: 1.45 }}>
+                  <span style={{ color: m.color === '#495878' ? '#AFC0E0' : m.color === '#9A642E' ? '#E8B887' : '#F0D9CC' }}>●</span> {m.text}
+                </div>
+              ))}
             {visibleSeries.map((s) => {
               const cumRet = activePt[s.key];
               const d1 = dailyChangeMaps[s.key].get(activePt.d) ?? null;

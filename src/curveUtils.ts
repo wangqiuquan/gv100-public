@@ -2,6 +2,23 @@ import type { PeriodReturns } from './types';
 
 export type CurveRangeKey = '1m' | '3m' | '1y' | '3y' | 'all' | 'post_revision';
 
+/**
+ * Snap an event date to the first chart point on/after it (execution day).
+ * Returns null when the event lies outside the visible range.
+ */
+export function snapEventIndex(dates: string[], eventDate: string): number | null {
+  if (!dates.length || !eventDate) return null;
+  if (eventDate < dates[0] || eventDate > dates[dates.length - 1]) return null;
+  let lo = 0;
+  let hi = dates.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (dates[mid] < eventDate) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 const RANGE_MONTHS: Partial<Record<CurveRangeKey, number>> = {
   '1m': 1,
   '3m': 3,

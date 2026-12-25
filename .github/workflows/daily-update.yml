@@ -54,7 +54,9 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r scripts/requirements.txt
 
-      - name: Fetch public market data & rebuild snapshot
+      - name: Fetch market data & rebuild snapshot (Hithink Financial-API primary)
+        env:
+          HITHINK_FINANCE_API_KEY: ${{ secrets.HITHINK_FINANCE_API_KEY }}
         run: python scripts/update_snapshot.py
 
       - name: Render ETF daily summary chart card
