@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { FocusStrategy } from '../types';
+import type { FocusStrategy, QdiiMonitor } from '../types';
 import { findReleaseMarkerX, fmtNum, fmtPct, retTone } from '../format';
 import {
   calcIntervalReturn,
@@ -13,6 +13,7 @@ import {
 interface Props {
   strategies: FocusStrategy[];
   usFetchErrors: Record<string, string>;
+  qdiiMonitor?: QdiiMonitor | null;
   initialStrategyId?: string;
   onOpenPlanner?: (strategyId: string) => void;
 }
@@ -28,6 +29,7 @@ const RANGE_OPTIONS: Array<{ id: Extract<CurveRangeKey, '1m' | '3m' | '1y' | '3y
 export function FocusMonitorBoard({
   strategies,
   usFetchErrors,
+  qdiiMonitor,
   initialStrategyId,
   onOpenPlanner,
 }: Props) {
@@ -148,6 +150,48 @@ export function FocusMonitorBoard({
           口径说明：本页基于公开数据源复算（跨市场组合以美元复权净值计、未折算汇率），年化收益率与本地同花顺/人民币账本存在正常口径差异。
         </span>
       </div>
+
+      {qdiiMonitor && qdiiMonitor.items.length > 0 && (
+        <div
+          className="ref-strip tabular"
+          aria-label="QDII 溢价与额度监控"
+          style={{ marginBottom: 14, display: 'flex', flexWrap: 'wrap', gap: '8px 14px', alignItems: 'center' }}
+        >
+          <span style={{ fontWeight: 600, color: '#2F2E2A' }}>QDII 溢价与额度</span>
+          {qdiiMonitor.items.map((it) => {
+            const pctStr = `${it.premium_pct >= 0 ? '+' : ''}${(it.premium_pct * 100).toFixed(2)}%`;
+            const badgeStyle =
+              it.status === 'high'
+                ? { background: '#FBEAE6', color: '#A33A29', border: '1px solid #ECC4BC' }
+                : it.status === 'warn'
+                  ? { background: '#FBF2E4', color: '#9A642E', border: '1px solid #EBD3AD' }
+                  : { background: '#F4F1EA', color: '#4B483F', border: '1px solid #E4DED0' };
+            return (
+              <span
+                key={it.code}
+                title={`${it.name} 场内价 ${it.close.toFixed(3)}（${it.trade_date}）/ 净值 ${it.unit_nav.toFixed(4)}（${it.nav_date}）`}
+                style={{
+                  ...badgeStyle,
+                  borderRadius: 6,
+                  padding: '2px 8px',
+                  fontSize: 12,
+                  lineHeight: 1.5,
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {it.name.replace('ETF', '').replace('国泰', '').replace('广发', '')} {it.code}{' '}
+                <strong>{pctStr}</strong>
+              </span>
+            );
+          })}
+          {qdiiMonitor.quota_summary.length > 0 && qdiiMonitor.quota_summary[0].buy !== null && (
+            <span style={{ fontSize: 12, color: '#6E6A5F' }}>
+              纳指100 QDII可购 {qdiiMonitor.quota_summary[0].buy}/{qdiiMonitor.quota_summary[0].total ?? '--'}
+              （无限额 {qdiiMonitor.quota_summary[0].unlimited ?? 0} 只）
+            </span>
+          )}
+        </div>
+      )}
 
       <div className="focus-grid">
         {strategies.map((s) => {

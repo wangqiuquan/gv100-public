@@ -16,12 +16,19 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from hithink_client import (  # noqa: E402
+    fetch_a_share_auction_snapshot,
     fetch_fund_historical_batch,
+    fetch_fund_nav_snapshot,
     fetch_fund_snapshot,
     fetch_fund_unit_nav,
+    fetch_qdii_quota_summary,
+    fetch_stock_notices,
+    fetch_trading_days,
     stitch_recent_series,
     to_thscode,
 )
+from check_m3_auction import build_auction_alert, collect_queued_stocks  # noqa: E402
+from update_snapshot import _next_rebalance_date_estimate  # noqa: E402
 
 CST = timezone(timedelta(hours=8))
 KEY = "sk-fuyao-MOCK_TEST_KEY"
@@ -104,3 +111,90 @@ def test_stitch_recent_series_ratio_continuous() -> None:
     assert list(stitched["trade_date"]) == ["2021-12-30", "2021-12-31", "2022-01-04"]
     assert float(stitched.loc[0, "close"]) == pytest.approx(4.0, abs=1e-6)
     assert float(stitched.loc[1, "close"]) == pytest.approx(4.2, abs=1e-6)
+
+
+def test_calendar_nav_quota_auction_and_notices() -> None:
+    d_ms = int(datetime(2026, 12, 24, tzinfo=CST).timestamp() * 1000)
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        assert req.headers.get("X-api-key") == KEY
+        url = str(req.url)
+        if "calendar/trading-days" in url:
+            assert "start_date=20261201" in url
+            assert "end_date=20261231" in url
+            return httpx.Response(
+                200,
+                json={"code": 0, "data": {"item": [{"date": "20261224", "date_ms": d_ms}, {"date": "20261225", "date_ms": d_ms}, {"date": "20261230", "date_ms": d_ms}]}},
+            )
+        if "performance/nav-snapshot" in url:
+            return httpx.Response(
+                200,
+                json={"code": 0, "data": {"item": [{"thscode": "513100.SH", "unit_nav": 1.861, "adj_nav": 9.305, "nav_date": d_ms, "chg_pct": 1.25}]}},
+            )
+        if "quota/summary" in url:
+            return httpx.Response(
+                200,
+                json={"code": 0, "data": [{"name": "nazhi100", "unlimited": "0", "total_limit": "121.00", "total": "27", "buy": "17"}]},
+            )
+        if "auction/snapshot" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "code": 0,
+                    "data": {
+                        "auction_phase": "closed",
+                        "data_status": "final",
+                        "item": [
+                            {"thscode": "600519.SH", "name": "贵州茅台", "auction_price": 1680.0, "auction_pct": 9.8, "auction_volume": 500, "auction_amount": 840000, "auction_unmatched": 200, "pre_close_price": 1530.0},
+                            {"thscode": "000858.SZ", "name": "五粮液", "auction_price": 75.7, "auction_pct": -0.1, "auction_volume": 266, "auction_amount": 20000, "auction_unmatched": 0, "pre_close_price": 75.8},
+                        ],
+                    },
+                },
+            )
+        if "news/notice/list" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "code": 0,
+                    "data": {
+                        "items": [
+                            {"date": "2026-12-23", "title": "关于收到证监会立案告知书的公告", "pc_url": "https://example.com/1"},
+                            {"date": "2026-11-01", "title": "过期公告减持计划", "pc_url": "https://example.com/old"},
+                        ]
+                    },
+                },
+            )
+        return httpx.Response(404, json={"code": 404, "message": "not found"})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    tdays = fetch_trading_days(client, start=date(2026, 12, 1), end=date(2026, 12, 31), api_key=KEY)
+    assert tdays == ["2026-12-24", "2026-12-25", "2026-12-30"]
+    assert _next_rebalance_date_estimate("2026-12-25", "monthly", tdays) == "2026-12-30"
+    assert _next_rebalance_date_estimate("2026-12-25", "quarterly", tdays) == "2026-12-30"
+
+    navs = fetch_fund_nav_snapshot(client, ["USHJ513100"], api_key=KEY)
+    assert navs["USHJ513100"]["unit_nav"] == 1.861
+    assert navs["USHJ513100"]["nav_date"] == "2026-12-24"
+
+    quotas = fetch_qdii_quota_summary(client, ("nazhi100",), api_key=KEY)
+    assert quotas == [{"name": "nazhi100", "total": 27, "buy": 17, "unlimited": 0, "total_limit": 121.0}]
+
+    auc = fetch_a_share_auction_snapshot(client, ["sh.600519", "sz.000858"], stage="final", api_key=KEY)
+    assert "limit_up_blocked" in auc["sh.600519"]["risk_flags"]
+    assert auc["sz.000858"]["risk_flags"] == []
+
+    notices = fetch_stock_notices(client, "sh.600519", limit=3, lookback_days=14, today=date(2026, 12, 25), api_key=KEY)
+    assert len(notices) == 1
+    assert notices[0]["risk_keywords"] == ["立案"]
+
+    queued = collect_queued_stocks({
+        "queued_buys": [{"symbol": "sh.600519", "code": "600519", "name": "贵州茅台"}],
+        "queued_sells": [],
+        "small_capital_10k": {"queued_buys": [{"symbol": "sz.000858", "code": "000858", "name": "五粮液"}]},
+    })
+    assert len(queued) == 2
+    alert = build_auction_alert(queued, auc, {"sh.600519": notices, "sz.000858": []}, today_str="2026-12-25", signal_date="2026-12-24")
+    assert alert["risk_count"] == 1
+    assert "一字涨停买不进" in alert["summary_markdown"]
+    assert "立案" in alert["summary_markdown"]
+

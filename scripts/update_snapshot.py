@@ -32,11 +32,22 @@ import pandas as pd
 from hithink_client import (
     SOURCE_NAME as HITHINK_SOURCE_NAME,
     fetch_fund_historical_batch as hithink_fetch_etf_batch,
+    fetch_fund_nav_snapshot as hithink_fetch_nav_snapshot,
     fetch_fund_snapshot as hithink_fetch_etf_snapshot,
     fetch_fund_unit_nav as hithink_fetch_unit_nav,
+    fetch_qdii_quota_summary as hithink_fetch_qdii_quota_summary,
+    fetch_trading_days as hithink_fetch_trading_days,
     get_api_key as hithink_get_api_key,
     stitch_recent_series,
 )
+
+QDII_MONITOR_ETFS: list[tuple[str, str, str]] = [
+    ("USHJ513100", "513100", "纳指ETF国泰"),
+    ("USZJ159941", "159941", "纳指ETF广发"),
+    ("USHJ513500", "513500", "标普500ETF"),
+    ("USHJ513030", "513030", "德国ETF"),
+    ("USHJ513520", "513520", "日经ETF"),
+]
 
 APP_ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_PATH = APP_ROOT / "public" / "data" / "gv100-snapshot.json"
@@ -673,8 +684,47 @@ def _period_end_indices(dates: list[str], freq: str) -> set[int]:
     return out
 
 
-def _next_rebalance_date_estimate(last_trade_date: str, freq: str) -> str:
+def _next_rebalance_date_estimate(
+    last_trade_date: str,
+    freq: str,
+    trading_days: list[str] | tuple[str, ...] | None = None,
+) -> str:
     d = date.fromisoformat(last_trade_date)
+    if trading_days:
+        td_list = sorted({str(x)[:10] for x in trading_days if len(str(x)) >= 10})
+        if freq == "weekly":
+            iso_yr, iso_wk, _ = d.isocalendar()
+            same_wk = [x for x in td_list if date.fromisoformat(x).isocalendar()[:2] == (iso_yr, iso_wk)]
+            if same_wk and same_wk[-1] > last_trade_date:
+                return same_wk[-1]
+            # Next ISO week containing trading days beyond last_trade_date
+            after_wk = [x for x in td_list if date.fromisoformat(x).isocalendar()[:2] > (iso_yr, iso_wk)]
+            if after_wk:
+                nxt_iso = date.fromisoformat(after_wk[0]).isocalendar()[:2]
+                nxt_wk_days = [x for x in after_wk if date.fromisoformat(x).isocalendar()[:2] == nxt_iso]
+                if nxt_wk_days:
+                    return nxt_wk_days[-1]
+        elif freq == "monthly":
+            cur_ym = (d.year, d.month)
+            same_m = [x for x in td_list if (date.fromisoformat(x).year, date.fromisoformat(x).month) == cur_ym]
+            if same_m and same_m[-1] > last_trade_date:
+                return same_m[-1]
+            nxt_m_start = date(d.year + (1 if d.month == 12 else 0), 1 if d.month == 12 else d.month + 1, 1)
+            nxt_ym = (nxt_m_start.year, nxt_m_start.month)
+            nxt_m = [x for x in td_list if (date.fromisoformat(x).year, date.fromisoformat(x).month) == nxt_ym]
+            if nxt_m:
+                return nxt_m[-1]
+        elif freq == "quarterly":
+            cur_q = (d.year, (d.month - 1) // 3)
+            same_q = [x for x in td_list if (date.fromisoformat(x).year, (date.fromisoformat(x).month - 1) // 3) == cur_q]
+            if same_q and same_q[-1] > last_trade_date:
+                return same_q[-1]
+            nq_val = cur_q[1] + 1
+            nxt_q = (d.year + nq_val // 4, nq_val % 4)
+            nxt_q_days = [x for x in td_list if (date.fromisoformat(x).year, (date.fromisoformat(x).month - 1) // 3) == nxt_q]
+            if nxt_q_days:
+                return nxt_q_days[-1]
+
     if freq == "weekly":
         days_to_fri = 4 - d.weekday()
         if days_to_fri <= 0:
@@ -856,6 +906,7 @@ def run_gv100_basis(
     v_label: str,
     cost_bps: float = 8.0,
     release_date: str = "2026-12-20",
+    trading_days: list[str] | None = None,
 ) -> dict[str, Any]:
     panel = (
         g_df[["trade_date", "open", "close"]]
@@ -1091,7 +1142,7 @@ def run_gv100_basis(
             "both_negative_defense": both_neg,
             "signal_changed_today": bool(r3_rebal[-1]) if n > 0 else False,
             "last_switch_date": last_sw,
-            "next_check_date": _next_rebalance_date_estimate(dates[-1], "weekly"),
+            "next_check_date": _next_rebalance_date_estimate(dates[-1], "weekly", trading_days),
             "latest_daily_return_growth": round(float(gc[-1] / gc[-2] - 1.0), 5) if n >= 2 else 0.0,
             "latest_daily_return_value": round(float(vc[-1] / vc[-2] - 1.0), 5) if n >= 2 else 0.0,
             "growth_25d": {
@@ -1109,11 +1160,11 @@ def run_gv100_basis(
         "rebalance_assistant": {
             "monthly_5050": {
                 **_drift(month_ends),
-                "next_rebal_date": _next_rebalance_date_estimate(dates[-1], "monthly"),
+                "next_rebal_date": _next_rebalance_date_estimate(dates[-1], "monthly", trading_days),
             },
             "quarterly_5050": {
                 **_drift(qtr_ends),
-                "next_rebal_date": _next_rebalance_date_estimate(dates[-1], "quarterly"),
+                "next_rebal_date": _next_rebalance_date_estimate(dates[-1], "quarterly", trading_days),
             },
         },
         "windows": windows,
@@ -1530,6 +1581,72 @@ def _make_paa_fn() -> Callable:
     return _fn
 
 
+def build_qdii_monitor(
+    client: httpx.Client,
+    ths_cn_snaps: dict[str, dict[str, Any]],
+    *,
+    now_bj: datetime,
+    api_key: str,
+) -> dict[str, Any] | None:
+    """Build live QDII ETF premium & subscription quota monitor (fail-soft)."""
+    if not api_key:
+        return None
+    symbols = [s for s, _, _ in QDII_MONITOR_ETFS]
+    try:
+        nav_snaps = hithink_fetch_nav_snapshot(client, symbols, api_key=api_key)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[update_snapshot] WARN: QDII nav-snapshot skipped ({type(exc).__name__})", flush=True)
+        return None
+
+    missing_px_syms = [s for s in symbols if s not in ths_cn_snaps]
+    extra_snaps: dict[str, dict[str, Any]] = {}
+    if missing_px_syms:
+        try:
+            extra_snaps = hithink_fetch_etf_snapshot(client, missing_px_syms, api_key=api_key)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[update_snapshot] WARN: QDII price snapshot skipped ({type(exc).__name__})", flush=True)
+
+    quota_summary: list[dict[str, Any]] = []
+    try:
+        quota_summary = hithink_fetch_qdii_quota_summary(client, ("nazhi100",), api_key=api_key)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[update_snapshot] WARN: QDII quota summary skipped ({type(exc).__name__})", flush=True)
+
+    items: list[dict[str, Any]] = []
+    for sym, code, name in QDII_MONITOR_ETFS:
+        px_info = ths_cn_snaps.get(sym) or extra_snaps.get(sym)
+        nav_info = nav_snaps.get(sym)
+        if not px_info or not nav_info:
+            continue
+        close_px = float(px_info.get("close") or 0.0)
+        unit_nav = float(nav_info.get("unit_nav") or 0.0)
+        if close_px <= 0.0 or unit_nav <= 0.0:
+            continue
+        prem = round(close_px / unit_nav - 1.0, 5)
+        status = "high" if prem >= 0.05 else ("warn" if prem >= 0.03 else "normal")
+        items.append(
+            {
+                "symbol": sym,
+                "code": code,
+                "name": name,
+                "trade_date": str(px_info.get("trade_date") or ""),
+                "close": round(close_px, 4),
+                "nav_date": str(nav_info.get("nav_date") or ""),
+                "unit_nav": round(unit_nav, 4),
+                "premium_pct": prem,
+                "status": status,
+            }
+        )
+    if not items:
+        return None
+    return {
+        "as_of": now_bj.date().isoformat(),
+        "source": HITHINK_SOURCE_NAME,
+        "items": items,
+        "quota_summary": quota_summary,
+    }
+
+
 def build_snapshot(client: httpx.Client) -> dict[str, Any]:
     now_bj = datetime.now(UTC).astimezone(BEIJING_TZ)
     end_iso = now_bj.strftime("%Y-%m-%d")
@@ -1552,10 +1669,21 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
     ths_cn_dfs: dict[str, pd.DataFrame] = {}
     ths_cn_snaps: dict[str, dict[str, Any]] = {}
     ths_nav_513100: dict[str, float] = {}
+    trading_days: list[str] = []
     ths_error = ""
     cn_etf_fallbacks: list[str] = []
 
     if ths_key:
+        try:
+            trading_days = hithink_fetch_trading_days(
+                client,
+                start=now_bj.date() - timedelta(days=30),
+                end=now_bj.date() + timedelta(days=120),
+                api_key=ths_key,
+            )
+            print(f"[update_snapshot] Hithink official trading calendar: {len(trading_days)} days", flush=True)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[update_snapshot] WARN: Hithink trading calendar fallback ({type(exc).__name__})", flush=True)
         try:
             ths_start = now_bj.date() - timedelta(days=365 * 5 - 5)
             ths_cn_dfs = hithink_fetch_etf_batch(client, list(FOCUS_CN_SECIDS.keys()), start=ths_start, end=now_bj.date(), api_key=ths_key)
@@ -1617,15 +1745,36 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
             )
 
     # Unadjusted quotes for 159259 / 159263 (local 100-lot calculator) & 513100 (V3_3 T-2 de-prem)
-    etf_g_unadj = fetch_cn_etf(
-        client, "USZJ159259", "0.159259", fqt=0, beg_compact="20250101", end_compact=end_compact, state=fetch_state, qt_info=qt_info
-    )
-    etf_v_unadj = fetch_cn_etf(
-        client, "USZJ159263", "0.159263", fqt=0, beg_compact="20250101", end_compact=end_compact, state=fetch_state, qt_info=qt_info
-    )
-    etf_513100_unadj = fetch_cn_etf(
-        client, "USHJ513100", "1.513100", fqt=0, beg_compact="20180101", end_compact=end_compact, state=fetch_state, qt_info=qt_info
-    )
+    def _unadj_from_snap_or_fetch(sym_u: str, secid_u: str, beg_u: str, *, prefer_snap: bool = False) -> pd.DataFrame:
+        snap_u = ths_cn_snaps.get(sym_u)
+        if prefer_snap and snap_u and snap_u.get("trade_date") and float(snap_u.get("close") or 0.0) > 0.0:
+            return pd.DataFrame([{
+                "trade_date": str(snap_u["trade_date"]),
+                "open": float(snap_u["open"]),
+                "close": float(snap_u["close"]),
+                "high": float(snap_u["high"]),
+                "low": float(snap_u["low"]),
+            }])
+        try:
+            return fetch_cn_etf(
+                client, sym_u, secid_u, fqt=0, beg_compact=beg_u, end_compact=end_compact, state=fetch_state, qt_info=qt_info
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(f"[update_snapshot] WARN: unadjusted fetch failed for {sym_u} ({type(exc).__name__}); using THS fallback", flush=True)
+            cn_unadj_fallback.add(sym_u)
+            if snap_u and snap_u.get("trade_date") and float(snap_u.get("close") or 0.0) > 0.0 and prefer_snap:
+                return pd.DataFrame([{
+                    "trade_date": str(snap_u["trade_date"]),
+                    "open": float(snap_u["open"]),
+                    "close": float(snap_u["close"]),
+                    "high": float(snap_u["high"]),
+                    "low": float(snap_u["low"]),
+                }])
+            return cn_dfs[sym_u].copy()
+
+    etf_g_unadj = _unadj_from_snap_or_fetch("USZJ159259", "0.159259", "20250101", prefer_snap=(now_bj.hour, now_bj.minute) >= (15, 5))
+    etf_v_unadj = _unadj_from_snap_or_fetch("USZJ159263", "0.159263", "20250101", prefer_snap=(now_bj.hour, now_bj.minute) >= (15, 5))
+    etf_513100_unadj = _unadj_from_snap_or_fetch("USHJ513100", "1.513100", "20180101", prefer_snap=False)
     # Apply latest official THS snapshot price to unadjusted spot series when newer post-close.
     if (now_bj.hour, now_bj.minute) >= (15, 5):
         for sym_u, df_u in (("USZJ159259", etf_g_unadj), ("USZJ159263", etf_v_unadj), ("USHJ513100", etf_513100_unadj)):
@@ -1686,6 +1835,7 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
         nav_513100 = {**nav_513100, **ths_nav_513100}
         nav_513100_source = f"{HITHINK_SOURCE_NAME}+eastmoney_pingzhongdata"
     t2_prem_513100 = _causal_t2_prem_map(etf_513100_unadj, nav_513100)
+    qdii_monitor = build_qdii_monitor(client, ths_cn_snaps, now_bj=now_bj, api_key=ths_key)
 
     # 3. Public Yahoo Finance US ETFs (for B2_5 / B2_4 / PAA) + USD/CNY reference rate
     us_dfs: dict[str, pd.DataFrame] = {}
@@ -1712,6 +1862,7 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
         g_label="成长100 ETF",
         v_label="价值100 ETF",
         cost_bps=8.0,
+        trading_days=trading_days,
     )
     index_basis = run_gv100_basis(
         idx_g_tr,
@@ -1722,6 +1873,7 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
         g_label="成长100R 指数",
         v_label="价值100R 指数",
         cost_bps=8.0,
+        trading_days=trading_days,
     )
 
     # 5. Market regime & tracking diagnostics
@@ -1818,6 +1970,7 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
                 "cn_index": "cnindex_official",
                 "us_etf": "yahoo_finance",
                 "nav_513100": nav_513100_source,
+                "calendar_source": HITHINK_SOURCE_NAME if trading_days else "weekday_heuristic",
             },
             "signal_rule_version": "gv100-public-v1",
             "default_basis": "etf_basis",
@@ -1836,6 +1989,7 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
         },
         "spot_prices": spot_prices,
         "fx_usdcny": fx_usdcny,
+        "qdii_monitor": qdii_monitor,
         "gv100": {
             "etf_basis": etf_basis,
             "index_basis": index_basis,

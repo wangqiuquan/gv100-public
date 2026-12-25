@@ -8,6 +8,7 @@ the API key or short-lived presigned dump URLs.
 from __future__ import annotations
 
 import io
+import json
 import os
 import re
 import time
@@ -26,6 +27,7 @@ _THSCODE_RE = re.compile(r"^(\d{6})\.(SH|SZ|BJ)$", re.IGNORECASE)
 _ETF_PREFIX_RE = re.compile(r"^(USHJ|USHA|USZJ|USZA)(\d{6})$", re.IGNORECASE)
 _DOT_PREFIX_RE = re.compile(r"^(sh|sz|bj)\.(\d{6})$", re.IGNORECASE)
 _COMPACT_PREFIX_RE = re.compile(r"^(sh|sz|bj)(\d{6})$", re.IGNORECASE)
+_NOTICE_RISK_RE = re.compile(r"立案|退市|风险警示|\*ST|ST|减持|预亏|亏损|停牌|问询|监管函|冻结|诉讼|违规|处罚")
 
 
 def get_api_key(explicit: str | None = None) -> str:
@@ -322,3 +324,231 @@ def stitch_recent_series(
         if col in scaled_older.columns:
             scaled_older[col] = scaled_older[col].astype(float) * scale
     return pd.concat([scaled_older, tdf], ignore_index=True).sort_values("trade_date").reset_index(drop=True)
+
+
+def _normalize_yyyymmdd(val: str) -> str:
+    s = str(val).strip()
+    if len(s) == 8 and s.isdigit():
+        return f"{s[:4]}-{s[4:6]}-{s[6:8]}"
+    if len(s) >= 10 and s[4] == "-" and s[7] == "-":
+        return s[:10]
+    return ""
+
+
+def fetch_trading_days(
+    client: httpx.Client,
+    *,
+    start: date | None = None,
+    end: date | None = None,
+    api_key: str | None = None,
+) -> list[str]:
+    """Fetch official CN A-share trading days as sorted unique ``YYYY-MM-DD`` strings."""
+    key = get_api_key(api_key)
+    if not key:
+        return []
+    params: dict[str, str] | None = None
+    if start is not None or end is not None:
+        params = {}
+        if start is not None:
+            params["start_date"] = start.strftime("%Y%m%d")
+        if end is not None:
+            params["end_date"] = end.strftime("%Y%m%d")
+    body = _get_json(client, key, "/api/a-share/calendar/trading-days", params)
+    out: set[str] = set()
+    for row in (body.get("data") or {}).get("item") or []:
+        dt_str = _normalize_yyyymmdd(row.get("date") or "")
+        if not dt_str and row.get("date_ms") is not None:
+            dt_str = _ms_to_date_str(row["date_ms"])
+        if dt_str:
+            out.add(dt_str)
+    return sorted(out)
+
+
+def fetch_fund_nav_snapshot(
+    client: httpx.Client,
+    symbols: Iterable[str],
+    *,
+    api_key: str | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Fetch latest official unit/adjusted NAV snapshots for ETFs/funds."""
+    key = get_api_key(api_key)
+    if not key:
+        return {}
+    sym_list = list(dict.fromkeys(s.strip() for s in symbols if s.strip()))
+    code_to_sym = {to_thscode(s): s for s in sym_list}
+    out: dict[str, dict[str, Any]] = {}
+    for chunk in _chunked(list(code_to_sym.keys()), 50):
+        body = _get_json(client, key, "/api/fund/performance/nav-snapshot", {"thscodes": ",".join(chunk)})
+        for item in (body.get("data") or {}).get("item") or []:
+            tc = str(item.get("thscode") or "").upper()
+            sym = code_to_sym.get(tc)
+            if not sym:
+                continue
+            unit_nav = float(item.get("unit_nav") or 0.0)
+            if unit_nav <= 0.0:
+                continue
+            nd = item.get("nav_date")
+            chg = item.get("chg_pct")
+            out[sym] = {
+                "code": tc.split(".")[0],
+                "thscode": tc,
+                "unit_nav": unit_nav,
+                "adj_nav": float(item["adj_nav"]) if item.get("adj_nav") is not None else None,
+                "nav_date": _ms_to_date_str(nd) if nd is not None else "",
+                "chg_pct": float(chg) if chg is not None else None,
+            }
+    return out
+
+
+def fetch_qdii_quota_summary(
+    client: httpx.Client,
+    tabs: Sequence[str] = ("nazhi100",),
+    *,
+    api_key: str | None = None,
+) -> list[dict[str, Any]]:
+    """Fetch official QDII subscription quota summary by category tab."""
+    key = get_api_key(api_key)
+    if not key:
+        return []
+    tab_list = [str(t).strip() for t in tabs if str(t).strip()]
+    if not tab_list:
+        return []
+    body = _get_json(client, key, "/api/fund/quota/summary", {"tab": json.dumps(tab_list)})
+    raw_items = body.get("data") or []
+    if not isinstance(raw_items, list):
+        return []
+
+    def _to_int(v: Any) -> int | None:
+        if v is None or v == "":
+            return None
+        try:
+            return int(float(v))
+        except (TypeError, ValueError):
+            return None
+
+    def _to_float(v: Any) -> float | None:
+        if v is None or v == "":
+            return None
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+
+    out: list[dict[str, Any]] = []
+    for row in raw_items:
+        if not isinstance(row, dict):
+            continue
+        out.append(
+            {
+                "name": str(row.get("name") or ""),
+                "total": _to_int(row.get("total")),
+                "buy": _to_int(row.get("buy")),
+                "unlimited": _to_int(row.get("unlimited")),
+                "total_limit": _to_float(row.get("total_limit")),
+            }
+        )
+    return out
+
+
+def _compute_auction_risk_flags(auction_pct: float | None, auction_volume: float | None, auction_phase: str) -> list[str]:
+    flags: list[str] = []
+    if auction_pct is not None:
+        if auction_pct >= 9.5:
+            flags.append("limit_up_blocked")
+        elif auction_pct <= -9.5:
+            flags.append("limit_down_risk")
+        elif auction_pct >= 5.0:
+            flags.append("large_gap_up")
+        elif auction_pct <= -5.0:
+            flags.append("large_gap_down")
+    if (auction_volume is None or auction_volume <= 0.0) and auction_phase in {"final", "closed"}:
+        flags.append("zero_auction_vol")
+    return flags
+
+
+def fetch_a_share_auction_snapshot(
+    client: httpx.Client,
+    symbols: Iterable[str],
+    *,
+    stage: str = "final",
+    api_key: str | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Fetch 9:25 A-share call-auction snapshot (up to 100 symbols per batch)."""
+    key = get_api_key(api_key)
+    if not key:
+        return {}
+    sym_list = list(dict.fromkeys(s.strip() for s in symbols if s.strip()))
+    code_to_sym = {to_thscode(s): s for s in sym_list}
+    out: dict[str, dict[str, Any]] = {}
+    for chunk in _chunked(list(code_to_sym.keys()), 100):
+        body = _get_json(
+            client,
+            key,
+            "/api/a-share/auction/snapshot",
+            {"thscodes": ",".join(chunk), "stage": stage},
+        )
+        data = body.get("data") or {}
+        phase = str(data.get("auction_phase") or "")
+        status = str(data.get("data_status") or "")
+        for item in data.get("item") or []:
+            tc = str(item.get("thscode") or "").upper()
+            sym = code_to_sym.get(tc)
+            if not sym:
+                continue
+            apct = float(item["auction_pct"]) if item.get("auction_pct") is not None else None
+            avol = float(item["auction_volume"]) if item.get("auction_volume") is not None else None
+            out[sym] = {
+                "code": tc.split(".")[0],
+                "name": str(item.get("name") or ""),
+                "auction_phase": phase,
+                "data_status": status,
+                "auction_price": float(item["auction_price"]) if item.get("auction_price") is not None else None,
+                "auction_pct": round(apct, 3) if apct is not None else None,
+                "auction_volume": avol,
+                "auction_amount": float(item["auction_amount"]) if item.get("auction_amount") is not None else None,
+                "auction_unmatched": float(item["auction_unmatched"]) if item.get("auction_unmatched") is not None else None,
+                "pre_close_price": float(item["pre_close_price"]) if item.get("pre_close_price") is not None else None,
+                "risk_flags": _compute_auction_risk_flags(apct, avol, phase),
+            }
+    return out
+
+
+def fetch_stock_notices(
+    client: httpx.Client,
+    symbol: str,
+    *,
+    limit: int = 3,
+    lookback_days: int = 14,
+    today: date | None = None,
+    api_key: str | None = None,
+) -> list[dict[str, Any]]:
+    """Fetch recent official stock announcements and tag risk keywords."""
+    key = get_api_key(api_key)
+    if not key:
+        return []
+    tc = to_thscode(symbol)
+    body = _get_json(client, key, "/api/news/notice/list", {"thscode": tc, "limit": limit})
+    ref_today = today if today is not None else datetime.now(CST).date()
+    cutoff = ref_today - timedelta(days=lookback_days)
+    out: list[dict[str, Any]] = []
+    for item in (body.get("data") or {}).get("items") or []:
+        dt_str = str(item.get("date") or "").strip()[:10]
+        if dt_str:
+            try:
+                if date.fromisoformat(dt_str) < cutoff:
+                    continue
+            except ValueError:
+                pass
+        title = str(item.get("title") or "").strip()
+        if not title:
+            continue
+        keywords = list(dict.fromkeys(m.group(0) for m in _NOTICE_RISK_RE.finditer(title)))
+        out.append(
+            {
+                "date": dt_str,
+                "title": title,
+                "url": str(item.get("pc_url") or ""),
+                "risk_keywords": keywords,
+            }
+        )
+    return out

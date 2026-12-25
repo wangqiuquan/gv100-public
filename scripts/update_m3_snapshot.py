@@ -35,12 +35,23 @@ import pandas as pd
 
 from hithink_client import (
     SOURCE_NAME as HITHINK_SOURCE_NAME,
+    fetch_a_share_auction_snapshot as hithink_fetch_auction_snapshot,
     fetch_a_share_daily_k_10d as hithink_fetch_daily_k_10d,
     fetch_fund_historical_batch as hithink_fetch_etf_batch,
     fetch_fund_snapshot as hithink_fetch_etf_snapshot,
+    fetch_stock_notices as hithink_fetch_stock_notices,
+    fetch_trading_days as hithink_fetch_trading_days,
     get_api_key as hithink_get_api_key,
     to_thscode as hithink_to_thscode,
 )
+
+AUCTION_FLAG_ZH: dict[str, str] = {
+    "limit_up_blocked": "一字涨停风险",
+    "limit_down_risk": "跌停风险",
+    "large_gap_up": "大幅高开",
+    "large_gap_down": "大幅低开",
+    "zero_auction_vol": "竞价无量",
+}
 
 APP_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = APP_ROOT / "data" / "m3"
@@ -1465,6 +1476,81 @@ def _format_tier_md(label: str, tier: dict[str, Any]) -> list[str]:
     return out
 
 
+def _build_stock_guardrails(
+    strategies_view: dict[str, Any],
+    *,
+    api_key: str,
+    max_symbols: int = 20,
+) -> dict[str, dict[str, Any]]:
+    """Fetch 9:25 auction snapshot & recent notices for queued/held M3/S14 stocks (fail-soft)."""
+    if not api_key:
+        return {}
+    syms: list[str] = []
+    seen: set[str] = set()
+    for sv in strategies_view.values():
+        act = sv.get("action") or {}
+        for row in list(act.get("queued_buys") or []) + list(act.get("queued_sells") or []) + list(sv.get("held_stocks") or []):
+            s = str(row.get("symbol") or "").strip()
+            if s and s not in seen:
+                seen.add(s)
+                syms.append(s)
+            if len(syms) >= max_symbols:
+                break
+        if len(syms) >= max_symbols:
+            break
+    if not syms:
+        return {}
+
+    guardrails: dict[str, dict[str, Any]] = {}
+    try:
+        with httpx.Client(timeout=20.0) as client:
+            try:
+                auction_map = hithink_fetch_auction_snapshot(client, syms, stage="final", api_key=api_key)
+            except Exception as exc:  # noqa: BLE001
+                print(f"[update_m3] WARN: auction guardrail skipped ({type(exc).__name__})", flush=True)
+                auction_map = {}
+            for sym in syms:
+                notices: list[dict[str, Any]] = []
+                try:
+                    notices = hithink_fetch_stock_notices(client, sym, limit=3, lookback_days=14, api_key=api_key)
+                    time.sleep(0.08)
+                except Exception as exc:  # noqa: BLE001
+                    print(f"[update_m3] WARN: notices skipped for {sym} ({type(exc).__name__})", flush=True)
+                auc = auction_map.get(sym)
+                flags = list((auc or {}).get("risk_flags") or [])
+                notice_kws = list(dict.fromkeys(kw for n in notices for kw in (n.get("risk_keywords") or [])))
+                has_risk = bool(flags or notice_kws)
+                guardrails[sym] = {
+                    "code": sym[-6:],
+                    "auction": auc,
+                    "notices": notices,
+                    "risk_flags": flags,
+                    "notice_risk_keywords": notice_kws,
+                    "has_risk": has_risk,
+                }
+    except Exception as exc:  # noqa: BLE001
+        print(f"[update_m3] WARN: stock guardrails skipped ({type(exc).__name__})", flush=True)
+        return {}
+    return guardrails
+
+
+def _format_guardrail_note(symbol: str, guardrails: dict[str, dict[str, Any]]) -> str:
+    gr = guardrails.get(symbol)
+    if not isinstance(gr, dict) or not gr.get("has_risk"):
+        return ""
+    parts: list[str] = []
+    auc = gr.get("auction") or {}
+    if auc.get("auction_pct") is not None and gr.get("risk_flags"):
+        lbls = "/".join(AUCTION_FLAG_ZH.get(f, f) for f in gr["risk_flags"])
+        parts.append(f"竞价 {float(auc['auction_pct']):+.2f}%（{lbls}）")
+    kws = gr.get("notice_risk_keywords") or []
+    if kws:
+        top_n = next((n for n in (gr.get("notices") or []) if n.get("risk_keywords")), None)
+        title_short = f"：{str(top_n['title'])[:26]}" if top_n else ""
+        parts.append(f"近期公告含[{','.join(kws[:3])}]{title_short}")
+    return "｜".join(parts)
+
+
 def build_m3_signal_digest(
     snapshot: dict[str, Any],
     state: dict[str, Any] | None = None,
@@ -1617,20 +1703,30 @@ def build_m3_signal_digest(
 
     lines.append("")
     lines.append("### 标准版 10 槽 M3 动作")
+    guardrails = snapshot.get("stock_guardrails") if isinstance(snapshot.get("stock_guardrails"), dict) else {}
     if queued_buys:
         lines.append("> 🔔 次日开盘卖出防守ETF，按总资金÷10等权买入：")
         for b in queued_buys:
             lines.append(
                 f"> - `{b['code']}` {b['name']}（收 ¥{b['close']:.2f}｜超跌 {b['dist_ma20_pct']:+.1f}%｜EP {b['ep']*100:.1f}%｜ROE {b['roe']:.1f}%）"
             )
+            gnote = _format_guardrail_note(b["symbol"], guardrails)
+            if gnote:
+                lines.append(f">   - ⚠️ 排雷提示：{gnote}")
     elif queued_sells:
         for s in queued_sells:
             lines.append(f"- 次日卖出 `{s['code']}` {s['name']}（{s['reason_zh']}）")
+            gnote = _format_guardrail_note(s["symbol"], guardrails)
+            if gnote:
+                lines.append(f"  - ⚠️ 排雷提示：{gnote}")
         if len(queued_sells) >= len(held_stocks) and held_stocks:
             lines.append("- 清仓后切回所选防守 ETF 底仓。")
     elif held_stocks:
         for h in held_stocks[:10]:
             lines.append(f"- `{h['code']}` {h['name']}｜浮盈 `{h['unrealized_ret_pct']:+.2f}%`｜{h['hold_days']}天")
+            gnote = _format_guardrail_note(h["symbol"], guardrails)
+            if gnote:
+                lines.append(f"  - ⚠️ 排雷提示：{gnote}")
     else:
         lines.append("- 空窗期持有 `511010` · `518880` · `513100` 防守底仓。")
 
@@ -1674,6 +1770,7 @@ def build_m3_signal_digest(
         "held_stocks": held_stocks,
         "small_capital_10k": tier_10k,
         "small_capital_5k": tier_5k,
+        "stock_guardrails": guardrails,
         "rebalance_strategy_ids": rebalance_ids,
         "strategies": strategies_compact,
         "summary_title": summary_title,
@@ -1734,6 +1831,19 @@ def main() -> None:
     last_bar_date: date = bars_df["trade_date"].max()
     last_fwd_date = str(state["as_of_date"])
     today_bj = datetime.now(BEIJING_TZ).date()
+    ths_key = hithink_get_api_key()
+    trading_days: list[str] = []
+    if ths_key:
+        try:
+            with httpx.Client(timeout=20.0) as cal_http:
+                trading_days = hithink_fetch_trading_days(
+                    cal_http,
+                    start=today_bj - timedelta(days=30),
+                    end=today_bj + timedelta(days=60),
+                    api_key=ths_key,
+                )
+        except Exception as exc:  # noqa: BLE001
+            print(f"[update_m3] WARN: Hithink trading calendar fallback ({type(exc).__name__})", flush=True)
 
     # 1. Fetch new stock bars (multi-day catchup OR daily Tencent batch quote)
     if args.catchup_local:
@@ -1788,6 +1898,16 @@ def main() -> None:
             consensus_dt == now_bj.date().isoformat()
             and (now_bj.hour < 15 or (now_bj.hour == 15 and now_bj.minute < 5))
         )
+        if (
+            consensus_dt == now_bj.date().isoformat()
+            and trading_days
+            and consensus_dt not in trading_days
+        ):
+            print(
+                f"[update_m3] Skipping non-trading day {consensus_dt} per official Hithink calendar.",
+                flush=True,
+            )
+            consensus_dt = None
         if is_intraday_today:
             print(
                 f"[update_m3] Skipping intraday bar for {consensus_dt} "
@@ -2087,6 +2207,7 @@ def main() -> None:
     merged_cash_curve = cash_baselines.get("M3_CASH_0", [])
     fwd_dates = [str(pt[0]) for pt in state["strategies"]["M3_CASH_0"].get("forward_nav_points", [])]
     merged_benchmarks = _extend_benchmarks(hist["benchmarks"], etf_aligned_m3, etf_aligned_s14, fwd_dates)
+    stock_guardrails = _build_stock_guardrails(strategies_view, api_key=ths_key)
 
     snapshot = {
         "meta": {
@@ -2099,7 +2220,8 @@ def main() -> None:
             "last_fin_date": state["last_fin_date"],
             "data_sources": {
                 "stocks": locals().get("stock_source_tag", "catchup_sina"),
-                "etfs": HITHINK_SOURCE_NAME if hithink_get_api_key() else "tencent_fqkline",
+                "etfs": HITHINK_SOURCE_NAME if ths_key else "tencent_fqkline",
+                "calendar_source": HITHINK_SOURCE_NAME if trading_days else "weekday_heuristic",
             },
         },
         "breadth": {
@@ -2115,6 +2237,7 @@ def main() -> None:
         "strategy_groups": STRATEGY_GROUPS,
         "etf_latest_prices": etf_latest_prices,
         "cash_baselines": cash_baselines,
+        "stock_guardrails": stock_guardrails,
         "strategies": strategies_view,
         "cash_baseline_curve": merged_cash_curve,
         "benchmarks": merged_benchmarks,

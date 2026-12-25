@@ -31,6 +31,14 @@ const REASON_SHORT: Record<string, string> = {
   DELIST: '退市清算',
 };
 
+const AUCTION_FLAG_ZH: Record<string, string> = {
+  limit_up_blocked: '一字涨停风险',
+  limit_down_risk: '跌停风险',
+  large_gap_up: '大幅高开',
+  large_gap_down: '大幅低开',
+  zero_auction_vol: '竞价无量',
+};
+
 const RANGE_OPTIONS: Array<{ id: Extract<CurveRangeKey, '1m' | '3m' | '1y' | '3y' | 'all'>; label: string }> = [
   { id: '1m', label: '近1月' },
   { id: '3m', label: '近3月' },
@@ -810,9 +818,58 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
           </div>
         </div>
         <div className="m3-order-list tabular">
-          {orderPlanLines.map((line, i) => (
-            <div key={i} className="m3-order-row">{line}</div>
-          ))}
+          {orderPlanLines.map((line, i) => {
+            const sym =
+              strat.action.queued_buys.length > 0
+                ? strat.action.queued_buys[i]?.symbol
+                : strat.held_stocks.length > 0
+                  ? strat.held_stocks[i]?.symbol
+                  : undefined;
+            const gr = sym ? data.stock_guardrails?.[sym] : undefined;
+            const riskNotice = gr?.notices?.find((n) => n.risk_keywords && n.risk_keywords.length > 0);
+            return (
+              <div key={i} className="m3-order-row" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', justifyContent: 'space-between' }}>
+                <span>{line}</span>
+                {gr && (gr.auction?.auction_pct !== null && gr.auction?.auction_pct !== undefined || gr.has_risk) && (
+                  <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', fontSize: 12 }}>
+                    {gr.auction?.auction_pct !== null && gr.auction?.auction_pct !== undefined && (
+                      <span
+                        style={{
+                          padding: '1px 6px',
+                          borderRadius: 5,
+                          background: gr.risk_flags.length > 0 ? '#FBEAE6' : '#F4F1EA',
+                          color: gr.risk_flags.length > 0 ? '#A33A29' : '#57534E',
+                          border: gr.risk_flags.length > 0 ? '1px solid #ECC4BC' : '1px solid #E4DED0',
+                        }}
+                      >
+                        竞价 {gr.auction.auction_pct >= 0 ? '+' : ''}
+                        {gr.auction.auction_pct.toFixed(2)}%
+                        {gr.risk_flags.length > 0 ? ` · ${AUCTION_FLAG_ZH[gr.risk_flags[0]] || gr.risk_flags[0]}` : ''}
+                      </span>
+                    )}
+                    {riskNotice && (
+                      <a
+                        href={riskNotice.url || undefined}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{
+                          padding: '1px 6px',
+                          borderRadius: 5,
+                          background: '#FBF2E4',
+                          color: '#9A642E',
+                          border: '1px solid #EBD3AD',
+                          textDecoration: 'none',
+                        }}
+                        title={riskNotice.title}
+                      >
+                        公告风险({riskNotice.risk_keywords[0]})
+                      </a>
+                    )}
+                  </span>
+                )}
+              </div>
+            );
+          })}
         </div>
       </section>
 
@@ -912,7 +969,35 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
                       <td>¥{h.current_px.toFixed(2)}</td>
                       <td>{h.hold_days} 天</td>
                       <td className={h.unrealized_ret_pct >= 0 ? 'up' : 'down'}>{fmtPct(h.unrealized_ret_pct)}</td>
-                      <td>{h.queued_sell_reason ? `明日卖出(${reasonLabel(h.queued_sell_reason)})` : '持有待修复'}</td>
+                      <td>
+                        {h.queued_sell_reason ? `明日卖出(${reasonLabel(h.queued_sell_reason)})` : '持有待修复'}
+                        {(() => {
+                          const gr = data.stock_guardrails?.[h.symbol];
+                          const riskNotice = gr?.notices?.find((n) => n.risk_keywords && n.risk_keywords.length > 0);
+                          if (!gr?.has_risk) return null;
+                          return (
+                            <span style={{ display: 'inline-flex', gap: 4, marginLeft: 6, flexWrap: 'wrap', fontSize: 11 }}>
+                              {gr.risk_flags.length > 0 && (
+                                <span style={{ color: '#A33A29', background: '#FBEAE6', padding: '1px 5px', borderRadius: 4 }}>
+                                  {AUCTION_FLAG_ZH[gr.risk_flags[0]] || gr.risk_flags[0]}
+                                </span>
+                              )}
+                              {riskNotice && (
+                                <a
+                                  href={riskNotice.url || undefined}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  style={{ color: '#9A642E', background: '#FBF2E4', padding: '1px 5px', borderRadius: 4, textDecoration: 'none' }}
+                                  title={riskNotice.title}
+                                >
+                                  公告:{riskNotice.risk_keywords[0]}
+                                </a>
+                              )}
+                            </span>
+                          );
+                        })()}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

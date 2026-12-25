@@ -269,6 +269,7 @@ export function App() {
           <FocusMonitorBoard
             strategies={data.focus_strategies}
             usFetchErrors={data.meta.us_fetch_errors}
+            qdiiMonitor={data.qdii_monitor}
             initialStrategyId={focusStrategyId}
             onOpenPlanner={openPlanner}
           />

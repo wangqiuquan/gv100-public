@@ -443,6 +443,36 @@ def build_etf_signal(
         hold_str = _fmt_weights_compact(list(f.get("current_weights") or []))
         lines.append(f"| {short} | {d1_str} | {hold_str} |")
 
+    qdii_mon = snapshot.get("qdii_monitor")
+    if isinstance(qdii_mon, dict) and qdii_mon.get("items"):
+        q_items = list(qdii_mon["items"])
+        held_codes = {
+            str(w.get("code") or "")
+            for f in focus_list
+            for w in (f.get("current_weights") or [])
+        }
+        warn_held = [
+            it for it in q_items
+            if str(it.get("code") or "") in held_codes and float(it.get("premium_pct") or 0.0) >= 0.03
+        ]
+        parts: list[str] = []
+        for it in q_items:
+            code = str(it.get("code") or "")
+            label = str(it.get("name") or code).replace("ETF", "").replace("国泰", "").replace("广发", "")
+            prem = float(it.get("premium_pct") or 0.0) * 100.0
+            tag = f"{label} {code} {prem:+.2f}%"
+            if it.get("nav_date") and code == "513100":
+                tag += f"（净值日 {it['nav_date']}）"
+            parts.append(tag)
+        quotas = qdii_mon.get("quota_summary") or []
+        if quotas and isinstance(quotas[0], dict):
+            q0 = quotas[0]
+            if q0.get("buy") is not None and q0.get("total") is not None:
+                unlim = q0.get("unlimited") if q0.get("unlimited") is not None else 0
+                parts.append(f"纳指100 QDII可购 {q0['buy']}/{q0['total']}（无限额 {unlim} 只）")
+        prefix = "⚠️ 高溢价提示 · QDII 溢价与额度：" if warn_held else "QDII 溢价与额度："
+        lines.extend(["", f"> {prefix}" + " ｜ ".join(parts)])
+
     if isinstance(m3_signal, dict) and m3_signal.get("latest_trade_date"):
         lines.extend(_format_m3_digest_lines(m3_signal))
 

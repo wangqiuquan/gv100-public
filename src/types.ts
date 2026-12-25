@@ -181,6 +181,33 @@ export interface FxSpot {
   rate: number;
 }
 
+export interface QdiiMonitorItem {
+  symbol: string;
+  code: string;
+  name: string;
+  trade_date: string;
+  close: number;
+  nav_date: string;
+  unit_nav: number;
+  premium_pct: number;
+  status: 'normal' | 'warn' | 'high';
+}
+
+export interface QdiiQuotaSummary {
+  name: string;
+  total: number | null;
+  buy: number | null;
+  unlimited: number | null;
+  total_limit: number | null;
+}
+
+export interface QdiiMonitor {
+  as_of: string;
+  source: string;
+  items: QdiiMonitorItem[];
+  quota_summary: QdiiQuotaSummary[];
+}
+
 export interface SnapshotData {
   meta: {
     generated_at: string;
@@ -201,6 +228,7 @@ export interface SnapshotData {
   etf_spot_prices: Record<'159259' | '159263', { date: string; close: number; name: string }>;
   spot_prices?: Record<string, SpotPriceItem>;
   fx_usdcny?: FxSpot | null;
+  qdii_monitor?: QdiiMonitor | null;
   gv100: {
     etf_basis: GvBasisPack;
     index_basis: GvBasisPack;

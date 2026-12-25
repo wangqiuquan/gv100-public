@@ -148,6 +148,33 @@ export interface M3StrategyView {
   trades: M3TradeRecord[];
 }
 
+export interface M3StockNotice {
+  date: string;
+  title: string;
+  url: string;
+  risk_keywords: string[];
+}
+
+export interface M3StockAuction {
+  code: string;
+  name: string;
+  auction_phase: string;
+  data_status: string;
+  auction_price: number | null;
+  auction_pct: number | null;
+  auction_volume: number | null;
+  risk_flags: string[];
+}
+
+export interface M3StockGuardrail {
+  code: string;
+  auction: M3StockAuction | null;
+  notices: M3StockNotice[];
+  risk_flags: string[];
+  notice_risk_keywords?: string[];
+  has_risk: boolean;
+}
+
 export interface M3SnapshotData {
   meta: {
     schema_version: number;
@@ -171,6 +198,7 @@ export interface M3SnapshotData {
   strategy_groups?: M3StrategyGroup[];
   etf_latest_prices?: Record<string, { code: string; name: string; close: number; trade_date?: string }>;
   cash_baselines?: Record<string, M3CurvePoint[]>;
+  stock_guardrails?: Record<string, M3StockGuardrail>;
   strategies: Record<string, M3StrategyView>;
   cash_baseline_curve: M3CurvePoint[];
   benchmarks: Record<

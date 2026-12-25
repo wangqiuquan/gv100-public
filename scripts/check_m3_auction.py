@@ -1,0 +1,227 @@
+"""Pre-open 9:25 call-auction & recent-notice guardrail checker for M3/S14.
+
+Runs right after 09:25 CST on trading days (via GitHub Actions cron `26 1 * * 1-5`).
+On normal idle days (no queued buys/sells in `public/data/m3-signal.json`), it exits
+immediately with zero notifications and zero API calls.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from hithink_client import (  # noqa: E402
+    fetch_a_share_auction_snapshot,
+    fetch_stock_notices,
+    fetch_trading_days,
+    get_api_key,
+)
+from notify_m3_signal import (  # noqa: E402
+    BEIJING_TZ,
+    _env,
+    dispatch_notifications,
+)
+
+APP_ROOT = Path(__file__).resolve().parents[1]
+SIGNAL_PATH = APP_ROOT / "public" / "data" / "m3-signal.json"
+STATE_PATH = APP_ROOT / "data" / "m3" / "m3_auction_notify_state.json"
+DASHBOARD_M3_URL = "https://wangqiuquan.github.io/gv100-public/#m3"
+
+
+def collect_queued_stocks(signal_data: dict[str, Any]) -> list[dict[str, Any]]:
+    """Collect unique queued buy/sell stocks across standard M3, 10k, and 5k tiers."""
+    collected: dict[str, dict[str, Any]] = {}
+
+    def _add(item: dict[str, Any], side: str, tier: str) -> None:
+        sym = str(item.get("symbol") or "").strip()
+        code = str(item.get("code") or "").strip()
+        if not sym and len(code) == 6 and code.isdigit():
+            sym = f"sh.{code}" if code.startswith(("5", "6", "9")) else f"sz.{code}"
+        if not sym:
+            return
+        if sym not in collected:
+            collected[sym] = {
+                "symbol": sym,
+                "code": code or sym[-6:],
+                "name": str(item.get("name") or sym),
+                "side": side,
+                "tiers": [tier],
+                "reason_zh": str(item.get("reason_zh") or ""),
+            }
+        elif tier not in collected[sym]["tiers"]:
+            collected[sym]["tiers"].append(tier)
+
+    for q in signal_data.get("queued_buys") or []:
+        _add(q, "BUY", "M3标准")
+    for q in signal_data.get("queued_sells") or []:
+        _add(q, "SELL", "M3标准")
+
+    for tier_key, tier_lbl in (("small_capital_10k", "1万2槽"), ("small_capital_5k", "5千1槽")):
+        tier = signal_data.get(tier_key)
+        if not isinstance(tier, dict):
+            continue
+        for q in tier.get("queued_buys") or []:
+            _add(q, "BUY", tier_lbl)
+        for q in tier.get("queued_sells") or []:
+            _add(q, "SELL", tier_lbl)
+
+    return list(collected.values())
+
+
+def _status_badge(side: str, auc: dict[str, Any] | None, notice_kws: list[str]) -> tuple[str, bool]:
+    flags = list((auc or {}).get("risk_flags") or [])
+    if side == "BUY":
+        if "limit_up_blocked" in flags:
+            return "⛔ 一字涨停买不进/需顺延", True
+        if "limit_down_risk" in flags:
+            return "⚠️ 竞价跌停/核查公告后再买", True
+        if "large_gap_up" in flags:
+            return "⚠️ 大幅高开(+5%+)/谨慎追价", True
+        if "large_gap_down" in flags:
+            return "⚠️ 大幅低开(-5%-)/留意风险", True
+        if "zero_auction_vol" in flags:
+            return "⚠️ 竞价无成交/留意停牌", True
+    else:
+        if "limit_down_risk" in flags:
+            return "⛔ 跌停封板难卖/密切关注", True
+        if "zero_auction_vol" in flags:
+            return "⚠️ 竞价无成交/留意停牌", True
+    if notice_kws:
+        return f"⚠️ 近期公告含[{','.join(notice_kws[:2])}]", True
+    return "✅ 正常可参考执行", False
+
+
+def build_auction_alert(
+    queued: list[dict[str, Any]],
+    auction_map: dict[str, dict[str, Any]],
+    notices_map: dict[str, list[dict[str, Any]]],
+    *,
+    today_str: str,
+    signal_date: str,
+) -> dict[str, Any]:
+    risk_count = 0
+    lines = [
+        f"> 核查日 `{today_str}`（信号来源 `{signal_date}`）｜ 09:25 集合竞价终态排雷",
+        "",
+        "| 方向 | 股票 | 竞价涨跌 | 竞价价 | 结论 |",
+        "| :---: | :--- | :---: | :---: | :--- |",
+    ]
+    detail_notes: list[str] = []
+
+    for item in queued:
+        sym = item["symbol"]
+        auc = auction_map.get(sym)
+        notices = notices_map.get(sym) or []
+        notice_kws = list(dict.fromkeys(kw for n in notices for kw in (n.get("risk_keywords") or [])))
+        badge, has_risk = _status_badge(item["side"], auc, notice_kws)
+        if has_risk:
+            risk_count += 1
+        side_zh = "买入" if item["side"] == "BUY" else "卖出"
+        pct_str = f"`{float(auc['auction_pct']):+.2f}%`" if auc and auc.get("auction_pct") is not None else "--"
+        px_str = f"¥{float(auc['auction_price']):.2f}" if auc and auc.get("auction_price") is not None else "--"
+        tiers_str = "/".join(item["tiers"])
+        lines.append(f"| {side_zh} | `{item['code']}` {item['name']} ({tiers_str}) | {pct_str} | {px_str} | {badge} |")
+        if notice_kws:
+            top_n = next((n for n in notices if n.get("risk_keywords")), notices[0])
+            detail_notes.append(f"- `{item['code']}` {item['name']}：{top_n.get('date', '')} {top_n.get('title', '')}")
+
+    if detail_notes:
+        lines.extend(["", "**近期风险公告：**", *detail_notes])
+
+    lines.extend(["", f"[打开主板狙击看板]({DASHBOARD_M3_URL})", "", "> 仅作盘前执行排雷参考，未启用自动下单。"])
+
+    title_prefix = f"⚠️ 含 {risk_count} 项风险" if risk_count else "全部正常"
+    summary_title = f"【盘前竞价排雷】M3/S14 9:25 竞价核查 · {title_prefix}"
+    summary_short = f"{len(queued)}只待执行 · {title_prefix}"[:60]
+    codes = ",".join(sorted(x["code"] for x in queued))
+
+    return {
+        "schema_version": 1,
+        "signal_id": f"AUCTION|{today_str}|{codes}",
+        "latest_trade_date": today_str,
+        "has_trade_action": True,
+        "risk_count": risk_count,
+        "summary_title": summary_title,
+        "summary_short": summary_short,
+        "summary_markdown": "\n".join(lines),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Check 9:25 call auction & notices for queued M3/S14 trades.")
+    parser.add_argument("--signal", type=Path, default=SIGNAL_PATH)
+    parser.add_argument("--state", type=Path, default=STATE_PATH)
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--force", action="store_true")
+    args = parser.parse_args()
+
+    if not args.signal.is_file():
+        print(f"[auction_check] Signal file missing: {args.signal}; exiting quietly.", flush=True)
+        return 0
+
+    signal_data = json.loads(args.signal.read_text(encoding="utf-8"))
+    queued = collect_queued_stocks(signal_data)
+    if not queued:
+        print("[auction_check] No queued M3/S14 trades today; exiting quietly.", flush=True)
+        return 0
+
+    api_key = get_api_key()
+    if not api_key:
+        print("[auction_check] HITHINK_FINANCE_API_KEY not configured; skipping.", flush=True)
+        return 0
+
+    today_bj = datetime.now(BEIJING_TZ).date()
+    today_str = today_bj.isoformat()
+    syms = [q["symbol"] for q in queued]
+
+    with httpx.Client(timeout=20.0) as client:
+        if not args.force:
+            try:
+                tdays = fetch_trading_days(client, start=today_bj, end=today_bj, api_key=api_key)
+                if tdays and today_str not in tdays:
+                    print(f"[auction_check] {today_str} is not an A-share trading day; exiting quietly.", flush=True)
+                    return 0
+            except Exception as exc:  # noqa: BLE001
+                print(f"[auction_check] WARN: calendar check skipped ({type(exc).__name__})", flush=True)
+
+        auction_map = fetch_a_share_auction_snapshot(client, syms, stage="final", api_key=api_key)
+        notices_map: dict[str, list[dict[str, Any]]] = {}
+        for sym in syms:
+            try:
+                notices_map[sym] = fetch_stock_notices(client, sym, limit=3, lookback_days=14, today=today_bj, api_key=api_key)
+                time.sleep(0.08)
+            except Exception as exc:  # noqa: BLE001
+                print(f"[auction_check] WARN: notices skipped for {sym} ({type(exc).__name__})", flush=True)
+                notices_map[sym] = []
+
+    alert = build_auction_alert(
+        queued,
+        auction_map,
+        notices_map,
+        today_str=today_str,
+        signal_date=str(signal_data.get("latest_trade_date") or ""),
+    )
+    mode = _env("M3_NOTIFY_MODE") or "daily"
+    dispatch_notifications(
+        alert,
+        state_path=args.state,
+        mode=mode,
+        force=args.force,
+        dry_run=args.dry_run,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

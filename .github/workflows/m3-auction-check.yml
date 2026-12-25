@@ -1,0 +1,72 @@
+name: M3 Pre-Open 9:25 Auction Check
+
+on:
+  schedule:
+    # 北京时间工作日 09:26（集合竞价终态后，仅在有待执行买卖信号时推送排雷提示）
+    - cron: "26 1 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "忽略交易日与去重检查强制执行"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: "m3-auction-check"
+  cancel-in-progress: false
+
+jobs:
+  auction-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: scripts/requirements.txt
+
+      - name: Install Python dependencies
+        run: pip install -r scripts/requirements.txt
+
+      - name: Run 9:25 auction & notice guardrail check
+        env:
+          HITHINK_FINANCE_API_KEY: ${{ secrets.HITHINK_FINANCE_API_KEY }}
+          OPENCLAW_WEBHOOK_URL: ${{ secrets.OPENCLAW_WEBHOOK_URL }}
+          OPENCLAW_WEBHOOK_TOKEN: ${{ secrets.OPENCLAW_WEBHOOK_TOKEN }}
+          SERVERCHAN_SENDKEY: ${{ secrets.SERVERCHAN_SENDKEY }}
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+          WXPUSHER_APP_TOKEN: ${{ secrets.WXPUSHER_APP_TOKEN }}
+          WXPUSHER_UID: ${{ secrets.WXPUSHER_UID }}
+          WECOM_WEBHOOK_URL: ${{ secrets.WECOM_WEBHOOK_URL }}
+          FEISHU_WEBHOOK_URL: ${{ secrets.FEISHU_WEBHOOK_URL }}
+          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+          FEISHU_RECEIVE_ID: ${{ secrets.FEISHU_RECEIVE_ID }}
+        run: |
+          ARGS=""
+          if [ "${{ github.event.inputs.force }}" = "true" ]; then
+            ARGS="--force"
+          fi
+          python scripts/check_m3_auction.py $ARGS
+
+      - name: Commit auction notify state if changed
+        run: |
+          if [ ! -f data/m3/m3_auction_notify_state.json ] || git diff --quiet data/m3/m3_auction_notify_state.json; then
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/m3/m3_auction_notify_state.json
+          DATE_STR=$(TZ=Asia/Shanghai date +%Y-%m-%d)
+          git commit -m "chore: update m3 auction notify state (${DATE_STR}) [skip ci]"
+          git pull --rebase origin main || true
+          git push
