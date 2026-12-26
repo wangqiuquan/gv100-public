@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { M3KlineMap, P63SnapshotData } from '../p63Types';
+import { fmtNum } from '../format';
 import { StockKlineChart, type KlineTradeMarker } from './StockKlineChart';
 import { InteractiveEquityChart } from './InteractiveEquityChart';
 import {
@@ -14,9 +15,11 @@ import {
   VariantCard,
   buildActionSummaryText,
   buildDefensiveEtfTickets,
+  buildSegmentedPath,
   copyOrderTickets,
   countPositiveYears,
   fmtSignedPct,
+  fmtUnitPct,
   normalizeStopPct,
   resolveBoardPeriodReturns,
   type BoardRangeKey,
@@ -47,7 +50,20 @@ const REASON_SHORT: Record<string, string> = {
 };
 
 export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props) {
-  const groups = data.strategy_groups;
+  const groups = useMemo(() => {
+    if (data.strategy_groups && data.strategy_groups.length > 0) return data.strategy_groups;
+    return [
+      {
+        id: 'standard' as const,
+        label: '标准版',
+        short_label: '标准',
+        default_strategy_id: data.selected_strategies[0],
+        default_capital: 200000,
+        max_slots: 8,
+        strategy_ids: data.selected_strategies,
+      },
+    ];
+  }, [data.strategy_groups, data.selected_strategies]);
 
   const matchedInitial = useMemo(() => {
     if (initialStrategyId && data.strategies[initialStrategyId]) {
@@ -147,12 +163,8 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
     const ph = h - padT - padB;
     const xAt = (i: number) => padL + (i / (hist.length - 1)) * pw;
     const yAt = (v: number) => padT + (1 - Math.max(0, Math.min(1, v))) * ph;
-    const scPath = hist
-      .map((r, i) => `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yAt(r[1] ?? 0.5).toFixed(1)}`)
-      .join(' ');
-    const mktPath = hist
-      .map((r, i) => `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yAt(r[2] ?? 0.5).toFixed(1)}`)
-      .join(' ');
+    const scPath = buildSegmentedPath(hist, (r) => r[1], xAt, yAt);
+    const mktPath = buildSegmentedPath(hist, (r) => r[2], xAt, yAt);
     return { w, h, padL, padR, padT, padB, pw, ph, xAt, yAt, hist, scPath, mktPath };
   }, [macro.history]);
 
@@ -300,7 +312,8 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
 
     if (strat.action.queued_buys.length > 0) {
       for (const q of strat.action.queued_buys) {
-        const shares = Math.floor(slot / (q.close * 100)) * 100;
+        const hasPx = typeof q.close === 'number' && Number.isFinite(q.close) && q.close > 0;
+        const shares = hasPx ? Math.floor(slot / (q.close * 100)) * 100 : 0;
         const slv = q.sleeve === 'PANIC' ? '冰点' : '趋势';
         items.push({
           id: `buy-${q.symbol}`,
@@ -309,14 +322,16 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
           legLabel: `${slv}买入`,
           legTone: q.sleeve === 'PANIC' ? 'panic' : 'buy',
           ticketTone: 'buy',
-          main: shares > 0 ? `买入 ${shares} 股` : '预算不足 1 手',
-          meta:
-            shares > 0
+          main: !hasPx ? '暂无有效价格' : shares > 0 ? `买入 ${shares} 股` : '预算不足 1 手',
+          meta: !hasPx
+            ? `单槽目标 ¥${Math.round(slot).toLocaleString()} · 请以盘中报价整手换算`
+            : shares > 0
               ? `昨收 ¥${q.close.toFixed(2)} · 单槽目标 ¥${Math.round(slot).toLocaleString()} · 约 ¥${Math.round(shares * q.close).toLocaleString()}`
               : `1手约 ¥${Math.round(q.close * 100).toLocaleString()} · 单槽目标 ¥${Math.round(slot).toLocaleString()}`,
           guardrail: data.stock_guardrails?.[q.symbol],
-          copyLine:
-            shares > 0
+          copyLine: !hasPx
+            ? `明日买入(${slv}) ${q.name}(${q.symbol.slice(3)}) 暂无有效价格 (单槽目标 ¥${Math.round(slot).toLocaleString()})`
+            : shares > 0
               ? `明日买入(${slv}) ${q.name}(${q.symbol.slice(3)}) ${shares} 股 @≈¥${q.close.toFixed(2)} (单槽目标 ¥${Math.round(slot).toLocaleString()})`
               : `明日买入(${slv}) ${q.name}(${q.symbol.slice(3)}) ⚠ 预算不足1手（1手约 ¥${Math.round(q.close * 100).toLocaleString()}）`,
         });
@@ -326,7 +341,8 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
 
     if (strat.held_stocks.length > 0) {
       return strat.held_stocks.map((h) => {
-        const shares = Math.floor(slot / (h.current_px * 100)) * 100;
+        const hasPx = typeof h.current_px === 'number' && Number.isFinite(h.current_px) && h.current_px > 0;
+        const shares = hasPx ? Math.floor(slot / (h.current_px * 100)) * 100 : 0;
         const isSell = Boolean(h.queued_sell_reason);
         const act = isSell ? '明日卖出' : '继续持有';
         return {
@@ -336,11 +352,12 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
           legLabel: h.sleeve === 'PANIC' ? '冰点持仓' : '迟滞持仓',
           legTone: h.sleeve === 'PANIC' ? 'panic' : 'hold',
           ticketTone: isSell ? 'sell' : undefined,
-          main: shares > 0 ? `${act} ${shares} 股` : `${act}（预算不足1手）`,
-          meta: `现价 ¥${h.current_px.toFixed(2)} · 持仓 ${h.hold_days} 天 · 浮盈亏 ${fmtSignedPct(h.unrealized_ret_pct)}`,
+          main: !hasPx ? `${act}（暂无有效价格）` : shares > 0 ? `${act} ${shares} 股` : `${act}（预算不足1手）`,
+          meta: `现价 ${hasPx ? `¥${h.current_px.toFixed(2)}` : '—'} · 持仓 ${h.hold_days} 天 · 浮盈亏 ${fmtSignedPct(h.unrealized_ret_pct)}`,
           guardrail: data.stock_guardrails?.[h.symbol],
-          copyLine:
-            shares > 0
+          copyLine: !hasPx
+            ? `${h.name}(${h.symbol.slice(3)}) ${act} (暂无有效价格)`
+            : shares > 0
               ? `${h.name}(${h.symbol.slice(3)}) ${act} ${shares} 股 (现价 ¥${h.current_px.toFixed(2)} · 持${h.hold_days}天)`
               : `${h.name}(${h.symbol.slice(3)}) ${act} (现价 ¥${h.current_px.toFixed(2)} · 预算不足1手)`,
         };
@@ -390,8 +407,8 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
     },
     {
       label: '全市场站上 MA20 宽度',
-      value: `${(macro.latest_mkt_b20 * 100).toFixed(1)}%`,
-      rule: `冰点12% / 收割60% · ρM3=+${data.meta.corr_m3_std.toFixed(2)}`,
+      value: fmtUnitPct(macro.latest_mkt_b20, 1),
+      rule: `冰点12% / 收割60% · ρM3=${fmtNum(data.meta.corr_m3_std, 2)}`,
       status: macro.latest_mkt_b20 <= 0.12 ? 'warn' : macro.latest_mkt_b20 >= 0.6 ? 'ok' : 'idle',
       statusText: macro.latest_mkt_b20 <= 0.12 ? '冰点' : macro.latest_mkt_b20 >= 0.6 ? '过热' : '常态',
     },
@@ -427,24 +444,24 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
         ledgerCells={[
           {
             label: frozenShort ? `冻结年化(至${frozenShort})` : '冻结期年化',
-            value: fmtSignedPct(strat.metrics.full.cagr_pct),
-            toneClass: strat.metrics.full.cagr_pct >= 0 ? 'up' : 'down',
-            sub: `2x滑点 ${fmtSignedPct(strat.metrics.full.slip_2x_cagr_pct, 1)}`,
+            value: fmtSignedPct(strat.metrics.full?.cagr_pct),
+            toneClass: (strat.metrics.full?.cagr_pct ?? 0) >= 0 ? 'up' : 'down',
+            sub: `2x滑点 ${fmtSignedPct(strat.metrics.full?.slip_2x_cagr_pct, 1)}`,
           },
           {
             label: frozenShort ? `冻结回撤(至${frozenShort})` : '冻结期回撤',
-            value: fmtSignedPct(strat.metrics.full.mdd_pct),
+            value: fmtSignedPct(strat.metrics.full?.mdd_pct),
             toneClass: 'down',
-            sub: `Calmar ${strat.metrics.full.calmar.toFixed(2)}`,
+            sub: `Calmar ${fmtNum(strat.metrics.full?.calmar, 2)}`,
           },
           {
             label: 'Sharpe',
-            value: strat.metrics.full.sharpe.toFixed(2),
-            sub: `PF ${strat.metrics.trades_full.profit_factor.toFixed(2)}`,
+            value: fmtNum(strat.metrics.full?.sharpe, 2),
+            sub: `PF ${fmtNum(strat.metrics.trades_full?.profit_factor, 2)}`,
           },
           {
             label: '胜率 / 盈亏比',
-            value: `${strat.metrics.trades_full.win_rate_pct.toFixed(1)}% / ${strat.metrics.trades_full.payoff_ratio.toFixed(2)}`,
+            value: `${fmtNum(strat.metrics.trades_full?.win_rate_pct, 1)}% / ${fmtNum(strat.metrics.trades_full?.payoff_ratio, 2)}`,
             sub: `累计 ${strat.trades_total_count} 笔`,
           },
         ]}
@@ -486,9 +503,9 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
                 mddPct={s.metrics.full.mdd_pct}
                 pf={s.metrics.trades_full.profit_factor}
                 sharpeOrNavLabel="最新净值"
-                sharpeOrNavValue={s.latest_nav.toFixed(4)}
+                sharpeOrNavValue={fmtNum(s.latest_nav, 4)}
                 periods={sr}
-                foot={`Ref ${fmtSignedPct(s.metrics.ref.cagr_pct, 1)} · 胜率 ${s.metrics.trades_full.win_rate_pct.toFixed(1)}% · ${s.trades_total_count} 笔 · 2x滑点 ${fmtSignedPct(s.metrics.full.slip_2x_cagr_pct, 1)}`}
+                foot={`Ref ${fmtSignedPct(s.metrics.ref?.cagr_pct, 1)} · 胜率 ${fmtNum(s.metrics.trades_full?.win_rate_pct, 1)}% · ${s.trades_total_count} 笔 · 2x滑点 ${fmtSignedPct(s.metrics.full?.slip_2x_cagr_pct, 1)}`}
               />
             );
           })}
@@ -586,14 +603,16 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
                       strokeDasharray="3,3"
                       strokeOpacity="0.45"
                     />
-                    <circle
-                      cx={macroChartData.xAt(breadthHoverIdx)}
-                      cy={macroChartData.yAt(macroChartData.hist[breadthHoverIdx][1] ?? 0)}
-                      r="4"
-                      fill="#1F6A6E"
-                      stroke="#FFFFFF"
-                      strokeWidth="1.5"
-                    />
+                    {typeof macroChartData.hist[breadthHoverIdx][1] === 'number' && Number.isFinite(macroChartData.hist[breadthHoverIdx][1]) && (
+                      <circle
+                        cx={macroChartData.xAt(breadthHoverIdx)}
+                        cy={macroChartData.yAt(macroChartData.hist[breadthHoverIdx][1]!)}
+                        r="4"
+                        fill="#1F6A6E"
+                        stroke="#FFFFFF"
+                        strokeWidth="1.5"
+                      />
+                    )}
                   </g>
                 )}
                 <text x={macroChartData.padL} y={macroChartData.h - 6} fontSize="10" fill="#86847C">
@@ -609,11 +628,11 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
                   <div style={{ fontWeight: 700, marginBottom: 3 }}>{activeBreadth[0]}</div>
                   <div className="chart-tooltip-row">
                     <span>小盘宽度</span>
-                    <strong>{((activeBreadth[1] ?? 0) * 100).toFixed(1)}%</strong>
+                    <strong>{fmtUnitPct(activeBreadth[1], 1)}</strong>
                   </div>
                   <div className="chart-tooltip-row">
                     <span>全市场宽度</span>
-                    <strong>{((activeBreadth[2] ?? 0) * 100).toFixed(1)}%</strong>
+                    <strong>{fmtUnitPct(activeBreadth[2], 1)}</strong>
                   </div>
                   <div className="chart-tooltip-row">
                     <span>Schmitt-BH / 冰点</span>
@@ -643,10 +662,10 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
         <SegmentAndYearsCard
           devCagrPct={strat.metrics.dev.cagr_pct}
           devMddPct={strat.metrics.dev.mdd_pct}
-          devExtra={`PF ${strat.metrics.trades_dev.profit_factor.toFixed(2)} · 胜率 ${strat.metrics.trades_dev.win_rate_pct.toFixed(1)}%`}
+          devExtra={`PF ${fmtNum(strat.metrics.trades_dev?.profit_factor, 2)} · 胜率 ${fmtNum(strat.metrics.trades_dev?.win_rate_pct, 1)}%`}
           refCagrPct={strat.metrics.ref.cagr_pct}
           refMddPct={strat.metrics.ref.mdd_pct}
-          refExtra={`PF ${strat.metrics.trades_ref.profit_factor.toFixed(2)} · 胜率 ${strat.metrics.trades_ref.win_rate_pct.toFixed(1)}%`}
+          refExtra={`PF ${fmtNum(strat.metrics.trades_ref?.profit_factor, 2)} · 胜率 ${fmtNum(strat.metrics.trades_ref?.win_rate_pct, 1)}%`}
           yearlyRetPct={strat.yearly_ret_pct}
         />
       </div>

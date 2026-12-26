@@ -2,7 +2,7 @@ name: Daily M3 Mainboard Sniper Update
 
 on:
   schedule:
-    # A股收盘后（避开整点/刻钟高峰，3 槽冗余；m3_notify_state.json 去重保证每日最多推 1 次）
+    # A股收盘后（避开整点/刻钟高峰，3 槽冗余；mainboard_notify_state.json 去重保证每日最多推 1 次）
     # 北京时间周一至周五 16:23 / 17:17 / 18:43
     - cron: "23 8 * * 1-5"
     - cron: "17 9 * * 1-5"
@@ -112,15 +112,28 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -- "${TRACKED_PATHS[@]}"
-          DATE_STR=$(python -c "import json; print(json.load(open('public/data/m3-snapshot.json'))['meta']['latest_trade_date'])")
+          DATE_STR=$(python -c "import json; print(json.load(open('public/data/m3-snapshot.json', encoding='utf-8'))['meta']['latest_trade_date'])")
           git commit -m "data: update m3, p48, p59, p61 & p63 mainboard snapshots (${DATE_STR})"
-          if ! git pull --rebase origin main; then
-            git rebase --abort || true
-            echo "::error::Failed to rebase mainboard snapshot commit onto origin/main"
+          PUSHED=false
+          for attempt in 1 2 3; do
+            if ! git pull --rebase origin main; then
+              git rebase --abort || true
+              echo "::error::Failed to rebase mainboard snapshot commit onto origin/main (attempt ${attempt}/3)"
+              exit 1
+            fi
+            if git push; then
+              PUSHED=true
+              break
+            fi
+            echo "::warning::git push failed for mainboard snapshots (attempt ${attempt}/3); retrying..."
+            sleep $((attempt * 2))
+          done
+          if [ "$PUSHED" != "true" ]; then
+            echo "::error::Failed to push mainboard snapshot commit after 3 attempts"
             exit 1
           fi
-          git push
           echo "data_pushed=true" >> "$GITHUB_OUTPUT"
+          echo "pushed_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "chart_ver=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Trigger GitHub Pages deploy & wait for chart publication
@@ -130,6 +143,8 @@ jobs:
         run: |
           echo "Dispatching deploy-pages.yml so p63-daily-card.png is published before notify..."
           START_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          PUSHED_SHA="${{ steps.commit_data.outputs.pushed_sha }}"
+          REPO="${{ github.repository }}"
           if ! gh workflow run deploy-pages.yml --ref main; then
             echo "::warning::Could not dispatch deploy-pages.yml; falling back to 55s wait."
             sleep 55
@@ -137,17 +152,36 @@ jobs:
           fi
           for i in $(seq 1 18); do
             sleep 10
-            RUN_JSON=$(gh run list --workflow=deploy-pages.yml --branch main --limit 5 --json databaseId,status,conclusion,createdAt 2>/dev/null || echo "[]")
+            RUN_JSON=$(gh run list --workflow=deploy-pages.yml --branch main --limit 10 --json databaseId,status,conclusion,createdAt,headSha 2>/dev/null || echo "[]")
             STATE=$(python -c "
-          import json, sys
+          import json, subprocess, sys
           runs = [r for r in json.loads(sys.argv[1]) if r.get('createdAt','') >= sys.argv[2]]
-          if not runs:
+          target = sys.argv[3]
+          repo = sys.argv[4]
+          matched = []
+          for r in runs:
+              sha = str(r.get('headSha') or '')
+              if not sha:
+                  continue
+              if sha == target:
+                  matched.append(r)
+                  continue
+              try:
+                  out = subprocess.check_output(
+                      ['gh', 'api', f'repos/{repo}/compare/{target}...{sha}', '--jq', '.status'],
+                      text=True, stderr=subprocess.DEVNULL, timeout=10,
+                  ).strip()
+                  if out in ('identical', 'ahead'):
+                      matched.append(r)
+              except Exception:
+                  pass
+          if not matched:
               print('pending')
           else:
-              r = sorted(runs, key=lambda x: x['createdAt'], reverse=True)[0]
+              r = sorted(matched, key=lambda x: x['createdAt'], reverse=True)[0]
               print(f\"{r.get('status')}:{r.get('conclusion') or ''}\")
-          " "$RUN_JSON" "$START_TS")
-            echo "Poll $i/18: deploy-pages status=$STATE"
+          " "$RUN_JSON" "$START_TS" "$PUSHED_SHA" "$REPO")
+            echo "Poll $i/18: deploy-pages status=$STATE (target=${PUSHED_SHA:0:7})"
             if [ "$STATE" = "completed:success" ]; then
               echo "GitHub Pages deploy succeeded."
               exit 0
@@ -192,11 +226,23 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/m3/mainboard_notify_state.json
-          DATE_STR=$(python -c "import json; print(json.load(open('public/data/m3-snapshot.json'))['meta']['latest_trade_date'])")
+          DATE_STR=$(python -c "import json; print(json.load(open('public/data/m3-snapshot.json', encoding='utf-8'))['meta']['latest_trade_date'])")
           git commit -m "chore: update unified mainboard notify state (${DATE_STR}) [skip ci]"
-          if ! git pull --rebase origin main; then
-            git rebase --abort || true
-            echo "::error::Failed to rebase unified mainboard notify state commit onto origin/main"
+          PUSHED=false
+          for attempt in 1 2 3; do
+            if ! git pull --rebase origin main; then
+              git rebase --abort || true
+              echo "::error::Failed to rebase unified mainboard notify state commit onto origin/main (attempt ${attempt}/3)"
+              exit 1
+            fi
+            if git push; then
+              PUSHED=true
+              break
+            fi
+            echo "::warning::git push failed for unified mainboard notify state (attempt ${attempt}/3); retrying..."
+            sleep $((attempt * 2))
+          done
+          if [ "$PUSHED" != "true" ]; then
+            echo "::error::Failed to push unified mainboard notify state commit after 3 attempts"
             exit 1
           fi
-          git push

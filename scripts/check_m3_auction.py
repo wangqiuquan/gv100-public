@@ -47,6 +47,29 @@ DASHBOARD_P61_URL = "https://wangqiuquan.github.io/gv100-public/#p61"
 DASHBOARD_P63_URL = "https://wangqiuquan.github.io/gv100-public/#p63"
 
 
+def filter_fresh_signals(
+    named_signals: dict[str, dict[str, Any] | None],
+) -> tuple[dict[str, dict[str, Any] | None], str, list[str]]:
+    """Drop stale signal files whose latest_trade_date trails max(latest_trade_date)."""
+    sig_dates = [
+        str(s.get("latest_trade_date") or "")
+        for s in named_signals.values()
+        if isinstance(s, dict) and s.get("latest_trade_date")
+    ]
+    max_sig_date = max(sig_dates) if sig_dates else ""
+    fresh: dict[str, dict[str, Any] | None] = {}
+    stale_lines: list[str] = []
+    for name, s in named_signals.items():
+        if isinstance(s, dict):
+            sdt = str(s.get("latest_trade_date") or "")
+            if max_sig_date and sdt and sdt < max_sig_date:
+                stale_lines.append(f"{name}({sdt})")
+                fresh[name] = None
+                continue
+        fresh[name] = s
+    return fresh, max_sig_date, stale_lines
+
+
 def collect_queued_stocks(
     signal_data: dict[str, Any],
     p48_signal_data: dict[str, Any] | None = None,
@@ -54,8 +77,8 @@ def collect_queued_stocks(
     p61_signal_data: dict[str, Any] | None = None,
     p63_signal_data: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """Collect unique queued buy/sell stocks across M3/S14, P48, P59, P61, and P63 tiers."""
-    collected: dict[str, dict[str, Any]] = {}
+    """Collect unique queued (symbol, side) orders across M3/S14, P48, P59, P61, and P63 tiers."""
+    collected: dict[tuple[str, str], dict[str, Any]] = {}
 
     def _add(item: dict[str, Any], side: str, tier: str) -> None:
         sym = str(item.get("symbol") or "").strip()
@@ -64,8 +87,9 @@ def collect_queued_stocks(
             sym = f"sh.{code}" if code.startswith(("5", "6", "9")) else f"sz.{code}"
         if not sym:
             return
-        if sym not in collected:
-            collected[sym] = {
+        key = (sym, side)
+        if key not in collected:
+            collected[key] = {
                 "symbol": sym,
                 "code": code or sym[-6:],
                 "name": str(item.get("name") or sym),
@@ -73,8 +97,8 @@ def collect_queued_stocks(
                 "tiers": [tier],
                 "reason_zh": str(item.get("reason_zh") or ""),
             }
-        elif tier not in collected[sym]["tiers"]:
-            collected[sym]["tiers"].append(tier)
+        elif tier not in collected[key]["tiers"]:
+            collected[key]["tiers"].append(tier)
 
     for q in signal_data.get("queued_buys") or []:
         _add(q, "BUY", "M3标准")
@@ -153,7 +177,13 @@ def collect_queued_stocks(
     return list(collected.values())
 
 
-def _status_badge(side: str, auc: dict[str, Any] | None, notice_kws: list[str]) -> tuple[str, bool]:
+def _status_badge(
+    side: str,
+    auc: dict[str, Any] | None,
+    notice_kws: list[str],
+    *,
+    auction_failed: bool = False,
+) -> tuple[str, bool]:
     flags = list((auc or {}).get("risk_flags") or [])
     if side == "BUY":
         if "limit_up_blocked" in flags:
@@ -173,6 +203,8 @@ def _status_badge(side: str, auc: dict[str, Any] | None, notice_kws: list[str]) 
             return "⚠️ 竞价无成交/留意停牌", True
     if notice_kws:
         return f"⚠️ 近期公告含[{','.join(notice_kws[:2])}]", True
+    if auction_failed and auc is None:
+        return "⚠️ 竞价接口异常/待人工复核", True
     return "✅ 正常可参考执行", False
 
 
@@ -183,14 +215,24 @@ def build_auction_alert(
     *,
     today_str: str,
     signal_date: str,
+    auction_error: str | None = None,
+    stale_lines: list[str] | None = None,
 ) -> dict[str, Any]:
     risk_count = 0
     lines = [
         f"> 核查日 `{today_str}`（信号来源 `{signal_date}`）｜ 09:25 集合竞价终态排雷",
         "",
-        "| 方向 | 股票 | 竞价涨跌 | 竞价价 | 结论 |",
-        "| :---: | :--- | :---: | :---: | :--- |",
     ]
+    if stale_lines:
+        lines.extend([f"> ⚠️ 已跳过过期信号线：`{', '.join(stale_lines)}`（落后于 `{signal_date}`）", ""])
+    if auction_error:
+        lines.extend([f"> ⚠️ 竞价接口异常降级（`{auction_error}`），仅完成近期公告核查，请手动复核集合竞价。", ""])
+    lines.extend(
+        [
+            "| 方向 | 股票 | 竞价涨跌 | 竞价价 | 结论 |",
+            "| :---: | :--- | :---: | :---: | :--- |",
+        ]
+    )
     detail_notes: list[str] = []
 
     for item in queued:
@@ -198,7 +240,7 @@ def build_auction_alert(
         auc = auction_map.get(sym)
         notices = notices_map.get(sym) or []
         notice_kws = list(dict.fromkeys(kw for n in notices for kw in (n.get("risk_keywords") or [])))
-        badge, has_risk = _status_badge(item["side"], auc, notice_kws)
+        badge, has_risk = _status_badge(item["side"], auc, notice_kws, auction_failed=bool(auction_error))
         if has_risk:
             risk_count += 1
         side_zh = "买入" if item["side"] == "BUY" else "卖出"
@@ -216,16 +258,21 @@ def build_auction_alert(
     lines.extend(["", f"[打开P63看板]({DASHBOARD_P63_URL})  ｜  [P61]({DASHBOARD_P61_URL})  ｜  [P59]({DASHBOARD_P59_URL})  ｜  [P48]({DASHBOARD_P48_URL})  ｜  [M3]({DASHBOARD_M3_URL})", "", "> 仅作盘前执行排雷参考，未启用自动下单。"])
 
     title_prefix = f"⚠️ 含 {risk_count} 项风险" if risk_count else "全部正常"
+    if auction_error:
+        title_prefix = f"⚠️ 竞价降级 · {title_prefix}"
     summary_title = f"【盘前竞价排雷】P63/P61/P59/P48/M3 9:25 竞价核查 · {title_prefix}"
-    summary_short = f"{len(queued)}只待执行 · {title_prefix}"[:60]
-    codes = ",".join(sorted(x["code"] for x in queued))
+    summary_short = f"{len(queued)}项待执行 · {title_prefix}"[:60]
+    items_key = ",".join(sorted(f"{x['code']}:{x['side']}" for x in queued))
+    deg_suffix = "|DEG" if auction_error else ""
 
     return {
         "schema_version": 1,
-        "signal_id": f"AUCTION|{today_str}|{codes}",
+        "signal_id": f"AUCTION|{today_str}|{items_key}|R{risk_count}{deg_suffix}",
         "latest_trade_date": today_str,
         "has_trade_action": True,
         "risk_count": risk_count,
+        "auction_degraded": bool(auction_error),
+        "stale_lines": list(stale_lines or []),
         "summary_title": summary_title,
         "summary_short": summary_short,
         "summary_markdown": "\n".join(lines),
@@ -265,7 +312,25 @@ def main() -> int:
         print(f"[auction_check] Signal files missing ({args.signal}, {args.p48_signal}, {args.p59_signal}, {args.p61_signal}, {args.p63_signal}); exiting quietly.", flush=True)
         return 0
 
-    queued = collect_queued_stocks(signal_data, p48_signal_data, p59_signal_data, p61_signal_data, p63_signal_data)
+    fresh_signals, max_sig_date, stale_lines = filter_fresh_signals(
+        {
+            "M3": signal_data or None,
+            "P48": p48_signal_data,
+            "P59": p59_signal_data,
+            "P61": p61_signal_data,
+            "P63": p63_signal_data,
+        }
+    )
+    if stale_lines:
+        print(f"[auction_check] WARN: skipping stale signal line(s) {stale_lines} (latest={max_sig_date})", flush=True)
+
+    queued = collect_queued_stocks(
+        fresh_signals.get("M3") or {},
+        fresh_signals.get("P48"),
+        fresh_signals.get("P59"),
+        fresh_signals.get("P61"),
+        fresh_signals.get("P63"),
+    )
     if not queued:
         print("[auction_check] No queued M3/S14/P48/P59/P61/P63 trades today; exiting quietly.", flush=True)
         return 0
@@ -277,7 +342,8 @@ def main() -> int:
 
     today_bj = datetime.now(BEIJING_TZ).date()
     today_str = today_bj.isoformat()
-    syms = [q["symbol"] for q in queued]
+    syms = list(dict.fromkeys(q["symbol"] for q in queued))
+    auction_error: str | None = None
 
     with httpx.Client(timeout=20.0) as client:
         if not args.force:
@@ -289,7 +355,13 @@ def main() -> int:
             except Exception as exc:  # noqa: BLE001
                 print(f"[auction_check] WARN: calendar check skipped ({type(exc).__name__})", flush=True)
 
-        auction_map = fetch_a_share_auction_snapshot(client, syms, stage="final", api_key=api_key)
+        try:
+            auction_map = fetch_a_share_auction_snapshot(client, syms, stage="final", api_key=api_key)
+        except Exception as exc:  # noqa: BLE001
+            auction_error = f"{type(exc).__name__}: {exc}"
+            print(f"[auction_check] WARN: auction snapshot fetch failed ({auction_error})", flush=True)
+            auction_map = {}
+
         notices_map: dict[str, list[dict[str, Any]]] = {}
         for sym in syms:
             try:
@@ -299,17 +371,14 @@ def main() -> int:
                 print(f"[auction_check] WARN: notices skipped for {sym} ({type(exc).__name__})", flush=True)
                 notices_map[sym] = []
 
-    sig_dates = [
-        str(s.get("latest_trade_date") or "")
-        for s in (signal_data, p48_signal_data, p59_signal_data, p61_signal_data, p63_signal_data)
-        if isinstance(s, dict) and s.get("latest_trade_date")
-    ]
     alert = build_auction_alert(
         queued,
         auction_map,
         notices_map,
         today_str=today_str,
-        signal_date=max(sig_dates) if sig_dates else "",
+        signal_date=max_sig_date,
+        auction_error=auction_error,
+        stale_lines=stale_lines,
     )
     mode = _env("M3_NOTIFY_MODE") or "daily"
     res = dispatch_notifications(

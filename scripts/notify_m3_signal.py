@@ -94,6 +94,33 @@ def _plain_text(md: str) -> str:
     return md.replace("**", "").replace("`", "")
 
 
+def _truncate_wecom_markdown(
+    md: str,
+    *,
+    max_bytes: int = 3950,
+    dashboard_url: str = "https://wangqiuquan.github.io/gv100-public/",
+) -> str:
+    """Truncate WeCom markdown cleanly at a line boundary within the 4096-byte UTF-8 cap."""
+    if len(md.encode("utf-8")) <= max_bytes:
+        return md
+    footer = f"\n\n> …内容过长已截断，完整内容请看：[打开看板]({dashboard_url})"
+    budget = max(0, max_bytes - len(footer.encode("utf-8")))
+    kept: list[str] = []
+    used = 0
+    for line in md.splitlines():
+        raw = (line + "\n") if kept else line
+        sz = len(raw.encode("utf-8"))
+        if used + sz > budget:
+            break
+        kept.append(line)
+        used += sz
+    if not kept:
+        # Pathological single mega-line: slice safely on UTF-8 character boundary.
+        body = md.encode("utf-8")[:budget].decode("utf-8", errors="ignore")
+        return body + footer
+    return "\n".join(kept).rstrip() + footer
+
+
 def _serverchan_url(sendkey: str) -> str:
     match = re.match(r"^sctp(\d+)t", sendkey)
     if match:
@@ -173,7 +200,8 @@ def _send_channel(
 
     if channel == "wecom":
         url = _env("WECOM_WEBHOOK_URL", env)
-        r = client.post(url, json={"msgtype": "markdown", "markdown": {"content": md}})
+        wecom_md = _truncate_wecom_markdown(md)
+        r = client.post(url, json={"msgtype": "markdown", "markdown": {"content": wecom_md}})
         r.raise_for_status()
         body = r.json()
         errcode = body.get("errcode", 0)

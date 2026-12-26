@@ -245,17 +245,43 @@ def _is_quiet_hours_bj(now_bj: datetime) -> bool:
     return now_bj.hour >= 23 or hm < (7, 30)
 
 
-def _format_m3_digest_lines(m3_signal: dict[str, Any]) -> list[str]:
+def _format_diff_line(d: dict[str, Any]) -> str:
+    if d.get("code") == "CASH" or d.get("name") == "现金":
+        kind_map = {
+            "卖出": "动用现金",
+            "减仓": "动用现金",
+            "买入": "留存现金",
+            "加仓": "增持现金",
+            "保留": "保留现金",
+        }
+        lbl = kind_map.get(d["kind"], d["kind"])
+        if d["kind"] == "保留":
+            return f"> - **{lbl}**（维持 `{_fmt_w_pct(d['curr_weight'])}`）"
+        return f"> - **{lbl}**（`{_fmt_w_pct(d['prev_weight'])} → {_fmt_w_pct(d['curr_weight'])}`）"
+    if d["kind"] == "保留":
+        return f"> - **保留**：{d['name']} `{d['code']}`（维持 `{_fmt_w_pct(d['curr_weight'])}`）"
+    return (
+        f"> - **{d['kind']}**：{d['name']} `{d['code']}`"
+        f"（`{_fmt_w_pct(d['prev_weight'])} → {_fmt_w_pct(d['curr_weight'])}`）"
+    )
+
+
+def _format_m3_digest_lines(m3_signal: dict[str, Any], *, expected_date: str | None = None) -> list[str]:
     m3_dt = str(m3_signal.get("latest_trade_date") or "")
     br = m3_signal.get("breadth") or {}
     pct_b = float(br.get("pct_above_ma20_100") or 0.0)
     ew_ret = float(br.get("ew_ret_1d_pct") or 0.0)
     act_lbl = str(m3_signal.get("action_label") or "空窗期")
+    stale_warn = (
+        f" ｜ ⚠️ M3数据滞后（主线 `{expected_date}`）"
+        if (expected_date and m3_dt and m3_dt != expected_date)
+        else ""
+    )
     lines = [
         "",
         "### 三、主板冰点狙击 M3 / S14 速览",
         "",
-        f"> 数据日 `{m3_dt}` ｜ MA20 宽度 **{pct_b:.1f}%**（冰点 `12%` / 收割 `60%`）｜ 等权 `{ew_ret:+.2f}%`",
+        f"> 数据日 `{m3_dt}`{stale_warn} ｜ MA20 宽度 **{pct_b:.1f}%**（冰点 `12%` / 收割 `60%`）｜ 等权 `{ew_ret:+.2f}%`",
         f"> 状态：**{act_lbl}**" + ("（🔔 有买卖信号，见独立急报）" if m3_signal.get("has_trade_action") else " · 继续持有防守底仓"),
         "",
     ]
@@ -288,13 +314,17 @@ def build_etf_signal(
     sret = eb["strategy_returns"]
     focus_list: list[dict[str, Any]] = list(snapshot.get("focus_strategies") or [])
 
-    # Verify all pure-CN focus strategies share latest_trade_date (mixed-date guard)
+    # Verify gv100 etf_basis and all pure-CN focus strategies share latest_trade_date (mixed-date guard)
     cn_dates = {
         str(f.get("latest_date") or "")
         for f in focus_list
         if str(f.get("market_type") or "CN") == "CN"
     }
-    all_cn_dates_aligned = all(d == latest_date for d in cn_dates) if cn_dates else True
+    eb_date = str(eb.get("latest_date") or "")
+    all_cn_dates_aligned = (
+        (eb_date == latest_date)
+        and (all(d == latest_date for d in cn_dates) if cn_dates else True)
+    )
 
     r3_side = str(live.get("current_side") or "")
     r3_code = str(live.get("current_code") or "")
@@ -345,20 +375,29 @@ def build_etf_signal(
     signal_id = f"{latest_date}|R3:{r3_side}:{int(r3_changed)}{a3_sig_part}{f5_sig_part}{f3_sig_part}|M:{int(m_rebal_due)}Q:{int(q_rebal_due)}|F:{focus_sig}"
 
     changed_names: list[str] = []
+    switched_sigs: list[str] = []
     if r3_changed:
         changed_names.append("R3")
+        switched_sigs.append(f"R3:{r3_code}")
     if a3_changed:
         changed_names.append("A3")
+        switched_sigs.append(f"A3:{a3_code}")
     if f5_changed:
         changed_names.append("F5")
+        switched_sigs.append(f"F5:{_weights_signature(list(f5_live.get('current_weights') or []))}")
     if f3_changed:
         changed_names.append("F3")
+        switched_sigs.append(f"F3:{_weights_signature(list(f3_live.get('current_weights') or []))}")
     if m_rebal_due:
         changed_names.append("月50/50")
+        switched_sigs.append(f"月50/50:{round(float(m50['drifted_growth_weight'])*1000)}")
     if q_rebal_due:
         changed_names.append("季50/50")
+        switched_sigs.append(f"季50/50:{round(float(q50['drifted_growth_weight'])*1000)}")
     for f in switched_focus:
-        changed_names.append(str(f.get("id", "")))
+        fid_s = str(f.get("id", ""))
+        changed_names.append(fid_s)
+        switched_sigs.append(f"{fid_s}:{_weights_signature(list(f.get('current_weights') or []))}")
 
     if len(changed_names) == 1 and len(switched_focus) == 1:
         summary_title = _format_single_switch_title(switched_focus[0], latest_date)
@@ -371,9 +410,9 @@ def build_etf_signal(
         )
         summary_title = f"【ETF调仓】A3：卖{prev_name}{prev_code}→买{a3_short}{a3_code}（{latest_date}）"
     elif len(changed_names) == 1 and f5_changed and has_f5:
-        summary_title = f"【ETF调仓】F5 金纳债防守：{f5_live.get('state_summary', '目标调整')}（{latest_date}）"
+        summary_title = f"【ETF调仓】F5 金纳债防守：{f5_live.get('state_summary') or '目标调整'}（{latest_date}）"
     elif len(changed_names) == 1 and f3_changed and has_f3:
-        summary_title = f"【ETF调仓】F3 纯国内债金：{f3_live.get('state_summary', '目标调整')}（{latest_date}）"
+        summary_title = f"【ETF调仓】F3 纯国内债金：{f3_live.get('state_summary') or '目标调整'}（{latest_date}）"
     elif changed_names:
         summary_title = f"【ETF调仓】{latest_date} {len(changed_names)}套调仓 · {'/'.join(changed_names[:3])}"
     else:
@@ -430,13 +469,7 @@ def build_etf_signal(
             )
             lines.append(f"**{def_title}**（纯 A股场内ETF）")
             for d in diffs:
-                if d["kind"] == "保留":
-                    lines.append(f"> - **保留**：{d['name']} `{d['code']}`（维持 `{_fmt_w_pct(d['curr_weight'])}`）")
-                else:
-                    lines.append(
-                        f"> - **{d['kind']}**：{d['name']} `{d['code']}`"
-                        f"（`{_fmt_w_pct(d['prev_weight'])} → {_fmt_w_pct(d['curr_weight'])}`）"
-                    )
+                lines.append(_format_diff_line(d))
             if def_live.get("small_cap_bond_note"):
                 lines.append(f"> - **小资金提示**：{def_live['small_cap_bond_note']}")
             lines.append(f"> - **什么时候调**：{_timing_hint('CN', latest_date)}")
@@ -473,13 +506,7 @@ def build_etf_signal(
             )
             lines.append(f"**{fid} · {title}**（{mtype_zh}）")
             for d in diffs:
-                if d["kind"] == "保留":
-                    lines.append(f"> - **保留**：{d['name']} `{d['code']}`（维持 `{_fmt_w_pct(d['curr_weight'])}`）")
-                else:
-                    lines.append(
-                        f"> - **{d['kind']}**：{d['name']} `{d['code']}`"
-                        f"（`{_fmt_w_pct(d['prev_weight'])} → {_fmt_w_pct(d['curr_weight'])}`）"
-                    )
+                lines.append(_format_diff_line(d))
             lines.append(f"> - **什么时候调**：{_timing_hint(mtype, latest_date)}")
             lines.append("> - **怎么调**：先卖旧仓/超配释放资金，再整手（A股100股=1手）贴近盘口限价买入。")
             lines.append("")
@@ -593,7 +620,7 @@ def build_etf_signal(
         lines.extend(["", f"> {prefix}" + " ｜ ".join(parts)])
 
     if isinstance(m3_signal, dict) and m3_signal.get("latest_trade_date"):
-        lines.extend(_format_m3_digest_lines(m3_signal))
+        lines.extend(_format_m3_digest_lines(m3_signal, expected_date=latest_date))
 
     lines.extend([
         "",
@@ -611,6 +638,7 @@ def build_etf_signal(
         "has_trade_action": has_trade_action,
         "switched_names": changed_names,
         "switched_ids": sorted(changed_names),
+        "switched_sigs": sorted(switched_sigs),
         "summary_title": summary_title,
         "summary_short": summary_short,
         "summary_markdown": "\n".join(lines),
@@ -633,6 +661,7 @@ def dispatch_etf_notifications(
     sig_id = str(signal.get("signal_id", ""))
     trade_date = str(signal.get("latest_trade_date", ""))
     curr_sw = set(signal.get("switched_ids") or signal.get("switched_names") or [])
+    curr_sw_sigs = set(signal.get("switched_sigs") or [])
     ref_now = now_bj if now_bj is not None else datetime.now(BEIJING_TZ)
     result: dict[str, Any] = {
         "signal_id": sig_id,
@@ -707,7 +736,12 @@ def dispatch_etf_notifications(
                         else _parse_switched_ids_from_signal_id(prev_id)
                     )
                     new_switches = curr_sw - prev_sw
-                    if not new_switches:
+                    new_weight_updates = (
+                        curr_sw_sigs - set(prev["last_switched_sigs"])
+                        if (curr_sw_sigs and isinstance(prev.get("last_switched_sigs"), list))
+                        else set()
+                    )
+                    if not new_switches and not new_weight_updates:
                         print(
                             f"[notify_etf] SKIP {ch}: same trade_date {trade_date} with no new switches",
                             flush=True,
@@ -725,6 +759,7 @@ def dispatch_etf_notifications(
                     "last_signal_id": sig_id,
                     "last_trade_date": trade_date,
                     "last_switched_ids": sorted(curr_sw),
+                    "last_switched_sigs": sorted(curr_sw_sigs),
                     "last_sent_at": now_iso,
                     "last_status": detail,
                 }

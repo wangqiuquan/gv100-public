@@ -155,7 +155,15 @@ export function DailyOverviewBoard({
         }
         changedToday = Boolean(fs.signal_changed_today);
         if (changedToday) {
-          actionLabel = fs.equity_weight < 0.99 ? '触发风控调仓' : '切回进攻满仓';
+          const prevEqWeight = (fs.previous_weights ?? [])
+            .filter((w) => ['159259', '159263', '480080', '480081'].includes(w.code))
+            .reduce((sum, w) => sum + (Number.isFinite(w.weight) ? w.weight : 0), 0);
+          actionLabel =
+            fs.equity_weight < 0.99
+              ? '触发风控调仓'
+              : prevEqWeight >= 0.99
+                ? `切至 ${fs.equity_side === 'G' ? '成长100' : '价值100'}`
+                : '切回进攻满仓';
           actionTone = fs.equity_weight < 0.99 ? 'exit' : 'entry';
         }
       } else if (gm.stratKey === 'F3_CN_BG' && gvPack.f3_live_signal) {
@@ -170,7 +178,15 @@ export function DailyOverviewBoard({
         }
         changedToday = Boolean(fs.signal_changed_today);
         if (changedToday) {
-          actionLabel = fs.equity_weight < 0.99 ? '触发风控调仓' : '切回进攻满仓';
+          const prevEqWeight = (fs.previous_weights ?? [])
+            .filter((w) => ['159259', '159263', '480080', '480081'].includes(w.code))
+            .reduce((sum, w) => sum + (Number.isFinite(w.weight) ? w.weight : 0), 0);
+          actionLabel =
+            fs.equity_weight < 0.99
+              ? '触发风控调仓'
+              : prevEqWeight >= 0.99
+                ? `切至 ${fs.equity_side === 'G' ? '成长100' : '价值100'}`
+                : '切回进攻满仓';
           actionTone = fs.equity_weight < 0.99 ? 'exit' : 'entry';
         }
       } else if (gm.stratKey === 'B_5050_M') {
@@ -575,6 +591,17 @@ export function DailyOverviewBoard({
   const sortArrow = (key: SortKey) => (sortKey === key ? (sortDir === 'desc' ? ' ↓' : ' ↑') : '');
   const totalLabelCount = gvCount + data.focus_strategies.length + m3Count + p48Count + p59Count + p61Count + p63Count;
   const allLoaded = Boolean(m3Data && p48Data && p59Data && p61Data && p63Data);
+  const loadedDates = [
+    gvPack.latest_date,
+    m3Data?.meta.latest_trade_date,
+    p48Data?.meta.latest_trade_date,
+    p59Data?.meta.latest_trade_date,
+    p61Data?.meta.latest_trade_date,
+    p63Data?.meta.latest_trade_date,
+  ].filter((d): d is string => Boolean(d));
+  const uniqueDates = Array.from(new Set(loadedDates)).sort();
+  const datesAligned = allLoaded && uniqueDates.length === 1;
+  const hasMixedDates = allLoaded && uniqueDates.length > 1;
 
   return (
     <div className="overview-board">
@@ -688,7 +715,15 @@ export function DailyOverviewBoard({
               <span className="tone-flat"><strong>{summary.flat}</strong> 平</span>
               <span className="tone-down"><strong>{summary.down}</strong> 跌</span>
             </div>
-            <p>{allLoaded ? '全部 7 大类策略已对齐' : (m3Error || p48Error || p59Error || p61Error || p63Error) ? '部分策略快照加载异常' : '正在同步策略快照…'}</p>
+            <p>
+              {datesAligned
+                ? '全部 7 大类策略日期已对齐'
+                : hasMixedDates
+                  ? `快照日期不一致：${uniqueDates.join(' / ')}`
+                  : (m3Error || p48Error || p59Error || p61Error || p63Error)
+                    ? '部分策略快照加载异常'
+                    : '正在同步策略快照…'}
+            </p>
           </div>
 
           <button
@@ -721,9 +756,13 @@ export function DailyOverviewBoard({
             <small>最新行情日</small>
             <strong style={{ fontSize: 19 }}>{data.meta.latest_trade_date}</strong>
             <p>
-              {allLoaded
+              {datesAligned
                 ? `主板快照：${p63Data?.meta.latest_trade_date || m3Data?.meta.latest_trade_date}`
-                : '正在同步主板快照…'}
+                : hasMixedDates
+                  ? `主板日期差异：${uniqueDates.join(' / ')}`
+                  : allLoaded
+                    ? `主板快照：${p63Data?.meta.latest_trade_date || m3Data?.meta.latest_trade_date}`
+                    : '正在同步主板快照…'}
             </p>
           </div>
         </div>

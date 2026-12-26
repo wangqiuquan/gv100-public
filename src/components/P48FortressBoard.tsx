@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { M3KlineMap, P48SnapshotData } from '../p48Types';
+import { fmtNum } from '../format';
 import { StockKlineChart, type KlineTradeMarker } from './StockKlineChart';
 import { InteractiveEquityChart } from './InteractiveEquityChart';
 import {
@@ -14,9 +15,11 @@ import {
   VariantCard,
   buildActionSummaryText,
   buildDefensiveEtfTickets,
+  buildSegmentedPath,
   copyOrderTickets,
   countPositiveYears,
   fmtSignedPct,
+  fmtUnitPct,
   normalizeStopPct,
   resolveBoardPeriodReturns,
   type BoardRangeKey,
@@ -41,7 +44,20 @@ const REASON_SHORT: Record<string, string> = {
 };
 
 export function P48FortressBoard({ data, klines, initialStrategyId }: Props) {
-  const groups = data.strategy_groups;
+  const groups = useMemo(() => {
+    if (data.strategy_groups && data.strategy_groups.length > 0) return data.strategy_groups;
+    return [
+      {
+        id: 'standard' as const,
+        label: '标准版',
+        short_label: '标准',
+        default_strategy_id: data.selected_strategies[0],
+        default_capital: 200000,
+        max_slots: 8,
+        strategy_ids: data.selected_strategies,
+      },
+    ];
+  }, [data.strategy_groups, data.selected_strategies]);
 
   const matchedInitial = useMemo(() => {
     if (initialStrategyId && data.strategies[initialStrategyId]) {
@@ -130,12 +146,8 @@ export function P48FortressBoard({ data, klines, initialStrategyId }: Props) {
     const ph = h - padT - padB;
     const xAt = (i: number) => padL + (i / (hist.length - 1)) * pw;
     const yAt = (v: number) => padT + (1 - v) * ph;
-    const b20Path = hist
-      .map((r, i) => `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yAt(r[1] ?? 0.5).toFixed(1)}`)
-      .join(' ');
-    const b60Path = hist
-      .map((r, i) => `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(1)},${yAt(r[3] ?? 0.5).toFixed(1)}`)
-      .join(' ');
+    const b20Path = buildSegmentedPath(hist, (r) => r[1], xAt, yAt);
+    const b60Path = buildSegmentedPath(hist, (r) => r[3], xAt, yAt);
     return { w, h, padL, padR, padT, padB, pw, ph, xAt, yAt, hist, b20Path, b60Path };
   }, [macro.history]);
 
@@ -284,7 +296,8 @@ export function P48FortressBoard({ data, klines, initialStrategyId }: Props) {
 
     if (strat.action.queued_buys.length > 0) {
       for (const q of strat.action.queued_buys) {
-        const shares = Math.floor(slot / (q.close * 100)) * 100;
+        const hasPx = typeof q.close === 'number' && Number.isFinite(q.close) && q.close > 0;
+        const shares = hasPx ? Math.floor(slot / (q.close * 100)) * 100 : 0;
         const isS14 = q.entry_leg === 'S14_1B';
         const tag = isS14 ? '[S14冰点]' : '[P48低波]';
         items.push({
@@ -294,14 +307,16 @@ export function P48FortressBoard({ data, klines, initialStrategyId }: Props) {
           legLabel: isS14 ? 'S14冰点' : 'P48低波',
           legTone: isS14 ? 'panic' : 'buy',
           ticketTone: 'buy',
-          main: shares > 0 ? `买入 ${shares} 股` : '预算不足 1 手',
-          meta:
-            shares > 0
+          main: !hasPx ? '暂无有效价格' : shares > 0 ? `买入 ${shares} 股` : '预算不足 1 手',
+          meta: !hasPx
+            ? `单槽目标 ¥${Math.round(slot).toLocaleString()} · 请以盘中报价整手换算`
+            : shares > 0
               ? `昨收 ¥${q.close.toFixed(2)} · 单槽目标 ¥${Math.round(slot).toLocaleString()} · 约 ¥${Math.round(shares * q.close).toLocaleString()}`
               : `1手约 ¥${Math.round(q.close * 100).toLocaleString()} · 单槽目标 ¥${Math.round(slot).toLocaleString()}`,
           guardrail: data.stock_guardrails?.[q.symbol],
-          copyLine:
-            shares > 0
+          copyLine: !hasPx
+            ? `${tag} ${q.name}(${q.symbol.slice(3)}) 暂无有效价格 (单槽目标 ¥${Math.round(slot).toLocaleString()})`
+            : shares > 0
               ? `${tag} ${q.name}(${q.symbol.slice(3)}) 买入 ${shares} 股 @≈¥${q.close.toFixed(2)} (单槽目标 ¥${Math.round(slot).toLocaleString()})`
               : `${tag} ${q.name}(${q.symbol.slice(3)}) ⚠ 预算不足1手（1手约 ¥${Math.round(q.close * 100).toLocaleString()}）`,
         });
@@ -311,7 +326,8 @@ export function P48FortressBoard({ data, klines, initialStrategyId }: Props) {
 
     if (strat.held_stocks.length > 0) {
       return strat.held_stocks.map((h) => {
-        const shares = Math.floor(slot / (h.current_px * 100)) * 100;
+        const hasPx = typeof h.current_px === 'number' && Number.isFinite(h.current_px) && h.current_px > 0;
+        const shares = hasPx ? Math.floor(slot / (h.current_px * 100)) * 100 : 0;
         const isS14 = h.entry_leg === 'S14_1B';
         const isSell = Boolean(h.queued_sell_reason);
         const act = isSell ? '明日卖出' : '继续持有';
@@ -323,11 +339,12 @@ export function P48FortressBoard({ data, klines, initialStrategyId }: Props) {
           legLabel: isS14 ? 'S14冰点' : 'P48低波',
           legTone: isS14 ? 'panic' : 'hold',
           ticketTone: isSell ? 'sell' : undefined,
-          main: shares > 0 ? `${act} ${shares} 股` : `${act}（预算不足1手）`,
-          meta: `现价 ¥${h.current_px.toFixed(2)} · 股息率 ${(h.entry_div * 100).toFixed(2)}% · 浮盈亏 ${fmtSignedPct(h.unrealized_ret_pct)}`,
+          main: !hasPx ? `${act}（暂无有效价格）` : shares > 0 ? `${act} ${shares} 股` : `${act}（预算不足1手）`,
+          meta: `现价 ${hasPx ? `¥${h.current_px.toFixed(2)}` : '—'} · 股息率 ${fmtUnitPct(h.entry_div, 2)} · 浮盈亏 ${fmtSignedPct(h.unrealized_ret_pct)}`,
           guardrail: data.stock_guardrails?.[h.symbol],
-          copyLine:
-            shares > 0
+          copyLine: !hasPx
+            ? `${tag} ${h.name}(${h.symbol.slice(3)}) ${act} (暂无有效价格)`
+            : shares > 0
               ? `${tag} ${h.name}(${h.symbol.slice(3)}) ${act} ${shares} 股 (现价 ¥${h.current_px.toFixed(2)})`
               : `${tag} ${h.name}(${h.symbol.slice(3)}) ${act} (现价 ¥${h.current_px.toFixed(2)} · 预算不足1手)`,
         };
@@ -372,7 +389,7 @@ export function P48FortressBoard({ data, klines, initialStrategyId }: Props) {
     },
     {
       label: '等权指数 / MA120',
-      value: macro.latest_ew_ratio.toFixed(3),
+      value: fmtNum(macro.latest_ew_ratio, 3),
       rule: '需 ≥ 0.90（趋势底线）',
       status: macro.gate_ew_trend_ok ? 'ok' : 'warn',
       statusText: macro.gate_ew_trend_ok ? '满足' : '跌破',
@@ -409,25 +426,25 @@ export function P48FortressBoard({ data, klines, initialStrategyId }: Props) {
         ledgerCells={[
           {
             label: frozenShort ? `冻结年化(至${frozenShort})` : '冻结期年化',
-            value: fmtSignedPct(strat.metrics.full.cagr_pct),
-            toneClass: strat.metrics.full.cagr_pct >= 0 ? 'up' : 'down',
-            sub: `2x滑点 ${fmtSignedPct(strat.metrics.full.slip_2x_cagr_pct, 1)}`,
+            value: fmtSignedPct(strat.metrics.full?.cagr_pct),
+            toneClass: (strat.metrics.full?.cagr_pct ?? 0) >= 0 ? 'up' : 'down',
+            sub: `2x滑点 ${fmtSignedPct(strat.metrics.full?.slip_2x_cagr_pct, 1)}`,
           },
           {
             label: frozenShort ? `冻结回撤(至${frozenShort})` : '冻结期回撤',
-            value: fmtSignedPct(strat.metrics.full.mdd_pct),
+            value: fmtSignedPct(strat.metrics.full?.mdd_pct),
             toneClass: 'down',
-            sub: `Calmar ${strat.metrics.full.calmar.toFixed(2)}`,
+            sub: `Calmar ${fmtNum(strat.metrics.full?.calmar, 2)}`,
           },
           {
             label: 'Sharpe',
-            value: strat.metrics.full.sharpe.toFixed(2),
-            sub: `PF ${strat.metrics.trades_full.profit_factor.toFixed(2)}`,
+            value: fmtNum(strat.metrics.full?.sharpe, 2),
+            sub: `PF ${fmtNum(strat.metrics.trades_full?.profit_factor, 2)}`,
           },
           {
             label: '胜率 / 盈亏比',
-            value: `${strat.metrics.trades_full.win_rate_pct.toFixed(1)}% / ${strat.metrics.trades_full.payoff_ratio.toFixed(2)}`,
-            sub: `累计 ${strat.metrics.trades_full.round_trips} 笔`,
+            value: `${fmtNum(strat.metrics.trades_full?.win_rate_pct, 1)}% / ${fmtNum(strat.metrics.trades_full?.payoff_ratio, 2)}`,
+            sub: `累计 ${strat.metrics.trades_full?.round_trips ?? 0} 笔`,
           },
         ]}
         periodReturns={stratReturns}
@@ -477,9 +494,9 @@ export function P48FortressBoard({ data, klines, initialStrategyId }: Props) {
                 mddPct={s.metrics.full.mdd_pct}
                 pf={s.metrics.trades_full.profit_factor}
                 sharpeOrNavLabel="最新净值"
-                sharpeOrNavValue={s.latest_nav.toFixed(4)}
+                sharpeOrNavValue={fmtNum(s.latest_nav, 4)}
                 periods={sr}
-                foot={`笔数 ${s.metrics.trades_full.round_trips}${legInfo} · 持仓 ${s.held_stocks.length} 只 · 2x滑点 ${fmtSignedPct(s.metrics.full.slip_2x_cagr_pct)}`}
+                foot={`笔数 ${s.metrics.trades_full?.round_trips ?? 0}${legInfo} · 持仓 ${s.held_stocks.length} 只 · 2x滑点 ${fmtSignedPct(s.metrics.full?.slip_2x_cagr_pct)}`}
               />
             );
           })}
@@ -562,22 +579,26 @@ export function P48FortressBoard({ data, klines, initialStrategyId }: Props) {
                       strokeDasharray="3,3"
                       strokeOpacity="0.45"
                     />
-                    <circle
-                      cx={macroChartData.xAt(breadthHoverIdx)}
-                      cy={macroChartData.yAt(macroChartData.hist[breadthHoverIdx][1] ?? 0)}
-                      r="3.4"
-                      fill="#C96442"
-                      stroke="#FFFFFF"
-                      strokeWidth="1.3"
-                    />
-                    <circle
-                      cx={macroChartData.xAt(breadthHoverIdx)}
-                      cy={macroChartData.yAt(macroChartData.hist[breadthHoverIdx][3] ?? 0)}
-                      r="4"
-                      fill="#36516D"
-                      stroke="#FFFFFF"
-                      strokeWidth="1.5"
-                    />
+                    {typeof macroChartData.hist[breadthHoverIdx][1] === 'number' && Number.isFinite(macroChartData.hist[breadthHoverIdx][1]) && (
+                      <circle
+                        cx={macroChartData.xAt(breadthHoverIdx)}
+                        cy={macroChartData.yAt(macroChartData.hist[breadthHoverIdx][1]!)}
+                        r="3.4"
+                        fill="#C96442"
+                        stroke="#FFFFFF"
+                        strokeWidth="1.3"
+                      />
+                    )}
+                    {typeof macroChartData.hist[breadthHoverIdx][3] === 'number' && Number.isFinite(macroChartData.hist[breadthHoverIdx][3]) && (
+                      <circle
+                        cx={macroChartData.xAt(breadthHoverIdx)}
+                        cy={macroChartData.yAt(macroChartData.hist[breadthHoverIdx][3]!)}
+                        r="4"
+                        fill="#36516D"
+                        stroke="#FFFFFF"
+                        strokeWidth="1.5"
+                      />
+                    )}
                   </g>
                 )}
                 <text x={macroChartData.padL} y={macroChartData.h - 6} fontSize="10" fill="#86847C">
@@ -590,27 +611,35 @@ export function P48FortressBoard({ data, klines, initialStrategyId }: Props) {
               </svg>
               {breadthHoverIdx !== null && macroChartData.hist[breadthHoverIdx] && (() => {
                 const row = macroChartData.hist[breadthHoverIdx];
-                const b20 = row[1] ?? 0;
-                const b60 = row[3] ?? 0;
+                const b20 = row[1];
+                const bMin = row[2];
+                const b60 = row[3];
                 const dockLeft = breadthHoverIdx > macroChartData.hist.length * 0.55;
+                const isCold =
+                  typeof b20 === 'number' &&
+                  typeof bMin === 'number' &&
+                  typeof b60 === 'number' &&
+                  b20 > 0.15 &&
+                  bMin > 0.12 &&
+                  b60 <= 0.4;
                 return (
                   <div className={`chart-tooltip tabular ${dockLeft ? 'dock-left' : ''}`}>
                     <div style={{ fontWeight: 700, marginBottom: 3 }}>{row[0]}</div>
                     <div className="chart-tooltip-row">
                       <span>站上 MA60</span>
-                      <strong style={{ color: b60 <= 0.4 ? '#9ED8BA' : '#FFF' }}>{(b60 * 100).toFixed(1)}%</strong>
+                      <strong style={{ color: typeof b60 === 'number' && b60 <= 0.4 ? '#9ED8BA' : '#FFF' }}>{fmtUnitPct(b60, 1)}</strong>
                     </div>
                     <div className="chart-tooltip-row">
                       <span>站上 MA20</span>
-                      <strong>{(b20 * 100).toFixed(1)}%</strong>
+                      <strong>{fmtUnitPct(b20, 1)}</strong>
                     </div>
                     <div className="chart-tooltip-row">
                       <span>近20日最低</span>
-                      <strong>{((row[2] ?? 0) * 100).toFixed(1)}%</strong>
+                      <strong>{fmtUnitPct(bMin, 1)}</strong>
                     </div>
                     <div className="chart-tooltip-row">
                       <span>中冷区间</span>
-                      <strong>{b20 > 0.15 && (row[2] ?? 0) > 0.12 && b60 <= 0.4 ? '满足 ✓' : '未满足'}</strong>
+                      <strong>{isCold ? '满足 ✓' : '未满足'}</strong>
                     </div>
                   </div>
                 );
@@ -634,10 +663,10 @@ export function P48FortressBoard({ data, klines, initialStrategyId }: Props) {
         <SegmentAndYearsCard
           devCagrPct={strat.metrics.dev.cagr_pct}
           devMddPct={strat.metrics.dev.mdd_pct}
-          devExtra={`PF ${strat.metrics.trades_dev.profit_factor.toFixed(2)} · 胜率 ${strat.metrics.trades_dev.win_rate_pct.toFixed(1)}%`}
+          devExtra={`PF ${fmtNum(strat.metrics.trades_dev?.profit_factor, 2)} · 胜率 ${fmtNum(strat.metrics.trades_dev?.win_rate_pct, 1)}%`}
           refCagrPct={strat.metrics.ref.cagr_pct}
           refMddPct={strat.metrics.ref.mdd_pct}
-          refExtra={`PF ${strat.metrics.trades_ref.profit_factor.toFixed(2)} · 胜率 ${strat.metrics.trades_ref.win_rate_pct.toFixed(1)}%`}
+          refExtra={`PF ${fmtNum(strat.metrics.trades_ref?.profit_factor, 2)} · 胜率 ${fmtNum(strat.metrics.trades_ref?.win_rate_pct, 1)}%`}
           yearlyRetPct={strat.yearly_ret_pct}
         />
       </div>

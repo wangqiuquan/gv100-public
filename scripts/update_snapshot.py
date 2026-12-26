@@ -303,7 +303,7 @@ def fetch_tencent(
         added = 0
         for row in raw:
             dt = str(row[0])[:10]
-            if dt < beg_iso:
+            if dt < beg_iso or dt > end_iso:
                 continue
             if dt not in all_rows:
                 all_rows[dt] = {
@@ -339,15 +339,20 @@ def fetch_cn_etf(
     fqt: int,
     beg_compact: str,
     end_compact: str,
-    state: dict[str, bool],
+    state: dict[str, Any],
     qt_info: dict[str, dict[str, Any]] | None = None,
 ) -> pd.DataFrame:
     """Fetch CN ETF from EastMoney push2his first; fall back cleanly to Tencent fqkline on WAF drop."""
     if not state.get("em_down"):
         try:
-            return fetch_eastmoney(client, symbol, secid, fqt=fqt, beg=beg_compact, end_compact=end_compact)
+            df = fetch_eastmoney(client, symbol, secid, fqt=fqt, beg=beg_compact, end_compact=end_compact)
+            state["em_fails"] = 0
+            return df
         except Exception:  # noqa: BLE001
-            state["em_down"] = True
+            fails = int(state.get("em_fails", 0)) + 1
+            state["em_fails"] = fails
+            if fails >= 2:
+                state["em_down"] = True
     beg_iso = f"{beg_compact[:4]}-{beg_compact[4:6]}-{beg_compact[6:8]}"
     end_iso = f"{end_compact[:4]}-{end_compact[4:6]}-{end_compact[6:8]}"
     return fetch_tencent(
@@ -1305,7 +1310,8 @@ def run_gv100_basis(
                     tgts[i] = base_w
                     dv_chg = False
 
-                if m1a_rebal[i] or abs(w_eq - last_weq) > 1e-6 or (w_eq < 0.9999 and dv_chg):
+                w_changed = (i == 0) or (float(np.sum(np.abs(tgts[i] - tgts[i - 1]))) > 1e-6)
+                if w_changed and (m1a_rebal[i] or abs(w_eq - last_weq) > 1e-6 or (w_eq < 0.9999 and dv_chg)):
                     reb[i] = True
                 last_weq = w_eq
                 tiers.append(bt)
@@ -1316,7 +1322,7 @@ def run_gv100_basis(
         op6 = np.column_stack([go, vo, bo, xo, no, np.ones(n, dtype=float)])
         cl6 = np.column_stack([gc, vc, bc, xc, nc, np.ones(n, dtype=float)])
 
-        def _sim6(tgts: np.ndarray, reb_mask: np.ndarray) -> tuple[pd.Series, list[dict[str, Any]]]:
+        def _sim6(tgts: np.ndarray, reb_mask: np.ndarray) -> tuple[pd.Series, list[dict[str, Any]], np.ndarray]:
             cost = cost_bps / 10000.0
             eq = 1.0
             w = tgts[0].copy()
@@ -1360,7 +1366,7 @@ def run_gv100_basis(
                 if reb_mask[i] and i + 1 < n:
                     pend_idx = i + 1
                     pend_tgt = tgts[i].copy()
-            return pd.Series(nav_list, index=dates), evs
+            return pd.Series(nav_list, index=dates), evs, w.copy()
 
         g_sym = "USZJ159259" if basis_id == "etf_basis" else "480080"
         v_sym = "USZJ159263" if basis_id == "etf_basis" else "480081"
@@ -1391,7 +1397,7 @@ def run_gv100_basis(
                     _, code_k, name_k = asset_meta6[k]
                     short_n = name_k.replace("ETF", "").replace("国泰", "").replace("指数", "").strip()
                     pct = round(wk * 100.0)
-                    parts.append(f"{short_n}{pct}%" if pct < 100 else short_n)
+                    parts.append(f"{short_n} {pct}%" if pct < 100 else short_n)
                     codes.append(code_k)
             return " + ".join(parts) if parts else "现金", "/".join(codes) if codes else "CASH"
 
@@ -1439,9 +1445,15 @@ def run_gv100_basis(
             eq_ws: list[float],
             sw_list: list[dict[str, Any]],
             evs: list[dict[str, Any]],
+            eod_w: np.ndarray,
         ) -> dict[str, Any]:
             w_now = tgts[-1]
-            prev_w = evs[-1]["pre_w"] if evs else w_now
+            sig_chg = bool(reb_mask[-1]) if n > 0 else False
+            if sig_chg and n >= 2:
+                prev_w = tgts[-2]
+            else:
+                prev_w = eod_w
+            last_exec_pre_w = evs[-1]["pre_w"] if evs else w_now
             held_g = bool(m1a_targets[-1, 0] >= m1a_targets[-1, 1])
             hv = vol20_g[-1] if held_g else vol20_v[-1]
             weq = eq_ws[-1]
@@ -1459,12 +1471,13 @@ def run_gv100_basis(
                 "id": sid_lbl,
                 "current_weights": _vec_to_items(w_now),
                 "previous_weights": _vec_to_items(prev_w),
+                "last_executed_pre_weights": _vec_to_items(last_exec_pre_w),
                 "equity_weight": round(float(weq), 4),
                 "equity_side": "G" if held_g else "V",
                 "vol20_held": round(float(hv), 4) if np.isfinite(hv) else None,
                 "brake_tier": int(bt_now),
                 "bear_cap_active": bool(br_now),
-                "signal_changed_today": bool(reb_mask[-1]) if n > 0 else False,
+                "signal_changed_today": sig_chg,
                 "last_switch_date": sw_list[-1]["date"] if sw_list else dates[0],
                 "state_summary": state_sum,
                 "small_cap_bond_note": "1万小资金国债511010单手超1万，实盘可用城投债511220替代" if has_bond else None,
@@ -1472,12 +1485,12 @@ def run_gv100_basis(
 
         t_f5, r_f5, tiers_f5, bears_f5, eqw_f5 = _build_def_strategy("DYN_GXN_TOP2")
         t_f3, r_f3, tiers_f3, bears_f3, eqw_f3 = _build_def_strategy("BG70_30")
-        nav_f5, ev_f5_raw = _sim6(t_f5, r_f5)
-        nav_f3, ev_f3_raw = _sim6(t_f3, r_f3)
+        nav_f5, ev_f5_raw, eod_f5 = _sim6(t_f5, r_f5)
+        nav_f3, ev_f3_raw, eod_f3 = _sim6(t_f3, r_f3)
         f5_switches = _enrich_6(ev_f5_raw, nav_f5)
         f3_switches = _enrich_6(ev_f3_raw, nav_f3)
-        f5_live_signal = _build_live_sig("F5_DYN_DEFENSE", t_f5, r_f5, tiers_f5, bears_f5, eqw_f5, f5_switches, ev_f5_raw)
-        f3_live_signal = _build_live_sig("F3_CN_BG", t_f3, r_f3, tiers_f3, bears_f3, eqw_f3, f3_switches, ev_f3_raw)
+        f5_live_signal = _build_live_sig("F5_DYN_DEFENSE", t_f5, r_f5, tiers_f5, bears_f5, eqw_f5, f5_switches, ev_f5_raw, eod_f5)
+        f3_live_signal = _build_live_sig("F3_CN_BG", t_f3, r_f3, tiers_f3, bears_f3, eqw_f3, f3_switches, ev_f3_raw, eod_f3)
 
     _event_dates = {
         str(e["date"])
@@ -2091,6 +2104,37 @@ def build_qdii_monitor(
     }
 
 
+def _can_append_ths_snapshot(tdf: pd.DataFrame, snap: dict[str, Any]) -> tuple[bool, str]:
+    """Validate post-close THS snapshot before appending onto adjusted history."""
+    if tdf.empty:
+        return False, "empty_history"
+    s_dt = str(snap.get("trade_date") or "")
+    last_dt = str(tdf["trade_date"].iloc[-1])
+    if not s_dt or s_dt <= last_dt:
+        return False, "not_newer"
+    try:
+        op = float(snap.get("open") or 0.0)
+        cl = float(snap.get("close") or 0.0)
+        hi = float(snap.get("high") or 0.0)
+        lo = float(snap.get("low") or 0.0)
+        prev_c = float(snap.get("prev_close") or 0.0)
+        vol = float(snap.get("volume") or 0.0)
+        last_c = float(tdf["close"].iloc[-1])
+    except (TypeError, ValueError):
+        return False, "invalid_numeric"
+    if not all(math.isfinite(x) for x in (op, cl, hi, lo, prev_c, vol, last_c)):
+        return False, "non_finite"
+    if op <= 0.0 or cl <= 0.0 or hi <= 0.0 or lo <= 0.0 or last_c <= 0.0:
+        return False, "non_positive_price"
+    if vol <= 0.0:
+        return False, "zero_volume"
+    if prev_c <= 0.0 or abs(prev_c / last_c - 1.0) > 0.002:
+        return False, "prev_close_mismatch"
+    if abs(cl / last_c - 1.0) > 0.15:
+        return False, "move_exceeds_15pct"
+    return True, "ok"
+
+
 def build_snapshot(client: httpx.Client) -> dict[str, Any]:
     now_bj = datetime.now(UTC).astimezone(BEIJING_TZ)
     end_iso = now_bj.strftime("%Y-%m-%d")
@@ -2104,7 +2148,7 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
 
     # 2. CN ETFs: Official Tonghuashun Financial-API primary when HITHINK_FINANCE_API_KEY is set,
     #    with automatic EastMoney/Tencent fallback and pre-5y history stitching.
-    fetch_state: dict[str, bool] = {"em_down": False}
+    fetch_state: dict[str, Any] = {"em_down": False, "em_fails": 0}
     qt_info: dict[str, dict[str, Any]] = {}
     cn_dfs: dict[str, pd.DataFrame] = {}
     cn_unadj_dfs: dict[str, pd.DataFrame] = {}
@@ -2115,7 +2159,12 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
     ths_nav_513100: dict[str, float] = {}
     trading_days: list[str] = []
     ths_error = ""
+    ths_snap_error = ""
+    ths_snap_skipped: dict[str, str] = {}
     cn_etf_fallbacks: list[str] = []
+    pre5y_backfill_failures: dict[str, str] = {}
+    pre5y_stitch_warnings: dict[str, str] = {}
+    t2_prem_513100_skipped: str | None = None
 
     if ths_key:
         try:
@@ -2131,30 +2180,40 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
         try:
             ths_start = now_bj.date() - timedelta(days=365 * 5 - 5)
             ths_cn_dfs = hithink_fetch_etf_batch(client, list(FOCUS_CN_SECIDS.keys()), start=ths_start, end=now_bj.date(), api_key=ths_key)
-            ths_cn_snaps = hithink_fetch_etf_snapshot(client, list(FOCUS_CN_SECIDS.keys()), api_key=ths_key)
-            # Only append/verify snapshot bar after CN market close (15:05 CST).
-            if (now_bj.hour, now_bj.minute) >= (15, 5):
-                for sym, snap in ths_cn_snaps.items():
-                    s_dt = str(snap.get("trade_date") or "")
-                    if not s_dt or sym not in ths_cn_dfs:
-                        continue
-                    tdf = ths_cn_dfs[sym]
-                    last_dt = str(tdf["trade_date"].iloc[-1])
-                    if s_dt > last_dt:
-                        new_row = pd.DataFrame([{
-                            "trade_date": s_dt,
-                            "open": float(snap["open"]),
-                            "close": float(snap["close"]),
-                            "high": float(snap["high"]),
-                            "low": float(snap["low"]),
-                        }])
-                        ths_cn_dfs[sym] = pd.concat([tdf, new_row], ignore_index=True)
             print(f"[update_snapshot] Hithink Financial-API fetched {len(ths_cn_dfs)}/{len(FOCUS_CN_SECIDS)} CN ETFs", flush=True)
         except Exception as exc:  # noqa: BLE001
             ths_error = str(exc)[:180]
-            print(f"[update_snapshot] WARN: Hithink Financial-API failed, falling back ({ths_error})", flush=True)
+            print(f"[update_snapshot] WARN: Hithink Financial-API batch failed, falling back ({ths_error})", flush=True)
             ths_cn_dfs = {}
+        try:
+            ths_cn_snaps = hithink_fetch_etf_snapshot(client, list(FOCUS_CN_SECIDS.keys()), api_key=ths_key)
+        except Exception as exc:  # noqa: BLE001
+            ths_snap_error = str(exc)[:180]
+            print(f"[update_snapshot] WARN: Hithink snapshot failed ({ths_snap_error}); keeping batch histories", flush=True)
             ths_cn_snaps = {}
+        # Only append/verify snapshot bar after CN market close (15:05 CST).
+        if ths_cn_snaps and (now_bj.hour, now_bj.minute) >= (15, 5):
+            for sym, snap in ths_cn_snaps.items():
+                if sym not in ths_cn_dfs:
+                    continue
+                tdf = ths_cn_dfs[sym]
+                s_dt = str(snap.get("trade_date") or "")
+                last_dt = str(tdf["trade_date"].iloc[-1]) if not tdf.empty else ""
+                if not s_dt or s_dt <= last_dt:
+                    continue
+                ok, reason = _can_append_ths_snapshot(tdf, snap)
+                if not ok:
+                    ths_snap_skipped[sym] = reason
+                    print(f"[update_snapshot] WARN: skipping THS snapshot append for {sym} ({reason})", flush=True)
+                    continue
+                new_row = pd.DataFrame([{
+                    "trade_date": s_dt,
+                    "open": float(snap["open"]),
+                    "close": float(snap["close"]),
+                    "high": float(snap["high"]),
+                    "low": float(snap["low"]),
+                }])
+                ths_cn_dfs[sym] = pd.concat([tdf, new_row], ignore_index=True)
         try:
             ths_nav_513100 = hithink_fetch_unit_nav(client, "USHJ513100", range_="fyear", api_key=ths_key)
         except Exception as exc:  # noqa: BLE001
@@ -2185,8 +2244,16 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
             else:
                 try:
                     fb_df = fetch_cn_etf(client, sym, secid, fqt=2, beg_compact=beg, end_compact=end_compact, state=fetch_state, qt_info=qt_info)
-                    cn_dfs[sym] = stitch_recent_series(fb_df, tdf)
-                except Exception:  # noqa: BLE001
+                    s_diag: dict[str, str] = {}
+                    stitched = stitch_recent_series(fb_df, tdf, diag=s_diag)
+                    st_status = s_diag.get("status", "")
+                    if st_status and st_status != "stitched":
+                        pre5y_stitch_warnings[sym] = st_status
+                        print(f"[update_snapshot] WARN: pre-5y stitch for {sym} returned {st_status}", flush=True)
+                    cn_dfs[sym] = stitched
+                except Exception as exc:  # noqa: BLE001
+                    pre5y_backfill_failures[sym] = type(exc).__name__
+                    print(f"[update_snapshot] WARN: pre-5y backfill failed for {sym} ({type(exc).__name__})", flush=True)
                     cn_dfs[sym] = tdf
             validate_ohlc(cn_dfs[sym], sym)
         else:
@@ -2292,7 +2359,12 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
         # Merge official THS unit NAV on top of historical EastMoney NAV (covering pre-5y dates).
         nav_513100 = {**nav_513100, **ths_nav_513100}
         nav_513100_source = f"{HITHINK_SOURCE_NAME}+eastmoney_pingzhongdata"
-    t2_prem_513100 = _causal_t2_prem_map(etf_513100_unadj, nav_513100)
+    if "USHJ513100" in cn_unadj_fallback:
+        t2_prem_513100_skipped = "unadj_fallback"
+        print("[update_snapshot] WARN: skipping V3_3 T-2 de-prem because USHJ513100 fell back to adjusted bars", flush=True)
+        t2_prem_513100 = {}
+    else:
+        t2_prem_513100 = _causal_t2_prem_map(etf_513100_unadj, nav_513100)
     qdii_monitor = build_qdii_monitor(client, ths_cn_snaps, now_bj=now_bj, api_key=ths_key)
 
     # 3. Public Yahoo Finance US ETFs (for B2_5 / B2_4 / PAA) + USD/CNY reference rate
@@ -2431,6 +2503,15 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
                 "cn_etf_ths_count": len(ths_cn_dfs),
                 "cn_etf_fallbacks": sorted(cn_etf_fallbacks),
                 "cn_etf_ths_error": ths_error or None,
+                "cn_etf_ths_snap_error": ths_snap_error or None,
+                "cn_etf_ths_snap_skipped": ths_snap_skipped or None,
+                "cn_etf_backfill_failures": pre5y_backfill_failures or None,
+                "cn_etf_stitch_warnings": pre5y_stitch_warnings or None,
+                "defensive_start_dates": {
+                    sym: (str(cn_dfs[sym]["trade_date"].iloc[0]) if sym in cn_dfs and not cn_dfs[sym].empty else "")
+                    for sym in ("USHJ511010", "USHJ518880", "USHJ513100")
+                },
+                "t2_prem_513100_skipped": t2_prem_513100_skipped,
                 "cn_index": "cnindex_official",
                 "us_etf": "yahoo_finance",
                 "nav_513100": nav_513100_source,
@@ -2476,18 +2557,79 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
     return snapshot
 
 
+def _validate_signal_weights(sig: dict[str, Any], label: str) -> None:
+    for wk in ("current_weights", "previous_weights"):
+        items = sig.get(wk)
+        if not isinstance(items, list) or not items:
+            raise RuntimeError(f"Refusing to write snapshot: {label}.{wk} missing or empty")
+        total = 0.0
+        for it in items:
+            if not isinstance(it, dict) or "weight" not in it:
+                raise RuntimeError(f"Refusing to write snapshot: {label}.{wk} contains invalid entry")
+            w = float(it.get("weight"))
+            if not math.isfinite(w) or w < 0.0:
+                raise RuntimeError(f"Refusing to write snapshot: {label}.{wk} has invalid weight {w!r}")
+            total += w
+        if abs(total - 1.0) > 0.02:
+            raise RuntimeError(f"Refusing to write snapshot: {label}.{wk} weights sum to {total:.4f} (expected ~1.0)")
+
+
 def write_snapshot_atomic(snapshot: dict[str, Any], target_path: Path = OUTPUT_PATH) -> None:
     target_path.parent.mkdir(parents=True, exist_ok=True)
+    new_meta = snapshot.get("meta") or {}
+    new_dt = str(new_meta.get("latest_trade_date") or "").strip()
+    if not new_dt:
+        raise RuntimeError("Refusing to write snapshot with empty meta.latest_trade_date")
+
+    if "focus_strategies" in snapshot or "focus_count" in new_meta:
+        focus_list = snapshot.get("focus_strategies")
+        if not isinstance(focus_list, list):
+            raise RuntimeError("Refusing to write snapshot: focus_strategies must be a list")
+        if "focus_count" in new_meta and len(focus_list) != int(new_meta["focus_count"]):
+            raise RuntimeError(
+                f"Refusing to write snapshot: len(focus_strategies)={len(focus_list)} != meta.focus_count={new_meta['focus_count']}"
+            )
+
+    gv100 = snapshot.get("gv100")
+    if isinstance(gv100, dict):
+        new_idx_dt = str(new_meta.get("index_latest_date") or "").strip()
+        new_cn_dt = str(new_meta.get("common_cn_date") or "").strip()
+        if not new_idx_dt or not new_cn_dt:
+            raise RuntimeError("Refusing to write snapshot with empty index_latest_date or common_cn_date")
+        for basis_name in ("etf_basis", "index_basis"):
+            basis = gv100.get(basis_name)
+            if not isinstance(basis, dict) or not basis:
+                raise RuntimeError(f"Refusing to write snapshot: missing gv100.{basis_name}")
+            for sig_key in ("live_signal", "a3_live_signal", "f5_live_signal", "f3_live_signal"):
+                sig_obj = basis.get(sig_key)
+                if not isinstance(sig_obj, dict) or not sig_obj:
+                    raise RuntimeError(f"Refusing to write snapshot: missing gv100.{basis_name}.{sig_key}")
+            _validate_signal_weights(basis["f5_live_signal"], f"{basis_name}.f5_live_signal")
+            _validate_signal_weights(basis["f3_live_signal"], f"{basis_name}.f3_live_signal")
+        idx_start = str(((gv100["index_basis"].get("windows") or {}).get("full") or {}).get("start_date") or "")
+        def_starts = (new_meta.get("data_sources") or {}).get("defensive_start_dates")
+        if idx_start and idx_start <= "2013-08-01" and isinstance(def_starts, dict):
+            for sym in ("USHJ511010", "USHJ518880", "USHJ513100"):
+                s_dt = str(def_starts.get(sym) or "")
+                if not s_dt or s_dt > "2013-08-01":
+                    raise RuntimeError(
+                        f"Refusing to write snapshot: defensive ETF {sym} start_date={s_dt!r} > 2013-08-01 for index_basis starting {idx_start}"
+                    )
+
     # Fail-closed guards: never regress date or overwrite a healthy snapshot with a degraded partial fetch.
     if target_path.exists():
         try:
             old = json.loads(target_path.read_text(encoding="utf-8"))
             old_meta = old.get("meta") or {}
-            new_meta = snapshot.get("meta") or {}
-            old_dt = str(old_meta.get("latest_trade_date") or "")
-            new_dt = str(new_meta.get("latest_trade_date") or "")
-            if old_dt and new_dt and new_dt < old_dt:
+            old_dt = str(old_meta.get("latest_trade_date") or "").strip()
+            if old_dt and new_dt < old_dt:
                 raise RuntimeError(f"Refusing to regress snapshot date from {old_dt} to {new_dt}")
+
+            for dt_key in ("index_latest_date", "common_cn_date"):
+                old_v = str(old_meta.get(dt_key) or "").strip()
+                new_v = str(new_meta.get(dt_key) or "").strip()
+                if old_v and (not new_v or new_v < old_v):
+                    raise RuntimeError(f"Refusing to regress {dt_key} from {old_v} to {new_v!r}")
 
             old_focus_cnt = int(old_meta.get("focus_count", len(old.get("focus_strategies") or [])))
             new_focus_cnt = int(new_meta.get("focus_count", len(snapshot.get("focus_strategies") or [])))
@@ -2504,8 +2646,9 @@ def write_snapshot_atomic(snapshot: dict[str, Any], target_path: Path = OUTPUT_P
                 )
         except json.JSONDecodeError:
             pass
+    payload = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     tmp = target_path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    tmp.write_text(payload, encoding="utf-8")
     tmp.replace(target_path)
 
 

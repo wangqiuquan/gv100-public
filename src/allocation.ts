@@ -144,11 +144,15 @@ export function buildStrategyOptions(data: SnapshotData): StrategyOption[] {
 
   const gvEtfCurve = (key: 'R3' | 'A3' | 'F5' | 'F3' | 'M50' | 'Q50') => {
     const win = etfPack.windows.etf_live ?? etfPack.windows.full;
-    return (win?.curve ?? []).map((p) => ({ d: p.d, nav: p[key] ?? p.R3 }));
+    return (win?.curve ?? [])
+      .map((p) => ({ d: p.d, nav: p[key] ?? NaN }))
+      .filter((p) => Number.isFinite(p.nav) && p.nav > 0);
   };
   const gvIdxCurve = (key: 'R3' | 'A3' | 'F5' | 'F3' | 'M50' | 'Q50') => {
     const win = idxPack.windows.full;
-    return (win?.curve ?? []).map((p) => ({ d: p.d, nav: p[key] ?? p.R3 }));
+    return (win?.curve ?? [])
+      .map((p) => ({ d: p.d, nav: p[key] ?? NaN }))
+      .filter((p) => Number.isFinite(p.nav) && p.nav > 0);
   };
   const f5Live = etfPack.f5_live_signal;
   const f3Live = etfPack.f3_live_signal;
@@ -359,9 +363,12 @@ export function computeInflowPlan(params: {
     if (sh > 0 && !targetMap.has(sym)) allSymbols.push(sym);
   }
 
+  const isCashSymbol = (sym: string, code?: string) => sym === 'CASH' || code === 'CASH';
+
   // Detect USD exposure first so we never silently invent an FX rate.
   let usesUsd = false;
   for (const sym of allSymbols) {
+    if (isCashSymbol(sym, targetMap.get(sym)?.code)) continue;
     const sp = spotPrices[sym];
     const market: 'CN' | 'US' = sp?.market ?? (/^(USHJ|USZJ)/.test(sym) ? 'CN' : 'US');
     const currency: 'CNY' | 'USD' = sp?.currency ?? (market === 'CN' ? 'CNY' : 'USD');
@@ -376,10 +383,28 @@ export function computeInflowPlan(params: {
   const metaOf = (sym: string) => {
     const sp = spotPrices[sym];
     const t = targetMap.get(sym);
+    if (isCashSymbol(sym, t?.code)) {
+      return {
+        symbol: sym,
+        code: 'CASH',
+        name: t?.name ?? '人民币现金',
+        market: 'CN' as const,
+        currency: 'CNY' as const,
+        lotSize: 1,
+        priceLocal: 1,
+        priceCny: 1,
+        priceDate: '',
+        priceMissing: false,
+        adjustedFallback: false,
+        targetWeight: t?.weight ?? 0,
+        isNonTarget: !t,
+        isCash: true,
+      };
+    }
     const market: 'CN' | 'US' = sp?.market ?? (/^(USHJ|USZJ)/.test(sym) ? 'CN' : 'US');
     const currency: 'CNY' | 'USD' = sp?.currency ?? (market === 'CN' ? 'CNY' : 'USD');
     const lotSize = sp?.lot_size ?? (market === 'CN' ? 100 : 1);
-    const priceLocal = sp && sp.close > 0 ? sp.close : 0;
+    const priceLocal = sp && Number.isFinite(sp.close) && sp.close > 0 ? sp.close : 0;
     const priceMissing = priceLocal <= 0 || (currency === 'USD' && fxMissing);
     if (priceMissing) missingPriceSymbols.push(sym);
     const priceCny = currency === 'USD' ? (fxMissing ? 0 : priceLocal * fxRateUsed) : priceLocal;
@@ -397,6 +422,7 @@ export function computeInflowPlan(params: {
       adjustedFallback: Boolean(sp?.adjusted_fallback),
       targetWeight: t?.weight ?? 0,
       isNonTarget: !t,
+      isCash: false,
     };
   };
 
@@ -413,13 +439,21 @@ export function computeInflowPlan(params: {
   }
 
   const totalBeforeCny = existingValueCny + availableCashCny;
-  const targetMetas = metas.filter((m) => !m.isNonTarget && !m.priceMissing && m.priceCny > 0);
+  const targetMetas = metas.filter((m) => !m.isNonTarget && !m.isCash && !m.priceMissing && m.priceCny > 0);
   const missingWeightSum = metas
-    .filter((m) => !m.isNonTarget && (m.priceMissing || m.priceCny <= 0))
+    .filter((m) => !m.isNonTarget && !m.isCash && (m.priceMissing || m.priceCny <= 0))
     .reduce((acc, m) => acc + m.targetWeight, 0);
   const cashAfterBufferCny = Math.max(0, availableCashCny - feeBufferCny);
   const reservedMissingSleeveCny = cashAfterBufferCny * Math.min(1, Math.max(0, missingWeightSum));
-  const investableCashCny = Math.max(0, cashAfterBufferCny - reservedMissingSleeveCny);
+  const targetPortfolioBaseForCash = Math.max(0, totalBeforeCny - feeBufferCny);
+  const cashTargetReserveCny = metas
+    .filter((m) => !m.isNonTarget && m.isCash)
+    .reduce((acc, m) => acc + Math.max(0, targetPortfolioBaseForCash * m.targetWeight - currentSharesMap[m.symbol] * m.priceCny), 0);
+  const effectiveCashTargetReserveCny = Math.min(
+    Math.max(0, cashAfterBufferCny - reservedMissingSleeveCny),
+    cashTargetReserveCny,
+  );
+  const investableCashCny = Math.max(0, cashAfterBufferCny - reservedMissingSleeveCny - effectiveCashTargetReserveCny);
 
   if (mode === 'buy_only') {
     let remainingCash = investableCashCny;
@@ -431,7 +465,7 @@ export function computeInflowPlan(params: {
     });
     const totalDeficit = deficits.reduce((a, b) => a + b, 0);
 
-    // Phase 1: proportional floor allocation to lotSize (missing sleeves remain held in cash)
+    // Phase 1: proportional floor allocation to lotSize (missing & cash sleeves remain held in cash)
     targetMetas.forEach((m, idx) => {
       const shareRatio =
         totalDeficit > 0
@@ -450,7 +484,7 @@ export function computeInflowPlan(params: {
       }
     });
 
-    // Phase 2: greedy 1-lot remainder allocation to the most underweight affordable valid asset
+    // Phase 2: greedy 1-lot remainder allocation only when buying moves closer to target (|afterGap| < |gap|)
     for (let guard = 0; guard < 500; guard++) {
       let best: { symbol: string; lotSize: number; lotCost: number; gap: number } | null = null;
       for (const m of targetMetas) {
@@ -458,6 +492,7 @@ export function computeInflowPlan(params: {
         if (lotCost <= 0 || lotCost > remainingCash + 1e-6) continue;
         const projectedVal = (currentSharesMap[m.symbol] + deltaSharesMap[m.symbol]) * m.priceCny;
         const gap = targetPortfolioBase * m.targetWeight - projectedVal;
+        if (gap <= lotCost / 2) continue;
         if (!best || gap > best.gap) {
           best = { symbol: m.symbol, lotSize: m.lotSize, lotCost, gap };
         }
@@ -467,16 +502,13 @@ export function computeInflowPlan(params: {
       remainingCash -= best.lotCost;
     }
   } else {
-    // rebalance_all: sell 100% of priced non-target holdings + align valid targets while preserving fee buffer & missing-sleeve cash
-    let sellProceeds = 0;
+    // rebalance_all: sell 100% of priced non-target holdings + align valid targets while preserving fee buffer, missing-sleeve & cash-target reserves
     for (const m of metas) {
-      if (m.isNonTarget && !m.priceMissing && m.priceCny > 0 && currentSharesMap[m.symbol] > 0) {
+      if (m.isNonTarget && !m.isCash && !m.priceMissing && m.priceCny > 0 && currentSharesMap[m.symbol] > 0) {
         deltaSharesMap[m.symbol] = -currentSharesMap[m.symbol];
-        sellProceeds += currentSharesMap[m.symbol] * m.priceCny;
       }
     }
 
-    const totalBudget = Math.max(0, availableCashCny + sellProceeds - feeBufferCny - reservedMissingSleeveCny);
     const targetPortfolioBase = Math.max(0, totalBeforeCny - feeBufferCny);
 
     // First handle valid target assets: compute lot-rounded target shares
@@ -494,7 +526,7 @@ export function computeInflowPlan(params: {
       }
     }
 
-    // Recompute exact budget after target trims (respecting feeBuffer + missing-sleeve reserve)
+    // Recompute exact budget after target trims (respecting turnoverBuffer + missing-sleeve reserve + cash target reserve)
     let actualSell = 0;
     let actualBuy = 0;
     for (const m of metas) {
@@ -503,8 +535,11 @@ export function computeInflowPlan(params: {
       if (d > 0) actualBuy += d * m.priceCny;
     }
     const turnoverBufferCny = Math.max(feeBufferCny, (actualSell + actualBuy) * feeBufferPct);
-    let remainingCash = availableCashCny + actualSell - actualBuy - Math.max(turnoverBufferCny, reservedMissingSleeveCny > 0 ? feeBufferCny + reservedMissingSleeveCny : 0);
-    void totalBudget;
+    const rebalCashReserveCny = metas
+      .filter((m) => !m.isNonTarget && m.isCash)
+      .reduce((acc, m) => acc + Math.max(0, targetPortfolioBase * m.targetWeight - currentSharesMap[m.symbol] * m.priceCny), 0);
+    let remainingCash =
+      availableCashCny + actualSell - actualBuy - (turnoverBufferCny + reservedMissingSleeveCny + rebalCashReserveCny);
 
     // Trim buy lots if rounding or fee buffer overspent cash
     for (let guard = 0; guard < 500 && remainingCash < -1e-6; guard++) {
@@ -523,7 +558,7 @@ export function computeInflowPlan(params: {
       remainingCash += worst.lotCost;
     }
 
-    // Spend spare cash on most underweight target lot if affordable
+    // Spend spare cash on most underweight target lot only when buying moves closer to target
     for (let guard = 0; guard < 500; guard++) {
       let best: { symbol: string; lotSize: number; lotCost: number; gap: number } | null = null;
       for (const m of targetMetas) {
@@ -531,11 +566,12 @@ export function computeInflowPlan(params: {
         if (lotCost <= 0 || lotCost > remainingCash + 1e-6) continue;
         const projectedVal = (currentSharesMap[m.symbol] + deltaSharesMap[m.symbol]) * m.priceCny;
         const gap = targetPortfolioBase * m.targetWeight - projectedVal;
+        if (gap <= lotCost / 2) continue;
         if (!best || gap > best.gap) {
           best = { symbol: m.symbol, lotSize: m.lotSize, lotCost, gap };
         }
       }
-      if (!best || best.gap <= 0) break;
+      if (!best) break;
       deltaSharesMap[best.symbol] += best.lotSize;
       remainingCash -= best.lotCost;
     }
@@ -631,12 +667,15 @@ function solveXirr(flows: Array<{ date: string; amount: number }>): number | nul
   if (!hasNeg || !hasPos) return null;
 
   const t0 = Date.parse(`${flows[0].date}T00:00:00Z`);
-  const parsed = flows.map((f) => ({
-    years: (Date.parse(`${f.date}T00:00:00Z`) - t0) / (365 * 86_400_000),
-    amount: f.amount,
-  }));
+  if (!Number.isFinite(t0)) return null;
+  const parsed: Array<{ years: number; amount: number }> = [];
+  for (const f of flows) {
+    const ts = Date.parse(`${f.date}T00:00:00Z`);
+    if (!Number.isFinite(ts) || !Number.isFinite(f.amount)) return null;
+    parsed.push({ years: (ts - t0) / (365 * 86_400_000), amount: f.amount });
+  }
   const maxY = Math.max(...parsed.map((p) => p.years));
-  if (maxY <= 1e-6) return null;
+  if (!Number.isFinite(maxY) || maxY <= 1e-6) return null;
 
   const npv = (rate: number) => {
     let s = 0;
@@ -650,16 +689,18 @@ function solveXirr(flows: Array<{ date: string; amount: number }>): number | nul
   let hi = 2.0;
   let fLo = npv(lo);
   let fHi = npv(hi);
+  if (!Number.isFinite(fLo) || !Number.isFinite(fHi)) return null;
   for (let i = 0; i < 20 && fLo * fHi > 0; i++) {
     hi *= 2;
     fHi = npv(hi);
-    if (hi > 1000) return null;
+    if (!Number.isFinite(fHi) || hi > 1000) return null;
   }
-  if (fLo * fHi > 0) return null;
+  if (!Number.isFinite(fLo) || !Number.isFinite(fHi) || fLo * fHi > 0) return null;
 
   for (let i = 0; i < 90; i++) {
     const mid = (lo + hi) / 2;
     const fMid = npv(mid);
+    if (!Number.isFinite(fMid)) return null;
     if (Math.abs(fMid) < 1e-6 || (hi - lo) < 1e-7) return mid;
     if (fLo * fMid <= 0) {
       hi = mid;
@@ -683,6 +724,9 @@ export function simulateMonthlyDca(params: {
   const monAmt = Math.max(0, Number(params.monthlyAmount) || 0);
   if (initAmt <= 0 && monAmt <= 0) return null;
 
+  const validCurve = curve.filter((pt) => Number.isFinite(pt.nav) && pt.nav > 0);
+  if (validCurve.length < 2) return null;
+
   let units = 0;
   let totalInvested = 0;
   let monthsCount = 0;
@@ -693,9 +737,8 @@ export function simulateMonthlyDca(params: {
   const cashFlows: Array<{ date: string; amount: number }> = [];
   const monthlyPoints: Array<{ d: string; invested: number; value: number }> = [];
 
-  for (let i = 0; i < curve.length; i++) {
-    const pt = curve[i];
-    if (!(pt.nav > 0)) continue;
+  for (let i = 0; i < validCurve.length; i++) {
+    const pt = validCurve[i];
     if (pt.nav > peakNav) peakNav = pt.nav;
     if (peakNav > 0) {
       const dd = pt.nav / peakNav - 1;
@@ -725,13 +768,14 @@ export function simulateMonthlyDca(params: {
       const curVal = units * pt.nav;
       const lossPct = curVal / totalInvested - 1;
       if (lossPct < maxPaperLossPct) maxPaperLossPct = lossPct;
-      if (contributedToday > 0 || i === curve.length - 1) {
+      if (contributedToday > 0 || i === validCurve.length - 1) {
         monthlyPoints.push({ d: pt.d, invested: totalInvested, value: curVal });
       }
     }
   }
 
-  const endPt = curve[curve.length - 1];
+  const startPt = validCurve[0];
+  const endPt = validCurve[validCurve.length - 1];
   const finalValue = units * endPt.nav;
   if (totalInvested <= 0) return null;
 
@@ -744,7 +788,7 @@ export function simulateMonthlyDca(params: {
     initialLumpSum: initAmt,
     monthlyAmount: monAmt,
     monthsCount,
-    startDate: curve[0].d,
+    startDate: startPt.d,
     endDate: endPt.d,
     totalInvested,
     finalValue,

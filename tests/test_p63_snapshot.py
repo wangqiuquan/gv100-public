@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 import httpx
+import pandas as pd
 import pytest
 
 APP_ROOT = Path(__file__).resolve().parents[1]
@@ -21,6 +23,7 @@ from notify_mainboard_all import build_unified_mainboard_signal
 from update_p63_snapshot import (
     ALL_DISPLAY_STRATS,
     RELEASE_DATE,
+    _step_forward_day,
     advance_schmitt_gate,
     build_p63_signal_digest,
     validate_p63_snapshot,
@@ -200,3 +203,105 @@ def test_unified_5line_mainboard_push_single_post_and_dedup(tmp_path: Path) -> N
     assert len(calls) == 1, f"Expected exactly 1 HTTP POST, got {len(calls)}"
     assert r1["sent"] == ["serverchan"]
     assert r2["skipped"] == ["serverchan"]
+
+
+def test_p63_volume_suspension_guard_and_defensive_etf_entry_guard() -> None:
+    vid = "P63_2_10K_CB70_G30"
+    fund_df = pd.DataFrame(
+        [
+            {
+                "symbol": sym,
+                "name": sym,
+                "pub_date": "2026-10-31",
+                "ann_np_yi": 2.0,
+                "ann_rev_yi": 10.0,
+                "ocf_per_share": 1.0,
+                "roe_avg": 10.0,
+                "pit_ep": 0.08,
+                "cap_yi": 30.0,
+                "bar_index": 200,
+                "is_st": False,
+                "last_close": 10.0,
+            }
+            for sym in ("sh.600001", "sh.600002")
+        ]
+    )
+    bars_d1 = pd.DataFrame(
+        [
+            {
+                "symbol": sym,
+                "trade_date": date(2026, 12, 28),
+                "open": 10.0,
+                "high": 10.0,
+                "low": 10.0,
+                "close": 10.0,
+                "hfq_open": 10.0,
+                "hfq_high": 10.0,
+                "hfq_low": 10.0,
+                "hfq_close": 10.0,
+                "volume": 0.0,
+                "amount": 0.0,
+                "adjust_factor": 1.0,
+            }
+            for sym in ("sh.600001", "sh.600002")
+        ]
+    )
+    etf_small = {
+        "USHJ511220": {"2026-12-28": {"open": 10.0, "close": 10.0}, "2026-12-29": {"open": 10.0, "close": 10.0}},
+        "USHJ518880": {"2026-12-28": {"open": 5.0, "close": 5.0}, "2026-12-29": {"open": 5.0, "close": 5.0}},
+    }
+    state: dict[str, Any] = {
+        "bh_schmitt_on": False,
+        "strategies": {
+            vid: {
+                "cash": 10_000.0,
+                "held": [
+                    {
+                        "symbol": "sh.600001",
+                        "sleeve": "TREND",
+                        "entry_date": "2026-12-20",
+                        "signal_date": "2026-12-19",
+                        "pub_date": "2026-10-31",
+                        "entry_px": 10.0,
+                        "entry_fac": 1.0,
+                        "current_px": 10.0,
+                        "shares": 500,
+                        "cost": 5_000.0,
+                        "received": 0.0,
+                        "hold_days": 5,
+                        "queued_sell_reason": "REGIME_EXIT",
+                    }
+                ],
+                "etf_held": {},
+                "queued_buys": [{"symbol": "sh.600002", "budget": 5_000.0, "signal_date": "2026-12-25", "sleeve": "TREND"}],
+                "queued_etf_target": {"USHJ511220": 0.7, "USHJ518880": 0.3},
+                "forward_nav_points": [],
+                "forward_closed_trades": [],
+                "as_of_date": "2026-12-25",
+            }
+        },
+    }
+    _step_forward_day("2026-12-28", bars_d1, fund_df, {}, etf_small, {}, state, [], {"sh.600001": "甲", "sh.600002": "乙"}, [vid])
+    st = state["strategies"][vid]
+    assert [h["symbol"] for h in st["held"]] == ["sh.600001"]
+    assert st["etf_held"] == {}
+
+    # Unconditional ETF exit when q_etf == {}
+    st["etf_held"] = {"USHJ511220": {"shares": 100, "last_mark": 10.0, "cost_basis": 1000.0}}
+    st["queued_etf_target"] = {}
+    st["queued_buys"] = []
+    bars_d2 = bars_d1.copy()
+    bars_d2["trade_date"] = date(2026, 12, 29)
+    _step_forward_day(
+        "2026-12-29",
+        pd.concat([bars_d1, bars_d2], ignore_index=True),
+        fund_df,
+        {},
+        etf_small,
+        {},
+        state,
+        [],
+        {"sh.600001": "甲", "sh.600002": "乙"},
+        [vid],
+    )
+    assert st["etf_held"] == {}

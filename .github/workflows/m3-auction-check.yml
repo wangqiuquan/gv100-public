@@ -71,9 +71,21 @@ jobs:
           git add data/m3/m3_auction_notify_state.json
           DATE_STR=$(TZ=Asia/Shanghai date +%Y-%m-%d)
           git commit -m "chore: update m3 auction notify state (${DATE_STR}) [skip ci]"
-          if ! git pull --rebase origin main; then
-            git rebase --abort || true
-            echo "::error::Failed to rebase auction notify state commit onto origin/main"
+          PUSHED=false
+          for attempt in 1 2 3; do
+            if ! git pull --rebase origin main; then
+              git rebase --abort || true
+              echo "::error::Failed to rebase auction notify state commit onto origin/main (attempt ${attempt}/3)"
+              exit 1
+            fi
+            if git push; then
+              PUSHED=true
+              break
+            fi
+            echo "::warning::git push failed for auction notify state (attempt ${attempt}/3); retrying..."
+            sleep $((attempt * 2))
+          done
+          if [ "$PUSHED" != "true" ]; then
+            echo "::error::Failed to push auction notify state commit after 3 attempts"
             exit 1
           fi
-          git push

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { M3KlineMap, M3SnapshotData } from '../m3Types';
+import { fmtNum } from '../format';
 import { StockKlineChart, type KlineTradeMarker } from './StockKlineChart';
 import { InteractiveEquityChart } from './InteractiveEquityChart';
 import {
@@ -283,7 +284,8 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
 
     if (strat.action.queued_buys.length > 0) {
       for (const q of strat.action.queued_buys) {
-        const shares = Math.floor(slot / (q.close * 100)) * 100;
+        const hasPx = typeof q.close === 'number' && Number.isFinite(q.close) && q.close > 0;
+        const shares = hasPx ? Math.floor(slot / (q.close * 100)) * 100 : 0;
         items.push({
           id: `buy-${q.symbol}`,
           title: q.name,
@@ -291,14 +293,16 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
           legLabel: '冰点买入',
           legTone: 'panic',
           ticketTone: 'buy',
-          main: shares > 0 ? `买入 ${shares} 股` : '预算不足 1 手',
-          meta:
-            shares > 0
+          main: !hasPx ? '暂无有效价格' : shares > 0 ? `买入 ${shares} 股` : '预算不足 1 手',
+          meta: !hasPx
+            ? `单槽目标 ¥${Math.round(slot).toLocaleString()} · 请以盘中报价整手换算`
+            : shares > 0
               ? `昨收 ¥${q.close.toFixed(2)} · 单槽目标 ¥${Math.round(slot).toLocaleString()} · 约 ¥${Math.round(shares * q.close).toLocaleString()}`
               : `1手约 ¥${Math.round(q.close * 100).toLocaleString()} · 单槽目标 ¥${Math.round(slot).toLocaleString()}`,
           guardrail: data.stock_guardrails?.[q.symbol],
-          copyLine:
-            shares > 0
+          copyLine: !hasPx
+            ? `${q.name}(${q.symbol.slice(3)}) 暂无有效价格 (单槽目标 ¥${Math.round(slot).toLocaleString()})`
+            : shares > 0
               ? `${q.name}(${q.symbol.slice(3)}) 买入 ${shares} 股 @≈¥${q.close.toFixed(2)} (单槽目标 ¥${Math.round(slot).toLocaleString()})`
               : `${q.name}(${q.symbol.slice(3)}) ⚠ 预算不足1手（1手约 ¥${Math.round(q.close * 100).toLocaleString()}）`,
         });
@@ -308,7 +312,8 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
 
     if (strat.held_stocks.length > 0) {
       return strat.held_stocks.map((h) => {
-        const shares = Math.floor(slot / (h.current_px * 100)) * 100;
+        const hasPx = typeof h.current_px === 'number' && Number.isFinite(h.current_px) && h.current_px > 0;
+        const shares = hasPx ? Math.floor(slot / (h.current_px * 100)) * 100 : 0;
         const isSell = Boolean(h.queued_sell_reason);
         const act = isSell ? '明日卖出' : '继续持有';
         return {
@@ -318,11 +323,12 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
           legLabel: isSell ? '待卖出' : '持仓中',
           legTone: isSell ? 'panic' : 'hold',
           ticketTone: isSell ? 'sell' : undefined,
-          main: shares > 0 ? `${act} ${shares} 股` : `${act}（预算不足1手）`,
-          meta: `现价 ¥${h.current_px.toFixed(2)} · 持仓 ${h.hold_days} 天 · 浮盈亏 ${fmtSignedPct(h.unrealized_ret_pct)}`,
+          main: !hasPx ? `${act}（暂无有效价格）` : shares > 0 ? `${act} ${shares} 股` : `${act}（预算不足1手）`,
+          meta: `现价 ${hasPx ? `¥${h.current_px.toFixed(2)}` : '—'} · 持仓 ${h.hold_days} 天 · 浮盈亏 ${fmtSignedPct(h.unrealized_ret_pct)}`,
           guardrail: data.stock_guardrails?.[h.symbol],
-          copyLine:
-            shares > 0
+          copyLine: !hasPx
+            ? `${h.name}(${h.symbol.slice(3)}) ${act} (暂无有效价格)`
+            : shares > 0
               ? `${h.name}(${h.symbol.slice(3)}) ${act} ${shares} 股 (现价 ¥${h.current_px.toFixed(2)})`
               : `${h.name}(${h.symbol.slice(3)}) ${act} (现价 ¥${h.current_px.toFixed(2)} · 预算不足1手)`,
         };
@@ -368,9 +374,9 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
     },
     {
       label: '战役胜率（全周期）',
-      value: `${strat.metrics.campaigns_full.campaign_wr_pct.toFixed(1)}%`,
-      rule: `${strat.metrics.campaigns_full.campaigns} 波战役 · 单股胜率 ${strat.metrics.trades_full.win_rate_pct.toFixed(1)}%`,
-      status: strat.metrics.campaigns_full.campaign_wr_pct >= 60 ? 'ok' : 'idle',
+      value: `${fmtNum(strat.metrics.campaigns_full?.campaign_wr_pct, 1)}%`,
+      rule: `${strat.metrics.campaigns_full?.campaigns ?? 0} 波战役 · 单股胜率 ${fmtNum(strat.metrics.trades_full?.win_rate_pct, 1)}%`,
+      status: (strat.metrics.campaigns_full?.campaign_wr_pct ?? 0) >= 60 ? 'ok' : 'idle',
       statusText: '历史统计',
     },
   ];
@@ -410,25 +416,25 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
         ledgerCells={[
           {
             label: frozenShort ? `冻结年化(至${frozenShort})` : '冻结期年化',
-            value: fmtSignedPct(strat.metrics.full.cagr_pct),
-            toneClass: strat.metrics.full.cagr_pct >= 0 ? 'up' : 'down',
-            sub: `2x滑点 ${fmtSignedPct(strat.metrics.full.slip_2x_cagr_pct, 1)}`,
+            value: fmtSignedPct(strat.metrics.full?.cagr_pct),
+            toneClass: (strat.metrics.full?.cagr_pct ?? 0) >= 0 ? 'up' : 'down',
+            sub: `2x滑点 ${fmtSignedPct(strat.metrics.full?.slip_2x_cagr_pct, 1)}`,
           },
           {
             label: frozenShort ? `冻结回撤(至${frozenShort})` : '冻结期回撤',
-            value: fmtSignedPct(strat.metrics.full.mdd_pct),
+            value: fmtSignedPct(strat.metrics.full?.mdd_pct),
             toneClass: 'down',
-            sub: `Calmar ${strat.metrics.full.calmar.toFixed(2)}`,
+            sub: `Calmar ${fmtNum(strat.metrics.full?.calmar, 2)}`,
           },
           {
             label: 'Sharpe',
-            value: strat.metrics.full.sharpe.toFixed(2),
-            sub: `PF ${strat.metrics.trades_full.profit_factor.toFixed(2)}`,
+            value: fmtNum(strat.metrics.full?.sharpe, 2),
+            sub: `PF ${fmtNum(strat.metrics.trades_full?.profit_factor, 2)}`,
           },
           {
             label: '胜率 / 盈亏比',
-            value: `${strat.metrics.trades_full.win_rate_pct.toFixed(1)}% / ${strat.metrics.trades_full.payoff_ratio.toFixed(2)}`,
-            sub: `累计 ${strat.metrics.trades_full.round_trips} 笔`,
+            value: `${fmtNum(strat.metrics.trades_full?.win_rate_pct, 1)}% / ${fmtNum(strat.metrics.trades_full?.payoff_ratio, 2)}`,
+            sub: `累计 ${strat.metrics.trades_full?.round_trips ?? 0} 笔`,
           },
         ]}
         periodReturns={stratReturns}
@@ -500,9 +506,9 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
                 mddPct={s.metrics.full.mdd_pct}
                 pf={s.metrics.trades_full.profit_factor}
                 sharpeOrNavLabel="最新净值"
-                sharpeOrNavValue={s.latest_nav.toFixed(4)}
+                sharpeOrNavValue={fmtNum(s.latest_nav, 4)}
                 periods={sr}
-                foot={`战役WR ${s.metrics.campaigns_full.campaign_wr_pct.toFixed(1)}% · 单股WR ${s.metrics.trades_full.win_rate_pct.toFixed(1)}% · 2x滑点 ${fmtSignedPct(s.metrics.full.slip_2x_cagr_pct)}`}
+                foot={`战役WR ${fmtNum(s.metrics.campaigns_full?.campaign_wr_pct, 1)}% · 单股WR ${fmtNum(s.metrics.trades_full?.win_rate_pct, 1)}% · 2x滑点 ${fmtSignedPct(s.metrics.full?.slip_2x_cagr_pct)}`}
               />
             );
           })}
@@ -547,10 +553,10 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
         <SegmentAndYearsCard
           devCagrPct={strat.metrics.dev.cagr_pct}
           devMddPct={strat.metrics.dev.mdd_pct}
-          devExtra={`PF ${strat.metrics.trades_dev.profit_factor.toFixed(2)} · 胜率 ${strat.metrics.trades_dev.win_rate_pct.toFixed(1)}%`}
+          devExtra={`PF ${fmtNum(strat.metrics.trades_dev?.profit_factor, 2)} · 胜率 ${fmtNum(strat.metrics.trades_dev?.win_rate_pct, 1)}%`}
           refCagrPct={strat.metrics.ref.cagr_pct}
           refMddPct={strat.metrics.ref.mdd_pct}
-          refExtra={`PF ${strat.metrics.trades_ref.profit_factor.toFixed(2)} · 胜率 ${strat.metrics.trades_ref.win_rate_pct.toFixed(1)}%`}
+          refExtra={`PF ${fmtNum(strat.metrics.trades_ref?.profit_factor, 2)} · 胜率 ${fmtNum(strat.metrics.trades_ref?.win_rate_pct, 1)}%`}
           yearlyRetPct={strat.yearly_ret_pct}
         />
       </div>

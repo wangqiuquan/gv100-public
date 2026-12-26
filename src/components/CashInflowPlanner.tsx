@@ -70,7 +70,10 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
   const spotMap = useMemo(() => buildSpotMap(data), [data]);
   const options = useMemo(() => buildStrategyOptions(data), [data]);
   const selected = useMemo(
-    () => options.find((o) => o.id === initialStrategyId) ?? options[1] ?? options[0],
+    () =>
+      options.find((o) => o.id === initialStrategyId) ??
+      options.find((o) => o.id === 'GV100_5050_M') ??
+      options[0],
     [options, initialStrategyId],
   );
 
@@ -259,14 +262,14 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
 
         <div className="planner-controls">
           <div className="planner-field">
-            <label htmlFor="planner-strategy-select" className="planner-label">选择目标策略（全部 10 套）</label>
+            <label htmlFor="planner-strategy-select" className="planner-label">选择目标策略（全部 {options.length} 套）</label>
             <select
               id="planner-strategy-select"
               className="planner-select"
               value={selected.id}
               onChange={(e) => onSelectStrategyId(e.target.value)}
             >
-              <optgroup label="成长 × 价值（3 套）">
+              <optgroup label={`成长 × 价值（${gvOptions.length} 套）`}>
                 {gvOptions.map((o) => (
                   <option key={o.id} value={o.id}>
                     {o.shortLabel}
@@ -429,6 +432,18 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
               未获取到最新 USD/CNY 参考汇率，已暂停美股标的下单计算（不再使用过期兜底汇率）。请在上方输入当前券商参考汇率后再算。
             </div>
           )}
+          {selected.id === 'GV100_F5' && data.gv100.etf_basis.f5_live_signal?.small_cap_bond_note && (
+            <div className="tip-banner info">
+              <strong>F5 小资金提示：</strong>
+              {data.gv100.etf_basis.f5_live_signal.small_cap_bond_note}
+            </div>
+          )}
+          {selected.id === 'GV100_F3' && data.gv100.etf_basis.f3_live_signal?.small_cap_bond_note && (
+            <div className="tip-banner info">
+              <strong>F3 小资金提示：</strong>
+              {data.gv100.etf_basis.f3_live_signal.small_cap_bond_note}
+            </div>
+          )}
           {plan.missingPriceSymbols.length > 0 && (
             <div className="tip-banner warn">
               <strong>价格缺失保护：</strong>
@@ -456,14 +471,18 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
 
         <div className="holdings-input-grid">
           {holdingSymbols.map((sym) => {
+            const isCash = sym === 'CASH';
             const sp = spotMap[sym];
             const tgt = selected.targets.find((t) => t.symbol === sym);
-            const code = sp?.code ?? tgt?.code ?? sym.replace(/^(USHJ|USZJ)/, '');
-            const name = sp?.name ?? tgt?.name ?? sym;
+            const code = isCash ? 'CASH' : (sp?.code ?? tgt?.code ?? sym.replace(/^(USHJ|USZJ)/, ''));
+            const name = isCash ? (tgt?.name ?? '人民币现金') : (sp?.name ?? tgt?.name ?? sym);
             const curSh = holdings[sym] ?? 0;
-            const pxText = sp
-              ? `${sp.currency === 'USD' ? '$' : '¥'}${sp.close.toFixed(sp.currency === 'USD' ? 2 : 3)}`
-              : '待更新';
+            const hasValidPx = Boolean(sp && Number.isFinite(sp.close) && sp.close > 0);
+            const pxText = isCash
+              ? '¥1.000（现金）'
+              : hasValidPx
+                ? `${sp.currency === 'USD' ? '$' : '¥'}${sp.close.toFixed(sp.currency === 'USD' ? 2 : 3)}`
+                : '待更新';
             return (
               <div className={`holding-input-card ${tgt ? '' : 'non-target'}`} key={sym}>
                 <div className="holding-input-meta">
@@ -478,12 +497,12 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
                   <input
                     type="number"
                     min={0}
-                    step={sp?.lot_size ?? 100}
+                    step={isCash ? 1 : (sp?.lot_size ?? 100)}
                     value={curSh || ''}
                     placeholder="0"
                     onChange={(e) => updateHolding(sym, e.target.value)}
                   />
-                  <span>股</span>
+                  <span>{isCash ? '元' : '股'}</span>
                 </label>
               </div>
             );
@@ -632,7 +651,13 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
                   <td className="num tabular">{fmtPct(r.targetWeight, 1)}</td>
                   <td>
                     <span className={`action-pill ${r.action.toLowerCase()}`}>
-                      {r.action === 'BUY' ? '买入' : r.action === 'SELL' ? '卖出' : '持有'}
+                      {r.code === 'CASH'
+                        ? '保留现金'
+                        : r.action === 'BUY'
+                          ? '买入'
+                          : r.action === 'SELL'
+                            ? '卖出'
+                            : '持有'}
                     </span>
                   </td>
                   <td className="num tabular">

@@ -21,15 +21,18 @@ export function RebalanceHelper({ pack, spotPrices, onOpenPlanner }: Props) {
   const used = gLots * gPx + vLots * vPx;
   const cashLeft = Math.max(0, capital - used);
 
-  const renderDrift = (title: string, desc: string, d: typeof m) => (
+  const renderDrift = (title: string, desc: string, d: typeof m) => {
+    const gPct = Number.isFinite(d.drifted_growth_weight) ? Math.max(0, Math.min(100, d.drifted_growth_weight * 100)) : 0;
+    const vPct = Number.isFinite(d.drifted_value_weight) ? Math.max(0, Math.min(100, d.drifted_value_weight * 100)) : 0;
+    return (
     <div className="drift-card">
       <div className="drift-head">
         <strong>{title}</strong>
         <span>下次：{d.next_rebal_date}（{daysUntil(d.next_rebal_date, pack.latest_date)}天）</span>
       </div>
       <div className="drift-bar" aria-label={`${title}漂移权重`}>
-        <div className="drift-bar-g" style={{ width: `${(d.drifted_growth_weight * 100).toFixed(1)}%` }} />
-        <div className="drift-bar-v" style={{ width: `${(d.drifted_value_weight * 100).toFixed(1)}%` }} />
+        <div className="drift-bar-g" style={{ width: `${gPct.toFixed(1)}%` }} />
+        <div className="drift-bar-v" style={{ width: `${vPct.toFixed(1)}%` }} />
       </div>
       <div className="drift-legend tabular">
         <span style={{ color: 'var(--growth)' }}>
@@ -45,7 +48,8 @@ export function RebalanceHelper({ pack, spotPrices, onOpenPlanner }: Props) {
         {desc} · 上次调仓：{d.last_rebal_date} · 偏离：{fmtPct(Math.abs(d.drift_pct), 2)}
       </p>
     </div>
-  );
+    );
+  };
 
   return (
     <section className="card" aria-label="50/50再平衡助手">

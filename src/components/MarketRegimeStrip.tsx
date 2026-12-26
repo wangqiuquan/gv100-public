@@ -6,8 +6,8 @@ interface Props {
 }
 
 export function MarketRegimeStrip({ regime }: Props) {
-  const tg = regime.etf_tracking['159259'];
-  const tv = regime.etf_tracking['159263'];
+  const tg = regime?.etf_tracking?.['159259'];
+  const tv = regime?.etf_tracking?.['159263'];
 
   return (
     <section className="card" aria-label="风格分化与ETF偏差监控">
@@ -42,11 +42,11 @@ export function MarketRegimeStrip({ regime }: Props) {
         <div className="regime-card">
           <small>场内 ETF 相对全收益指数年化跟踪误差</small>
           <strong>
-            {fmtPct(tg.ann_tracking_error, 2)} / {fmtPct(tv.ann_tracking_error, 2)}
+            {fmtPct(tg?.ann_tracking_error, 2)} / {fmtPct(tv?.ann_tracking_error, 2)}
           </strong>
           <p>
-            159259 累计偏差 <span className={retTone(tg.cum_gap_vs_tr)}>{fmtPct(tg.cum_gap_vs_tr, 2, true)}</span> · 159263{' '}
-            <span className={retTone(tv.cum_gap_vs_tr)}>{fmtPct(tv.cum_gap_vs_tr, 2, true)}</span>
+            159259 累计偏差 <span className={retTone(tg?.cum_gap_vs_tr)}>{fmtPct(tg?.cum_gap_vs_tr, 2, true)}</span> · 159263{' '}
+            <span className={retTone(tv?.cum_gap_vs_tr)}>{fmtPct(tv?.cum_gap_vs_tr, 2, true)}</span>
           </p>
         </div>
       </div>

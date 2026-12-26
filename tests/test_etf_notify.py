@@ -50,8 +50,9 @@ def test_build_etf_signal_normal_switch_and_m3_digest() -> None:
     m3_sig = _load_json(M3_SIGNAL)
     hold_snap = copy.deepcopy(snap)
     hold_snap["gv100"]["etf_basis"]["live_signal"]["signal_changed_today"] = False
-    if "a3_live_signal" in hold_snap["gv100"]["etf_basis"]:
-        hold_snap["gv100"]["etf_basis"]["a3_live_signal"]["signal_changed_today"] = False
+    for sk in ("a3_live_signal", "f5_live_signal", "f3_live_signal"):
+        if isinstance(hold_snap["gv100"]["etf_basis"].get(sk), dict):
+            hold_snap["gv100"]["etf_basis"][sk]["signal_changed_today"] = False
     for f in hold_snap["focus_strategies"]:
         f["changed_today"] = False
 
@@ -117,8 +118,9 @@ def test_dispatch_quiet_hours_mixed_dates_and_smart_dedup(tmp_path: Path) -> Non
     snap = _load_json(GV100_SNAPSHOT)
     hold_snap = copy.deepcopy(snap)
     hold_snap["gv100"]["etf_basis"]["live_signal"]["signal_changed_today"] = False
-    if "a3_live_signal" in hold_snap["gv100"]["etf_basis"]:
-        hold_snap["gv100"]["etf_basis"]["a3_live_signal"]["signal_changed_today"] = False
+    for sk in ("a3_live_signal", "f5_live_signal", "f3_live_signal"):
+        if isinstance(hold_snap["gv100"]["etf_basis"].get(sk), dict):
+            hold_snap["gv100"]["etf_basis"][sk]["signal_changed_today"] = False
     for f in hold_snap["focus_strategies"]:
         f["changed_today"] = False
     hold_sig = build_etf_signal(hold_snap)
@@ -175,8 +177,9 @@ def test_render_notify_charts_produce_valid_png(tmp_path: Path) -> None:
     render_etf_daily_card(gv_snap, etf_out, m3_signal=m3_sig)
     hold_snap = copy.deepcopy(gv_snap)
     hold_snap["gv100"]["etf_basis"]["live_signal"]["signal_changed_today"] = False
-    if "a3_live_signal" in hold_snap["gv100"]["etf_basis"]:
-        hold_snap["gv100"]["etf_basis"]["a3_live_signal"]["signal_changed_today"] = False
+    for sk in ("a3_live_signal", "f5_live_signal", "f3_live_signal"):
+        if isinstance(hold_snap["gv100"]["etf_basis"].get(sk), dict):
+            hold_snap["gv100"]["etf_basis"][sk]["signal_changed_today"] = False
     for f in hold_snap["focus_strategies"]:
         f["changed_today"] = False
     render_etf_daily_card(hold_snap, etf_hold_out)
@@ -247,3 +250,74 @@ def test_build_etf_signal_f5_single_switch_instruction(tmp_path: Path) -> None:
     card_path = tmp_path / "etf-f5-card.png"
     render_etf_daily_card(snap, card_path)
     assert card_path.is_file() and card_path.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_notify_etf_mixed_eb_date_none_summary_intraday_weights_and_cash(tmp_path: Path) -> None:
+    snap = copy.deepcopy(_load_json(GV100_SNAPSHOT))
+    eb = snap["gv100"]["etf_basis"]
+    eb["live_signal"]["signal_changed_today"] = False
+    if isinstance(eb.get("a3_live_signal"), dict):
+        eb["a3_live_signal"]["signal_changed_today"] = False
+    if isinstance(eb.get("f3_live_signal"), dict):
+        eb["f3_live_signal"]["signal_changed_today"] = False
+    for f in snap["focus_strategies"]:
+        f["changed_today"] = False
+
+    # 1. Mixed etf_basis latest_date must fail alignment check
+    lag_snap = copy.deepcopy(snap)
+    lag_snap["gv100"]["etf_basis"]["latest_date"] = "2020-01-02"
+    assert build_etf_signal(lag_snap)["all_cn_dates_aligned"] is False
+
+    # 2. None state_summary on F5/F3 must not render literal "None", and CASH wording is natural
+    eb["f5_live_signal"]["signal_changed_today"] = True
+    eb["f5_live_signal"]["state_summary"] = None
+    eb["f5_live_signal"]["previous_weights"] = [{"symbol": "CASH", "code": "CASH", "name": "现金", "weight": 1.0}]
+    eb["f5_live_signal"]["current_weights"] = [{"symbol": "USZJ159263", "code": "159263", "name": "价值100", "weight": 1.0}]
+    sig1 = build_etf_signal(snap, m3_signal={"latest_trade_date": "2020-01-02", "breadth": {"pct_above_ma20_100": 25.0}})
+    assert "None" not in sig1["summary_title"]
+    assert "目标调整" in sig1["summary_title"]
+    assert "动用现金" in sig1["summary_markdown"]
+    assert "卖出**：现金" not in sig1["summary_markdown"]
+    assert "M3数据滞后" in sig1["summary_markdown"]
+
+    # 3. Same-day target-weight update on already-switched F5 triggers re-notify via switched_sigs
+    calls: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(200, json={"code": 0})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    state_file = tmp_path / "gv100_notify_state.json"
+    env = {"SERVERCHAN_SENDKEY": "SCT_TEST_KEY"}
+    daytime = datetime(2026, 12, 25, 16, 40, tzinfo=CST)
+
+    r1 = dispatch_etf_notifications(sig1, state_path=state_file, env=env, now_bj=daytime, client=client)
+    assert r1["sent"] == ["serverchan"]
+
+    snap2 = copy.deepcopy(snap)
+    snap2["gv100"]["etf_basis"]["f5_live_signal"]["current_weights"] = [
+        {"symbol": "USHJ511010", "code": "511010", "name": "国债ETF", "weight": 0.5},
+        {"symbol": "USHJ518880", "code": "518880", "name": "黄金ETF", "weight": 0.5},
+    ]
+    sig2 = build_etf_signal(snap2)
+    r2 = dispatch_etf_notifications(sig2, state_path=state_file, env=env, now_bj=daytime, client=client)
+    assert r2["sent"] == ["serverchan"]
+    assert len(calls) == 2
+
+
+def test_render_etf_daily_card_handles_none_nan_d1_and_none_lots(tmp_path: Path) -> None:
+    snap = copy.deepcopy(_load_json(GV100_SNAPSHOT))
+    eb = snap["gv100"]["etf_basis"]
+    eb["strategy_returns"]["R3_REGRESS_MOM"]["d1"] = float("nan")
+    if "F5_DYN_DEFENSE" in eb["strategy_returns"]:
+        eb["strategy_returns"]["F5_DYN_DEFENSE"]["d1"] = None
+    m3_sig = {
+        "latest_trade_date": snap["meta"]["latest_trade_date"],
+        "breadth": {"pct_above_ma20_100": 30.0},
+        "small_capital_10k": {"idle_etf_lots": [{"code": "511220", "lots": None}]},
+        "small_capital_5k": {"idle_etf_lots": [{"code": "511220", "lots": 2}]},
+    }
+    out = tmp_path / "etf-nan-card.png"
+    render_etf_daily_card(snap, out, m3_signal=m3_sig)
+    assert out.is_file() and out.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"

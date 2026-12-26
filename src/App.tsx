@@ -15,6 +15,7 @@ import { P61RelayBoard } from './components/P61RelayBoard';
 import { P63SchmittRelayBoard } from './components/P63SchmittRelayBoard';
 import { DailyOverviewBoard } from './components/DailyOverviewBoard';
 import { DisclaimerFooter } from './components/DisclaimerFooter';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import type { M3KlineMap, M3SnapshotData } from './m3Types';
 import type { P48SnapshotData } from './p48Types';
 import type { P59SnapshotData } from './p59Types';
@@ -499,6 +500,7 @@ export function App() {
       </header>
 
       <main>
+        <ErrorBoundary key={mainTab}>
         {mainTab === 'overview' ? (
           <DailyOverviewBoard
             data={data}
@@ -536,7 +538,13 @@ export function App() {
                 </button>
               </div>
               <span className="card-desc tabular">
-                实盘价参考：成长 159259 ¥{data.etf_spot_prices['159259'].close.toFixed(3)} · 价值 159263 ¥{data.etf_spot_prices['159263'].close.toFixed(3)}
+                {(() => {
+                  const gPx = data.etf_spot_prices?.['159259']?.close;
+                  const vPx = data.etf_spot_prices?.['159263']?.close;
+                  const gTxt = typeof gPx === 'number' && Number.isFinite(gPx) && gPx > 0 ? `¥${gPx.toFixed(3)}` : '—';
+                  const vTxt = typeof vPx === 'number' && Number.isFinite(vPx) && vPx > 0 ? `¥${vPx.toFixed(3)}` : '—';
+                  return `实盘价参考：成长 159259 ${gTxt} · 价值 159263 ${vTxt}`;
+                })()}
               </span>
             </div>
 
@@ -622,6 +630,7 @@ export function App() {
             onSelectStrategyId={setPlannerStrategyId}
           />
         )}
+        </ErrorBoundary>
       </main>
 
       <DisclaimerFooter meta={data.meta} />

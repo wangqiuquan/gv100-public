@@ -30,9 +30,34 @@ export const AUCTION_FLAG_ZH: Record<string, string> = {
   zero_auction_vol: '竞价无量',
 };
 
-export function fmtSignedPct(v: number, digits = 2): string {
-  if (!Number.isFinite(v)) return '—';
+export function fmtSignedPct(v: number | null | undefined, digits = 2): string {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
   return `${v >= 0 ? '+' : ''}${v.toFixed(digits)}%`;
+}
+
+export function fmtUnitPct(v: number | null | undefined, digits = 1): string {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
+  return `${(v * 100).toFixed(digits)}%`;
+}
+
+export function buildSegmentedPath<T>(
+  items: T[],
+  getValue: (item: T) => number | null | undefined,
+  xAt: (idx: number) => number,
+  yAt: (val: number) => number,
+): string {
+  let started = false;
+  const parts: string[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const v = getValue(items[i]);
+    if (typeof v !== 'number' || !Number.isFinite(v)) {
+      started = false;
+      continue;
+    }
+    parts.push(`${started ? 'L' : 'M'}${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`);
+    started = true;
+  }
+  return parts.join(' ');
 }
 
 /** Normalize catastrophic stop values whether stored as percentage (18.0) or ratio (0.18). */
@@ -355,7 +380,7 @@ export function VariantCard({
         </div>
         <div>
           <small>盈亏比 PF</small>
-          <strong>{pf.toFixed(2)}</strong>
+          <strong>{Number.isFinite(pf) ? pf.toFixed(2) : '—'}</strong>
         </div>
         <div>
           <small>{sharpeOrNavLabel}</small>
@@ -681,8 +706,17 @@ export function copyOrderTickets(
   onDone: () => void,
 ) {
   const header = `【${title} · ${latestDate}】${actionLabel}\n总资金 ¥${Math.round(capital).toLocaleString()}\n`;
-  const body = tickets.map((t) => t.copyLine).join('\n');
-  navigator.clipboard?.writeText(header + body).then(onDone);
+  const text = header + tickets.map((t) => t.copyLine).join('\n');
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard
+      .writeText(text)
+      .then(onDone)
+      .catch(() => {
+        window.prompt('复制以下下单清单：', text);
+      });
+  } else {
+    window.prompt('复制以下下单清单：', text);
+  }
 }
 
 export function buildActionSummaryText(

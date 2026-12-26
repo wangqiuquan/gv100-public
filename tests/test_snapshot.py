@@ -561,7 +561,16 @@ def test_snapshot_period_returns_dense_tail_and_no_drift_switches() -> None:
     data = json.loads(SNAPSHOT_PATH.read_text(encoding="utf-8"))
     assert data["meta"]["latest_trade_date"] >= "2026-12-18"
     expected_keys = {"d1", "m1", "m3", "y1", "all"}
-    gv_strategies = {"R3_REGRESS_MOM", "B_5050_M", "B_5050_Q", "B_GRW", "B_VAL"}
+    gv_strategies = {
+        "R3_REGRESS_MOM",
+        "A3_FAST_EXIT",
+        "F5_DYN_DEFENSE",
+        "F3_CN_BG",
+        "B_5050_M",
+        "B_5050_Q",
+        "B_GRW",
+        "B_VAL",
+    }
 
     for basis in ("etf_basis", "index_basis"):
         pack = data["gv100"][basis]
@@ -725,3 +734,187 @@ def test_f5_and_f3_defense_causality_and_r3_invariance() -> None:
     assert "513100" not in f3_fb_codes
     if fb["f3_live_signal"]["equity_weight"] < 0.99:
         assert f3_fb_codes.get("511010", 0.0) > 0.0
+
+
+def test_f5_f3_previous_weights_on_signal_changed_and_bt2_no_false_rebal() -> None:
+    # Build deterministic series with high-vol crash (bt==2) followed by recovery
+    dates = pd.bdate_range("2024-01-02", periods=220).strftime("%Y-%m-%d").tolist()
+    n = len(dates)
+    rng = np.random.default_rng(7)
+    g_ret = np.full(n, 0.002)
+    g_ret[130:160] = rng.normal(-0.008, 0.036, 30)
+    g_ret[160:] = -0.003
+    v_ret = np.full(n, 0.001)
+    v_ret[130:160] = rng.normal(-0.006, 0.032, 30)
+    v_ret[160:] = -0.0025
+
+    gc = 100.0 * np.cumprod(1.0 + g_ret)
+    vc = 100.0 * np.cumprod(1.0 + v_ret)
+    bc = 100.0 * np.cumprod(1.0 + np.full(n, 0.00015))
+    xc = 100.0 * np.cumprod(1.0 + np.full(n, 0.0008))
+    nc = 100.0 * np.cumprod(1.0 + np.full(n, 0.0010))
+
+    g_df = pd.DataFrame({"trade_date": dates, "open": gc, "close": gc})
+    v_df = pd.DataFrame({"trade_date": dates, "open": vc, "close": vc})
+    b_df = pd.DataFrame({"trade_date": dates, "open": bc, "close": bc})
+    x_df = pd.DataFrame({"trade_date": dates, "open": xc, "close": xc})
+    n_df = pd.DataFrame({"trade_date": dates, "open": nc, "close": nc})
+
+    prev_f5_codes: dict[str, float] | None = None
+    saw_real_switch = False
+    for cut in range(120, 175):
+        res = run_gv100_basis(
+            g_df.iloc[:cut].reset_index(drop=True),
+            v_df.iloc[:cut].reset_index(drop=True),
+            basis_id="index_basis",
+            g_code="480080",
+            v_code="480081",
+            g_label="成长100R",
+            v_label="价值100R",
+            bond_df=b_df.iloc[:cut].reset_index(drop=True),
+            gold_df=x_df.iloc[:cut].reset_index(drop=True),
+            ndx_df=n_df.iloc[:cut].reset_index(drop=True),
+        )
+        sig = res["f5_live_signal"]
+        curr_map = {w["code"]: w["weight"] for w in sig["current_weights"]}
+        # Format hygiene: no trailing space, space before % for partial weights
+        assert sig["state_summary"] == sig["state_summary"].strip()
+        assert not sig["state_summary"].endswith(" ")
+        if sig["signal_changed_today"] and prev_f5_codes is not None:
+            saw_real_switch = True
+            prev_map = {w["code"]: w["weight"] for w in sig["previous_weights"]}
+            # Must never report unchanged weights as signal_changed_today
+            all_k = set(curr_map) | set(prev_map)
+            assert sum(abs(curr_map.get(k, 0.0) - prev_map.get(k, 0.0)) for k in all_k) > 1e-3
+            # previous_weights must match the actual prior bar target weights
+            for k in set(prev_f5_codes) | set(prev_map):
+                assert abs(prev_f5_codes.get(k, 0.0) - prev_map.get(k, 0.0)) < 1e-3
+        prev_f5_codes = curr_map
+    assert saw_real_switch is True
+
+
+def test_write_snapshot_atomic_strict_guards(tmp_path: Path) -> None:
+    target = tmp_path / "strict.json"
+
+    # Reject NaN even on fresh file
+    with pytest.raises(ValueError):
+        write_snapshot_atomic({"meta": {"latest_trade_date": "2026-12-25"}, "bad": float("nan")}, target)
+
+    # Reject empty latest_trade_date
+    with pytest.raises(RuntimeError, match="empty meta.latest_trade_date"):
+        write_snapshot_atomic({"meta": {"latest_trade_date": ""}}, target)
+
+    def _valid_full() -> dict:
+        w1 = [{"symbol": "USZJ159263", "code": "159263", "name": "价值100", "weight": 1.0}]
+        def_sig = {"current_weights": w1, "previous_weights": w1}
+        basis_ok = {
+            "live_signal": {"current_side": "V"},
+            "a3_live_signal": {"current_side": "V"},
+            "f5_live_signal": def_sig,
+            "f3_live_signal": def_sig,
+            "windows": {"full": {"start_date": "2013-01-04"}},
+        }
+        return {
+            "meta": {
+                "latest_trade_date": "2026-12-25",
+                "index_latest_date": "2026-12-25",
+                "common_cn_date": "2026-12-25",
+                "focus_count": 1,
+                "us_fetch_errors": {},
+                "data_sources": {
+                    "defensive_start_dates": {
+                        "USHJ511010": "2013-03-25",
+                        "USHJ518880": "2013-07-29",
+                        "USHJ513100": "2013-05-15",
+                    }
+                },
+            },
+            "gv100": {"etf_basis": basis_ok, "index_basis": basis_ok},
+            "focus_strategies": [{"id": "V3_3"}],
+        }
+
+    write_snapshot_atomic(_valid_full(), target)
+
+    # Missing f5_live_signal
+    s_no_f5 = _valid_full()
+    del s_no_f5["gv100"]["etf_basis"]["f5_live_signal"]
+    with pytest.raises(RuntimeError, match="f5_live_signal"):
+        write_snapshot_atomic(s_no_f5, target)
+
+    # Bad weight sum
+    s_bad_w = _valid_full()
+    s_bad_w["gv100"]["etf_basis"]["f3_live_signal"] = {
+        "current_weights": [{"code": "159263", "weight": 0.4}],
+        "previous_weights": [{"code": "159263", "weight": 1.0}],
+    }
+    with pytest.raises(RuntimeError, match="weights sum"):
+        write_snapshot_atomic(s_bad_w, target)
+
+    # focus_count mismatch
+    s_bad_fc = _valid_full()
+    s_bad_fc["meta"]["focus_count"] = 7
+    with pytest.raises(RuntimeError, match="focus_count"):
+        write_snapshot_atomic(s_bad_fc, target)
+
+    # Regressing index_latest_date / common_cn_date
+    s_reg_idx = _valid_full()
+    s_reg_idx["meta"]["index_latest_date"] = "2020-01-01"
+    with pytest.raises(RuntimeError, match="index_latest_date"):
+        write_snapshot_atomic(s_reg_idx, target)
+
+    # Defensive ETF missing pre-2013-08 history
+    s_late_def = _valid_full()
+    s_late_def["meta"]["data_sources"]["defensive_start_dates"]["USHJ511010"] = "2022-01-04"
+    with pytest.raises(RuntimeError, match="USHJ511010"):
+        write_snapshot_atomic(s_late_def, target)
+
+
+def test_can_append_ths_snapshot_and_fetch_tencent_end_filter() -> None:
+    tdf = pd.DataFrame([
+        {"trade_date": "2026-12-24", "open": 1.0, "close": 1.0, "high": 1.01, "low": 0.99},
+    ])
+    ok, _ = update_snapshot._can_append_ths_snapshot(
+        tdf,
+        {"trade_date": "2026-12-25", "open": 1.0, "close": 1.02, "high": 1.03, "low": 0.99, "prev_close": 1.0, "volume": 1000},
+    )
+    assert ok is True
+
+    # Zero volume rejected
+    ok_vol, r_vol = update_snapshot._can_append_ths_snapshot(
+        tdf,
+        {"trade_date": "2026-12-25", "open": 1.0, "close": 1.02, "high": 1.03, "low": 0.99, "prev_close": 1.0, "volume": 0},
+    )
+    assert ok_vol is False and r_vol == "zero_volume"
+
+    # Ex-div / prev_close mismatch rejected
+    ok_pc, r_pc = update_snapshot._can_append_ths_snapshot(
+        tdf,
+        {"trade_date": "2026-12-25", "open": 0.95, "close": 0.96, "high": 0.97, "low": 0.94, "prev_close": 0.95, "volume": 1000},
+    )
+    assert ok_pc is False and r_pc == "prev_close_mismatch"
+
+    # >15% move rejected
+    ok_mv, r_mv = update_snapshot._can_append_ths_snapshot(
+        tdf,
+        {"trade_date": "2026-12-25", "open": 1.0, "close": 1.25, "high": 1.25, "low": 1.0, "prev_close": 1.0, "volume": 1000},
+    )
+    assert ok_mv is False and r_mv == "move_exceeds_15pct"
+
+    # fetch_tencent must drop rows after end_iso
+    resp = MagicMock()
+    resp.raise_for_status.return_value = None
+    resp.json.return_value = {
+        "data": {
+            "sz159259": {
+                "day": [
+                    ["2026-12-24", "0.87", "0.88", "0.89", "0.86"],
+                    ["2026-12-25", "0.88", "0.89", "0.90", "0.87"],
+                    ["2026-12-26", "0.89", "0.91", "0.92", "0.88"],
+                ]
+            }
+        }
+    }
+    client = MagicMock()
+    client.get.return_value = resp
+    df = fetch_tencent(client, "USZJ159259", "0.159259", adjusted=False, beg_iso="2026-12-01", end_iso="2026-12-25")
+    assert df["trade_date"].tolist() == ["2026-12-24", "2026-12-25"]

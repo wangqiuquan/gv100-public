@@ -44,16 +44,17 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
 
   useEffect(() => {
     setRangeKey('all');
+    setHidden({});
     setHoverIdx(null);
     setPinnedIdx(null);
   }, [activeBasis]);
 
   // Strictly follow activeBasis — never silently switch between ETF and Index packs!
   const basisPack = activeBasis === 'etf_basis' ? etfPack : indexPack;
-  const fullPack = basisPack.windows.full!;
-  const fullCurve = fullPack.curve;
+  const fullPack = basisPack.windows?.full ?? null;
+  const fullCurve = fullPack?.curve ?? [];
   const activeSeriesMeta = useMemo(
-    () => SERIES_META.filter((s) => Boolean(fullPack.metrics[s.stratKey])),
+    () => (fullPack ? SERIES_META.filter((s) => Boolean(fullPack.metrics[s.stratKey])) : []),
     [fullPack],
   );
 
@@ -105,7 +106,9 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
     for (const s of activeSeriesMeta) {
       out[s.stratKey] = resolvePeriodReturns(
         basisPack.strategy_returns?.[s.stratKey],
-        fullCurve.map((pt) => ({ d: pt.d, nav: pt[s.key] ?? NaN })),
+        fullCurve
+          .map((pt) => ({ d: pt.d, nav: pt[s.key] ?? NaN }))
+          .filter((pt) => Number.isFinite(pt.nav) && pt.nav > 0),
       );
     }
     return out;
@@ -122,27 +125,49 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
   const basePoint = slicedCurve[0];
   const chartPoints = useMemo(() => {
     if (!basePoint) return [];
-    const baseA3 = basePoint.A3 ?? basePoint.R3;
-    const baseF5 = basePoint.F5 ?? basePoint.R3;
-    const baseF3 = basePoint.F3 ?? basePoint.R3;
+    const safeRet = (val: number | undefined, base: number | undefined) => {
+      if (typeof val !== 'number' || typeof base !== 'number') return NaN;
+      if (!Number.isFinite(val) || !Number.isFinite(base) || base <= 0) return NaN;
+      return calcIntervalReturn(val, base);
+    };
+    const safeNorm = (val: number | undefined, base: number | undefined) => {
+      if (typeof val !== 'number' || typeof base !== 'number') return NaN;
+      if (!Number.isFinite(val) || !Number.isFinite(base) || base <= 0) return NaN;
+      return val / base;
+    };
+    const firstValid = (key: GvSeriesKey) => {
+      for (const pt of slicedCurve) {
+        const v = pt[key];
+        if (typeof v === 'number' && Number.isFinite(v) && v > 0) return v;
+      }
+      return undefined;
+    };
+    const baseR3 = firstValid('R3');
+    const baseA3 = firstValid('A3');
+    const baseF5 = firstValid('F5');
+    const baseF3 = firstValid('F3');
+    const baseM50 = firstValid('M50');
+    const baseQ50 = firstValid('Q50');
+    const baseGRW = firstValid('GRW');
+    const baseVAL = firstValid('VAL');
     return slicedCurve.map((pt) => ({
       d: pt.d,
-      R3: calcIntervalReturn(pt.R3, basePoint.R3),
-      A3: calcIntervalReturn(pt.A3 ?? pt.R3, baseA3),
-      F5: calcIntervalReturn(pt.F5 ?? pt.R3, baseF5),
-      F3: calcIntervalReturn(pt.F3 ?? pt.R3, baseF3),
-      M50: calcIntervalReturn(pt.M50, basePoint.M50),
-      Q50: calcIntervalReturn(pt.Q50, basePoint.Q50),
-      GRW: calcIntervalReturn(pt.GRW, basePoint.GRW),
-      VAL: calcIntervalReturn(pt.VAL, basePoint.VAL),
-      normR3: basePoint.R3 > 0 ? pt.R3 / basePoint.R3 : 1,
-      normA3: baseA3 > 0 ? (pt.A3 ?? pt.R3) / baseA3 : 1,
-      normF5: baseF5 > 0 ? (pt.F5 ?? pt.R3) / baseF5 : 1,
-      normF3: baseF3 > 0 ? (pt.F3 ?? pt.R3) / baseF3 : 1,
-      normM50: basePoint.M50 > 0 ? pt.M50 / basePoint.M50 : 1,
-      normQ50: basePoint.Q50 > 0 ? pt.Q50 / basePoint.Q50 : 1,
-      normGRW: basePoint.GRW > 0 ? pt.GRW / basePoint.GRW : 1,
-      normVAL: basePoint.VAL > 0 ? pt.VAL / basePoint.VAL : 1,
+      R3: safeRet(pt.R3, baseR3),
+      A3: safeRet(pt.A3, baseA3),
+      F5: safeRet(pt.F5, baseF5),
+      F3: safeRet(pt.F3, baseF3),
+      M50: safeRet(pt.M50, baseM50),
+      Q50: safeRet(pt.Q50, baseQ50),
+      GRW: safeRet(pt.GRW, baseGRW),
+      VAL: safeRet(pt.VAL, baseVAL),
+      normR3: safeNorm(pt.R3, baseR3),
+      normA3: safeNorm(pt.A3, baseA3),
+      normF5: safeNorm(pt.F5, baseF5),
+      normF3: safeNorm(pt.F3, baseF3),
+      normM50: safeNorm(pt.M50, baseM50),
+      normQ50: safeNorm(pt.Q50, baseQ50),
+      normGRW: safeNorm(pt.GRW, baseGRW),
+      normVAL: safeNorm(pt.VAL, baseVAL),
     }));
   }, [slicedCurve, basePoint]);
 
@@ -152,6 +177,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
     for (const pt of chartPoints) {
       for (const s of visibleSeries) {
         const val = pt[s.key];
+        if (!Number.isFinite(val)) continue;
         if (val < lo) lo = val;
         if (val > hi) hi = val;
       }
@@ -180,7 +206,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
   const activeIdx = pinnedIdx !== null && pinnedIdx < chartPoints.length ? pinnedIdx : hoverIdx;
   const activePt = activeIdx !== null && chartPoints[activeIdx] ? chartPoints[activeIdx] : null;
   const dockLeft = activeIdx !== null && chartPoints.length > 1 && activeIdx / (chartPoints.length - 1) > 0.55;
-  const sampleYears = Object.keys(metricsPack.metrics.R3_REGRESS_MOM.yearly_returns || {}).sort();
+  const sampleYears = Object.keys(metricsPack?.metrics?.R3_REGRESS_MOM?.yearly_returns || {}).sort();
   const releaseDate = basisPack.release_date;
   const releaseMarker = useMemo(
     () => findReleaseMarkerX(chartPoints.map((p) => p.d), releaseDate, xOf, { padL, w, padR }),
@@ -226,14 +252,18 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
       ['F3', 'F3 纯国内债金', '#8F5B1E', basisPack.switch_history.F3_CN_BG ?? []],
     ] as const) {
       for (const ev of list) {
-        if (ev.direction !== 'TO_DEF' && ev.direction !== 'TO_G' && ev.direction !== 'TO_V') continue;
+        if (ev.direction !== 'TO_DEF' && ev.direction !== 'TO_G' && ev.direction !== 'TO_V' && ev.direction !== 'REBAL') continue;
         const idx = snapEventIndex(dates, ev.date);
         if (idx === null) continue;
+        const text =
+          ev.direction === 'REBAL'
+            ? `${label} 再平衡 → ${ev.target}（持有 ${ev.holding_days} 天，上段 ${fmtPct(ev.segment_return, 2, true)}）`
+            : `${label} → ${ev.target}（持有 ${ev.holding_days} 天，上段 ${fmtPct(ev.segment_return, 2, true)}）`;
         out.push({
           idx,
           key,
           date: ev.date,
-          text: `${label} → ${ev.target}（持有 ${ev.holding_days} 天，上段 ${fmtPct(ev.segment_return, 2, true)}）`,
+          text,
           color,
         });
       }
@@ -258,8 +288,16 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
   }, [chartPoints, basisPack]);
   const hoverMarks = activeIdx !== null ? eventMarks.filter((m) => m.idx === activeIdx && !hidden[m.key]) : [];
 
-  const rangeStart = chartPoints[0]?.d ?? fullPack.start_date;
-  const rangeEnd = chartPoints[chartPoints.length - 1]?.d ?? fullPack.end_date;
+  const rangeStart = chartPoints[0]?.d ?? fullPack?.start_date ?? '—';
+  const rangeEnd = chartPoints[chartPoints.length - 1]?.d ?? fullPack?.end_date ?? '—';
+
+  if (!fullPack || !metricsPack) {
+    return (
+      <section className="card" aria-label="收益率曲线与指标对比">
+        <div className="loading-box">当前口径暂无完整收益率曲线数据。</div>
+      </section>
+    );
+  }
 
   return (
     <section className="card" aria-label="收益率曲线与指标对比">
@@ -419,9 +457,21 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
               );
             })}
           {visibleSeries.map((s) => {
+            let started = false;
             const dAttr = chartPoints
-              .map((pt, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(pt[s.key]).toFixed(1)}`)
+              .map((pt, i) => {
+                const val = pt[s.key];
+                if (!Number.isFinite(val)) {
+                  started = false;
+                  return '';
+                }
+                const cmd = started ? 'L' : 'M';
+                started = true;
+                return `${cmd}${xOf(i).toFixed(1)},${yOf(val).toFixed(1)}`;
+              })
+              .filter(Boolean)
               .join(' ');
+            if (!dAttr) return null;
             return (
               <path
                 key={s.key}
@@ -436,7 +486,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
           })}
           {showMarks &&
             eventMarks
-              .filter((m) => !hidden[m.key] && chartPoints[m.idx])
+              .filter((m) => !hidden[m.key] && chartPoints[m.idx] && Number.isFinite(chartPoints[m.idx][m.key]))
               .map((m, i) => {
                 const cx = xOf(m.idx);
                 const cy = yOf(chartPoints[m.idx][m.key]);
@@ -464,6 +514,31 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
                     />
                   );
                 }
+                if (m.key === 'F5') {
+                  return (
+                    <path
+                      key={`ev-${m.key}-${m.date}-${i}`}
+                      d={`M${cx},${cy - 5} L${cx + 4.8},${cy + 3.8} L${cx - 4.8},${cy + 3.8} Z`}
+                      fill="#FFFFFF"
+                      stroke={m.color}
+                      strokeWidth={1.6}
+                    />
+                  );
+                }
+                if (m.key === 'F3') {
+                  return (
+                    <rect
+                      key={`ev-${m.key}-${m.date}-${i}`}
+                      x={cx - 3.6}
+                      y={cy - 3.6}
+                      width={7.2}
+                      height={7.2}
+                      fill="#FFFFFF"
+                      stroke={m.color}
+                      strokeWidth={1.6}
+                    />
+                  );
+                }
                 return (
                   <circle
                     key={`ev-${m.key}-${m.date}-${i}`}
@@ -488,17 +563,21 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
                 strokeDasharray={pinnedIdx !== null ? 'none' : '3 3'}
                 strokeOpacity={pinnedIdx !== null ? 0.55 : 0.34}
               />
-              {visibleSeries.map((s) => (
-                <circle
-                  key={`dot-${s.key}`}
-                  cx={xOf(activeIdx)}
-                  cy={yOf(chartPoints[activeIdx][s.key])}
-                  r={s.key === 'R3' ? 4.6 : 3.6}
-                  fill={s.color}
-                  stroke="#FCFBF8"
-                  strokeWidth={1.5}
-                />
-              ))}
+              {visibleSeries.map((s) => {
+                const val = chartPoints[activeIdx][s.key];
+                if (!Number.isFinite(val)) return null;
+                return (
+                  <circle
+                    key={`dot-${s.key}`}
+                    cx={xOf(activeIdx)}
+                    cy={yOf(val)}
+                    r={s.key === 'R3' ? 4.6 : 3.6}
+                    fill={s.color}
+                    stroke="#FCFBF8"
+                    strokeWidth={1.5}
+                  />
+                );
+              })}
             </g>
           )}
           <rect x={0} y={0} width={w} height={h} fill="transparent" style={{ cursor: 'crosshair' }} />
@@ -547,11 +626,11 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
                     {s.label}
                   </span>
                   <span style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    <strong style={{ color: cumRet > 0 ? '#F5B7AE' : cumRet < 0 ? '#9ED8BA' : '#FAF9F5' }}>
+                    <strong style={{ color: Number.isFinite(cumRet) ? (cumRet > 0 ? '#F5B7AE' : cumRet < 0 ? '#9ED8BA' : '#FAF9F5') : '#A8A295' }}>
                       {fmtPct(cumRet, 2, true)}
                     </strong>
                     <span style={{ color: '#A8A295', marginLeft: 5 }}>
-                      日 {fmtPct(d1, 2, true)} · {normNav.toFixed(3)}
+                      日 {fmtPct(d1, 2, true)} · {Number.isFinite(normNav) ? normNav.toFixed(3) : '—'}
                     </span>
                   </span>
                 </div>

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import os
 import re
 import time
@@ -152,6 +153,8 @@ def fetch_fund_historical_batch(
                 cl = float(row.get("close_price") or 0.0)
                 hi = float(row.get("high_price") or max(op, cl))
                 lo = float(row.get("low_price") or min(op, cl))
+                if not (math.isfinite(op) and math.isfinite(cl) and math.isfinite(hi) and math.isfinite(lo)):
+                    continue
                 if op <= 0.0 or cl <= 0.0:
                     continue
                 dt_str = _ms_to_date_str(d_ms)
@@ -191,17 +194,22 @@ def fetch_fund_snapshot(
             if not sym:
                 continue
             last_px = float(item.get("last_price") or 0.0)
-            if last_px <= 0.0:
+            if not math.isfinite(last_px) or last_px <= 0.0:
                 continue
+            op_px = float(item.get("open_price") or last_px)
+            hi_px = float(item.get("high_price") or last_px)
+            lo_px = float(item.get("low_price") or last_px)
+            prev_px = float(item.get("prev_price") or 0.0)
+            vol_v = float(item.get("volume") or 0.0)
             out[sym] = {
                 "code": tc.split(".")[0],
                 "trade_date": snap_date,
-                "open": float(item.get("open_price") or last_px),
-                "high": float(item.get("high_price") or last_px),
-                "low": float(item.get("low_price") or last_px),
+                "open": op_px if math.isfinite(op_px) and op_px > 0.0 else last_px,
+                "high": hi_px if math.isfinite(hi_px) and hi_px > 0.0 else last_px,
+                "low": lo_px if math.isfinite(lo_px) and lo_px > 0.0 else last_px,
                 "close": last_px,
-                "prev_close": float(item.get("prev_price") or 0.0),
-                "volume": float(item.get("volume") or 0.0),
+                "prev_close": prev_px if math.isfinite(prev_px) and prev_px > 0.0 else 0.0,
+                "volume": vol_v if math.isfinite(vol_v) and vol_v >= 0.0 else 0.0,
             }
     return out
 
@@ -228,8 +236,10 @@ def fetch_fund_unit_nav(
     for row in (body.get("data") or {}).get("item") or []:
         nd = row.get("nav_date")
         uv = row.get("unit_nav")
-        if nd is not None and uv is not None and float(uv) > 0.0:
-            out[_ms_to_date_str(nd)] = float(uv)
+        if nd is not None and uv is not None:
+            uv_f = float(uv)
+            if math.isfinite(uv_f) and uv_f > 0.0:
+                out[_ms_to_date_str(nd)] = uv_f
     return out
 
 
@@ -282,17 +292,23 @@ def fetch_a_share_snapshot(
             if not sym:
                 continue
             last_px = float(item.get("last_price") or 0.0)
-            if last_px <= 0.0:
+            if not math.isfinite(last_px) or last_px <= 0.0:
                 continue
+            op_px = float(item.get("open_price") or last_px)
+            hi_px = float(item.get("high_price") or last_px)
+            lo_px = float(item.get("low_price") or last_px)
+            prev_px = float(item.get("prev_price") or 0.0)
+            vol_v = float(item.get("volume") or 0.0)
+            turn_v = float(item.get("turnover") or 0.0)
             out[sym] = {
                 "trade_date": snap_date,
-                "open": float(item.get("open_price") or last_px),
-                "high": float(item.get("high_price") or last_px),
-                "low": float(item.get("low_price") or last_px),
+                "open": op_px if math.isfinite(op_px) and op_px > 0.0 else last_px,
+                "high": hi_px if math.isfinite(hi_px) and hi_px > 0.0 else last_px,
+                "low": lo_px if math.isfinite(lo_px) and lo_px > 0.0 else last_px,
                 "close": last_px,
-                "prev_close": float(item.get("prev_price") or 0.0),
-                "volume": float(item.get("volume") or 0.0),
-                "turnover": float(item.get("turnover") or 0.0),
+                "prev_close": prev_px if math.isfinite(prev_px) and prev_px > 0.0 else 0.0,
+                "volume": vol_v if math.isfinite(vol_v) and vol_v >= 0.0 else 0.0,
+                "turnover": turn_v if math.isfinite(turn_v) and turn_v >= 0.0 else 0.0,
             }
     return out
 
@@ -302,6 +318,7 @@ def stitch_recent_series(
     ths_df: pd.DataFrame,
     *,
     max_ratio_jump: float = 0.35,
+    diag: dict[str, str] | None = None,
 ) -> pd.DataFrame:
     """Stitch official 5-year THS forward-adjusted history onto older pre-5y history.
 
@@ -313,6 +330,8 @@ def stitch_recent_series(
         return fallback_df.copy() if fallback_df is not None else pd.DataFrame()
     tdf = ths_df.sort_values("trade_date").drop_duplicates("trade_date", keep="last").reset_index(drop=True)
     if fallback_df is None or fallback_df.empty:
+        if diag is not None:
+            diag["status"] = "empty_fallback"
         return tdf
     fdf = fallback_df.sort_values("trade_date").drop_duplicates("trade_date", keep="last").reset_index(drop=True)
     ths_first = str(tdf["trade_date"].iloc[0])
@@ -324,20 +343,31 @@ def stitch_recent_series(
         return tdf
     overlap = fdf.merge(tdf[["trade_date", "close"]], on="trade_date", suffixes=("_fb", "_ths"))
     if overlap.empty:
+        if diag is not None:
+            diag["status"] = "no_overlap"
         return tdf
     fb_c = float(overlap["close_fb"].iloc[0])
     ths_c = float(overlap["close_ths"].iloc[0])
-    if fb_c <= 0.0 or ths_c <= 0.0:
+    if not (math.isfinite(fb_c) and math.isfinite(ths_c)) or fb_c <= 0.0 or ths_c <= 0.0:
+        if diag is not None:
+            diag["status"] = "invalid_overlap_close"
         return tdf
     scale = ths_c / fb_c
     prev_scaled_c = float(older["close"].iloc[-1]) * scale
     first_ths_c = float(tdf["close"].iloc[0])
-    if prev_scaled_c > 0.0 and abs(first_ths_c / prev_scaled_c - 1.0) > max_ratio_jump:
+    if (
+        not (math.isfinite(prev_scaled_c) and math.isfinite(first_ths_c))
+        or (prev_scaled_c > 0.0 and abs(first_ths_c / prev_scaled_c - 1.0) > max_ratio_jump)
+    ):
+        if diag is not None:
+            diag["status"] = "ratio_jump_exceeded"
         return tdf
     scaled_older = older.copy()
     for col in ("open", "close", "high", "low"):
         if col in scaled_older.columns:
             scaled_older[col] = scaled_older[col].astype(float) * scale
+    if diag is not None:
+        diag["status"] = "stitched"
     return pd.concat([scaled_older, tdf], ignore_index=True).sort_values("trade_date").reset_index(drop=True)
 
 
@@ -400,7 +430,7 @@ def fetch_fund_nav_snapshot(
             if not sym:
                 continue
             unit_nav = float(item.get("unit_nav") or 0.0)
-            if unit_nav <= 0.0:
+            if not math.isfinite(unit_nav) or unit_nav <= 0.0:
                 continue
             nd = item.get("nav_date")
             chg = item.get("chg_pct")

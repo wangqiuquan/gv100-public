@@ -198,3 +198,49 @@ def test_calendar_nav_quota_auction_and_notices() -> None:
     assert "一字涨停买不进" in alert["summary_markdown"]
     assert "立案" in alert["summary_markdown"]
 
+
+def test_nan_filtered_and_stitch_diag() -> None:
+    d1_ms = int(datetime(2026, 12, 24, tzinfo=CST).timestamp() * 1000)
+
+    # Use raw JSON text so NaN/Infinity tokens reach the parser directly.
+    def raw_handler(req: httpx.Request) -> httpx.Response:
+        url = str(req.url)
+        if "historical-batch" in url:
+            txt = f'{{"code":0,"data":{{"item":[{{"thscode":"159259.SZ","item":[{{"date_ms":{d1_ms},"open_price":NaN,"close_price":1.0}},{{"date_ms":{d1_ms},"open_price":1.0,"close_price":Infinity}}]}}]}}}}'
+        elif "market/snapshot" in url:
+            txt = f'{{"code":0,"data":{{"timestamp":{d1_ms},"item":[{{"thscode":"159259.SZ","last_price":NaN}}]}}}}'
+        elif "performance/nav-snapshot" in url:
+            txt = '{"code":0,"data":{"item":[{"thscode":"513100.SH","unit_nav":NaN}]}}'
+        elif "performance/nav" in url:
+            txt = f'{{"code":0,"data":{{"item":[{{"nav_date":{d1_ms},"unit_nav":NaN}}]}}}}'
+        else:
+            return httpx.Response(404)
+        return httpx.Response(200, text=txt, headers={"Content-Type": "application/json"})
+
+    client = httpx.Client(transport=httpx.MockTransport(raw_handler))
+    assert fetch_fund_historical_batch(client, ["USZJ159259"], start=date(2026, 12, 1), end=date(2026, 12, 25), api_key=KEY) == {}
+    assert fetch_fund_snapshot(client, ["USZJ159259"], api_key=KEY) == {}
+    assert fetch_fund_unit_nav(client, "USHJ513100", api_key=KEY) == {}
+    assert fetch_fund_nav_snapshot(client, ["USHJ513100"], api_key=KEY) == {}
+
+    # stitch diag flags no_overlap and ratio_jump_exceeded
+    fb = pd.DataFrame([
+        {"trade_date": "2021-12-30", "open": 2.0, "close": 2.0, "high": 2.0, "low": 2.0},
+    ])
+    ths = pd.DataFrame([
+        {"trade_date": "2022-01-04", "open": 4.0, "close": 4.0, "high": 4.0, "low": 4.0},
+    ])
+    diag: dict[str, str] = {}
+    out = stitch_recent_series(fb, ths, diag=diag)
+    assert diag["status"] == "no_overlap"
+    assert list(out["trade_date"]) == ["2022-01-04"]
+
+    fb_jump = pd.DataFrame([
+        {"trade_date": "2021-12-30", "open": 1.0, "close": 1.0, "high": 1.0, "low": 1.0},
+        {"trade_date": "2022-01-04", "open": 2.0, "close": 2.0, "high": 2.0, "low": 2.0},
+    ])
+    diag2: dict[str, str] = {}
+    out2 = stitch_recent_series(fb_jump, ths, diag=diag2)
+    assert diag2["status"] == "ratio_jump_exceeded"
+    assert list(out2["trade_date"]) == ["2022-01-04"]
+

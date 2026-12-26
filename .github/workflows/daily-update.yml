@@ -2,9 +2,9 @@ name: Daily GV100 & Focus Snapshot Update
 
 on:
   schedule:
-    # A股收盘后主更 + 晚间兜底 + 美股收盘后补更（配合 Cloudflare 16:25/18:45/08:40 双保险）
-    # 北京时间周一至周五 16:17 / 18:37，周二至周六 08:37
-    - cron: "17 8 * * 1-5"
+    # A股收盘后主更（排在 16:23 主板更新之后，确保合推拿到当日 M3 摘要）+ 晚间兜底 + 美股收盘后补更
+    # 北京时间周一至周五 16:35 / 18:37，周二至周六 08:37
+    - cron: "35 8 * * 1-5"
     - cron: "37 10 * * 1-5"
     - cron: "37 0 * * 2-6"
   workflow_dispatch:
@@ -76,15 +76,28 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -- "${TRACKED_PATHS[@]}"
-          DATE_STR=$(python -c "import json; print(json.load(open('public/data/gv100-snapshot.json'))['meta']['latest_trade_date'])")
+          DATE_STR=$(python -c "import json; print(json.load(open('public/data/gv100-snapshot.json', encoding='utf-8'))['meta']['latest_trade_date'])")
           git commit -m "data: update gv100 & focus snapshot (${DATE_STR})"
-          if ! git pull --rebase origin main; then
-            git rebase --abort || true
-            echo "::error::Failed to rebase gv100 snapshot commit onto origin/main"
+          PUSHED=false
+          for attempt in 1 2 3; do
+            if ! git pull --rebase origin main; then
+              git rebase --abort || true
+              echo "::error::Failed to rebase gv100 snapshot commit onto origin/main (attempt ${attempt}/3)"
+              exit 1
+            fi
+            if git push; then
+              PUSHED=true
+              break
+            fi
+            echo "::warning::git push failed for gv100 snapshot (attempt ${attempt}/3); retrying..."
+            sleep $((attempt * 2))
+          done
+          if [ "$PUSHED" != "true" ]; then
+            echo "::error::Failed to push gv100 snapshot commit after 3 attempts"
             exit 1
           fi
-          git push
           echo "data_pushed=true" >> "$GITHUB_OUTPUT"
+          echo "pushed_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "chart_ver=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Trigger GitHub Pages deploy & wait for chart publication
@@ -94,6 +107,8 @@ jobs:
         run: |
           echo "Dispatching deploy-pages.yml so etf-daily-card.png is published before notify..."
           START_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          PUSHED_SHA="${{ steps.commit_data.outputs.pushed_sha }}"
+          REPO="${{ github.repository }}"
           if ! gh workflow run deploy-pages.yml --ref main; then
             echo "::warning::Could not dispatch deploy-pages.yml; falling back to 55s wait."
             sleep 55
@@ -101,17 +116,36 @@ jobs:
           fi
           for i in $(seq 1 18); do
             sleep 10
-            RUN_JSON=$(gh run list --workflow=deploy-pages.yml --branch main --limit 5 --json databaseId,status,conclusion,createdAt 2>/dev/null || echo "[]")
+            RUN_JSON=$(gh run list --workflow=deploy-pages.yml --branch main --limit 10 --json databaseId,status,conclusion,createdAt,headSha 2>/dev/null || echo "[]")
             STATE=$(python -c "
-          import json, sys
+          import json, subprocess, sys
           runs = [r for r in json.loads(sys.argv[1]) if r.get('createdAt','') >= sys.argv[2]]
-          if not runs:
+          target = sys.argv[3]
+          repo = sys.argv[4]
+          matched = []
+          for r in runs:
+              sha = str(r.get('headSha') or '')
+              if not sha:
+                  continue
+              if sha == target:
+                  matched.append(r)
+                  continue
+              try:
+                  out = subprocess.check_output(
+                      ['gh', 'api', f'repos/{repo}/compare/{target}...{sha}', '--jq', '.status'],
+                      text=True, stderr=subprocess.DEVNULL, timeout=10,
+                  ).strip()
+                  if out in ('identical', 'ahead'):
+                      matched.append(r)
+              except Exception:
+                  pass
+          if not matched:
               print('pending')
           else:
-              r = sorted(runs, key=lambda x: x['createdAt'], reverse=True)[0]
+              r = sorted(matched, key=lambda x: x['createdAt'], reverse=True)[0]
               print(f\"{r.get('status')}:{r.get('conclusion') or ''}\")
-          " "$RUN_JSON" "$START_TS")
-            echo "Poll $i/18: deploy-pages status=$STATE"
+          " "$RUN_JSON" "$START_TS" "$PUSHED_SHA" "$REPO")
+            echo "Poll $i/18: deploy-pages status=$STATE (target=${PUSHED_SHA:0:7})"
             if [ "$STATE" = "completed:success" ]; then
               echo "GitHub Pages deploy succeeded."
               exit 0
@@ -126,7 +160,7 @@ jobs:
       - name: Send ETF daily notifications (if secrets configured)
         continue-on-error: true
         env:
-          ETF_NOTIFY_MODE: ${{ github.event.inputs.notify_mode || vars.ETF_NOTIFY_MODE || vars.M3_NOTIFY_MODE || 'daily' }}
+          ETF_NOTIFY_MODE: ${{ github.event.inputs.notify_mode || vars.ETF_NOTIFY_MODE || 'daily' }}
           OPENCLAW_WEBHOOK_URL: ${{ secrets.OPENCLAW_WEBHOOK_URL }}
           OPENCLAW_WEBHOOK_TOKEN: ${{ secrets.OPENCLAW_WEBHOOK_TOKEN }}
           SERVERCHAN_SENDKEY: ${{ secrets.SERVERCHAN_SENDKEY }}
@@ -156,11 +190,23 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/gv100_notify_state.json
-          DATE_STR=$(python -c "import json; print(json.load(open('public/data/gv100-snapshot.json'))['meta']['latest_trade_date'])")
+          DATE_STR=$(python -c "import json; print(json.load(open('public/data/gv100-snapshot.json', encoding='utf-8'))['meta']['latest_trade_date'])")
           git commit -m "chore: update gv100 notify state (${DATE_STR}) [skip ci]"
-          if ! git pull --rebase origin main; then
-            git rebase --abort || true
-            echo "::error::Failed to rebase gv100 notify state commit onto origin/main"
+          PUSHED=false
+          for attempt in 1 2 3; do
+            if ! git pull --rebase origin main; then
+              git rebase --abort || true
+              echo "::error::Failed to rebase gv100 notify state commit onto origin/main (attempt ${attempt}/3)"
+              exit 1
+            fi
+            if git push; then
+              PUSHED=true
+              break
+            fi
+            echo "::warning::git push failed for gv100 notify state (attempt ${attempt}/3); retrying..."
+            sleep $((attempt * 2))
+          done
+          if [ "$PUSHED" != "true" ]; then
+            echo "::error::Failed to push gv100 notify state commit after 3 attempts"
             exit 1
           fi
-          git push

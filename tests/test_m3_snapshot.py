@@ -18,6 +18,12 @@ SCRIPTS = APP_ROOT / "scripts"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
+from check_m3_auction import (
+    _status_badge,
+    build_auction_alert,
+    collect_queued_stocks,
+    filter_fresh_signals,
+)
 from notify_m3_signal import (
     _serverchan_url,
     dispatch_notifications,
@@ -29,10 +35,14 @@ from update_m3_snapshot import (
     _archive_closed_trade_klines,
     _compute_period_returns,
     _compute_yearly_returns,
+    _fetch_incremental_financials,
     _is_in_cooldown,
+    _pit_ep_from_pe_ttm,
+    _step_forward_day,
     build_m3_signal_digest,
     compute_weekly_dist_warn,
     validate_m3_snapshot,
+    validate_new_bars_ohlc_and_hfq,
 )
 
 
@@ -361,3 +371,304 @@ def test_m3_signal_includes_daily_returns() -> None:
         assert isinstance(sc.get("latest_daily_return_pct"), float)
         assert f"{sc['latest_daily_return_pct']:+.2f}%" in summary_section
         assert f"{sc['latest_nav']:.4f}" in summary_section
+
+
+def test_validate_new_bars_ohlc_and_hfq_guards() -> None:
+    from datetime import date
+
+    syms = [f"sh.6000{i:02d}" for i in range(25)]
+    prev_df = pd.DataFrame(
+        [
+            {
+                "symbol": s,
+                "trade_date": date(2026, 12, 25),
+                "open": 10.0,
+                "high": 10.5,
+                "low": 9.8,
+                "close": 10.0,
+                "hfq_open": 10.0,
+                "hfq_high": 10.5,
+                "hfq_low": 9.8,
+                "hfq_close": 10.0,
+                "volume": 100000.0,
+                "amount": 1000000.0,
+                "adjust_factor": 1.0,
+            }
+            for s in syms
+        ]
+    )
+
+    # Clean day with 1/25 (4% <= 5%) ex-div gap passes
+    clean_new = prev_df.copy()
+    clean_new["trade_date"] = date(2026, 12, 28)
+    clean_new.loc[0, "hfq_close"] = 10.2
+    clean_new.loc[0, "adjust_factor"] = 1.02
+    validate_new_bars_ohlc_and_hfq(prev_df, clean_new)
+
+    # >5% of universe with |hfq_ret - raw_ret| > 0.5% fails closed
+    bad_hfq = prev_df.copy()
+    bad_hfq["trade_date"] = date(2026, 12, 28)
+    bad_hfq.loc[:2, "hfq_close"] = 10.15  # 3/25 = 12% > 5%, gap = 1.5%
+    with pytest.raises(ValueError, match=r"hfq_ret - raw_ret"):
+        validate_new_bars_ohlc_and_hfq(prev_df, bad_hfq)
+
+    # Corrupted OHLC (open outside [low, high]) fails closed
+    bad_ohlc = prev_df.copy()
+    bad_ohlc["trade_date"] = date(2026, 12, 28)
+    bad_ohlc.loc[0, "open"] = 9.0  # < low 9.8, 1/25 = 4% > 2%
+    with pytest.raises(ValueError, match="bad_ohlc"):
+        validate_new_bars_ohlc_and_hfq(prev_df, bad_ohlc)
+
+
+def test_pit_ep_from_pe_ttm_handles_loss_makers_and_zero() -> None:
+    assert _pit_ep_from_pe_ttm(20.0) == pytest.approx(0.05)
+    assert _pit_ep_from_pe_ttm(-10.0) == pytest.approx(-0.1)
+    assert np.isnan(_pit_ep_from_pe_ttm(0.0))
+
+
+def test_fetch_incremental_financials_pagination_cap_preserves_watermark(monkeypatch: pytest.MonkeyPatch) -> None:
+    fund_df = pd.DataFrame(
+        [
+            {
+                "symbol": "sh.600001",
+                "pub_date": "2026-10-30",
+                "ann_np_yi": 1.0,
+                "ann_rev_yi": 5.0,
+                "ocf_per_share": 0.5,
+                "roe_avg": 8.0,
+            }
+        ]
+    )
+
+    def _mk_row(code: str, nd: str) -> dict[str, Any]:
+        return {
+            "SECURITY_CODE": code,
+            "NOTICE_DATE": f"{nd} 00:00:00",
+            "REPORTDATE": "2026-12-31 00:00:00",
+            "PARENT_NETPROFIT": 2e8,
+            "TOTAL_OPERATE_INCOME": 8e8,
+            "MGJYXJJE": 0.9,
+            "WEIGHTAVG_ROE": 10.0,
+        }
+
+    orig_client = httpx.Client
+
+    # Case 1: pagination cap hit without stop_early -> watermark MUST NOT advance
+    def cap_handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"result": {"data": [_mk_row("600001", "2026-11-05")]}})
+
+    monkeypatch.setattr(httpx, "Client", lambda *a, **kw: orig_client(*a, transport=httpx.MockTransport(cap_handler), **kw))
+    _, wm_cap = _fetch_incremental_financials(fund_df, "2026-10-31", max_pages=2)
+    assert wm_cap == "2026-10-31"
+
+    # Case 2: stop_early triggers on page 2 -> watermark advances
+    def ok_handler(req: httpx.Request) -> httpx.Response:
+        page = "2" if "pageNumber=2" in str(req.url) else "1"
+        rows = [_mk_row("600001", "2026-11-05")] if page == "1" else [_mk_row("600002", "2026-10-31")]
+        return httpx.Response(200, json={"result": {"data": rows}})
+
+    monkeypatch.setattr(httpx, "Client", lambda *a, **kw: orig_client(*a, transport=httpx.MockTransport(ok_handler), **kw))
+    upd_df, wm_ok = _fetch_incremental_financials(fund_df, "2026-10-31", max_pages=2)
+    assert wm_ok == "2026-11-05"
+    assert upd_df.at[0, "pub_date"] == "2026-11-05"
+
+
+def test_m3_defensive_etf_entry_waits_for_stuck_sell_and_exit_is_unconditional() -> None:
+    from datetime import date
+
+    vid = "M3_BOND_100"
+    fund_df = pd.DataFrame(
+        [
+            {
+                "symbol": "sh.600001",
+                "name": "测试股",
+                "pub_date": "2026-10-31",
+                "ann_np_yi": 2.0,
+                "ann_rev_yi": 10.0,
+                "ocf_per_share": 1.0,
+                "roe_avg": 10.0,
+                "pit_ep": 0.08,
+                "cap_yi": 50.0,
+                "bar_index": 200,
+                "is_st": False,
+                "last_close": 10.0,
+            }
+        ]
+    )
+    bars_d1 = pd.DataFrame(
+        [
+            {
+                "symbol": "sh.600001",
+                "trade_date": date(2026, 12, 28),
+                "open": 10.0,
+                "high": 10.0,
+                "low": 10.0,
+                "close": 10.0,
+                "hfq_open": 10.0,
+                "hfq_high": 10.0,
+                "hfq_low": 10.0,
+                "hfq_close": 10.0,
+                "volume": 0.0,  # suspended
+                "amount": 0.0,
+                "adjust_factor": 1.0,
+            }
+        ]
+    )
+    etf_aligned = {"USHJ511010": {"2026-12-28": {"open": 100.0, "close": 100.0}, "2026-12-29": {"open": 100.0, "close": 100.0}}}
+    state: dict[str, Any] = {
+        "strategies": {
+            vid: {
+                "cash": 50_000.0,
+                "held_stocks": [
+                    {
+                        "symbol": "sh.600001",
+                        "entry_date": "2026-12-20",
+                        "signal_date": "2026-12-19",
+                        "pub_date": "2026-10-31",
+                        "entry_px": 10.0,
+                        "entry_hfq": 10.0,
+                        "entry_fac": 1.0,
+                        "mark_raw": 10.0,
+                        "mark_hfq": 10.0,
+                        "shares_left": 1000,
+                        "cost": 10_000.0,
+                        "received": 0.0,
+                        "hold_days": 5,
+                    }
+                ],
+                "etf_held": {},
+                "etf_cost_basis": {},
+                "etf_last_mark": {},
+                "queued_sell_next": [{"symbol": "sh.600001", "signal_date": "2026-12-25", "reason": "BREADTH_NORM"}],
+                "queued_buy_next": [],
+                "queued_etf_target_next": {"USHJ511010": 1.0},
+                "forward_nav_points": [],
+                "forward_closed_trades": [],
+                "forward_closed_campaigns": [],
+                "last_exit_dates": {},
+                "as_of_date": "2026-12-25",
+            }
+        }
+    }
+    _step_forward_day("2026-12-28", bars_d1, fund_df, etf_aligned, state, [], {"sh.600001": "测试股"}, target_vids=[vid])
+    st = state["strategies"][vid]
+    assert len(st["held_stocks"]) == 1
+    assert st["etf_held"] == {}, "ETF entry must wait while stuck stock sell remains held"
+    assert st["queued_etf_target_next"] == {"USHJ511010": 1.0}
+
+    # Next day volume resumes -> stock sells AND defensive ETF enters
+    bars_d2 = bars_d1.copy()
+    bars_d2["trade_date"] = date(2026, 12, 29)
+    bars_d2["volume"] = 1_000_000.0
+    bars_d2["amount"] = 10_000_000.0
+    _step_forward_day(
+        "2026-12-29",
+        pd.concat([bars_d1, bars_d2], ignore_index=True),
+        fund_df,
+        etf_aligned,
+        state,
+        [],
+        {"sh.600001": "测试股"},
+        target_vids=[vid],
+    )
+    assert st["held_stocks"] == []
+    assert st["etf_held"].get("USHJ511010", 0) > 0
+
+    # ETF exit (`{}`) executes unconditionally even while a stock is still held
+    st["held_stocks"] = [
+        {
+            "symbol": "sh.600001",
+            "entry_date": "2026-12-20",
+            "signal_date": "2026-12-19",
+            "pub_date": "2026-10-31",
+            "entry_px": 10.0,
+            "entry_hfq": 10.0,
+            "entry_fac": 1.0,
+            "mark_raw": 10.0,
+            "mark_hfq": 10.0,
+            "shares_left": 1000,
+            "cost": 10_000.0,
+            "received": 0.0,
+            "hold_days": 5,
+        }
+    ]
+    st["queued_sell_next"] = []
+    st["queued_etf_target_next"] = {}
+    bars_d3 = bars_d2.copy()
+    bars_d3["trade_date"] = date(2026, 12, 30)
+    etf_aligned["USHJ511010"]["2026-12-30"] = {"open": 100.0, "close": 100.0}
+    _step_forward_day(
+        "2026-12-30",
+        pd.concat([bars_d1, bars_d2, bars_d3], ignore_index=True),
+        fund_df,
+        etf_aligned,
+        state,
+        [],
+        {"sh.600001": "测试股"},
+        target_vids=[vid],
+    )
+    assert st["etf_held"] == {}
+    assert st["queued_etf_target_next"] is None
+
+
+def test_check_m3_auction_edges() -> None:
+    # Simultaneous BUY and SELL for the same symbol across lines must both survive
+    m3_sig = {
+        "latest_trade_date": "2026-12-25",
+        "queued_buys": [{"symbol": "sh.600001", "code": "600001", "name": "甲股"}],
+        "queued_sells": [],
+    }
+    p48_sig = {
+        "latest_trade_date": "2026-12-25",
+        "small_capital_10k": {
+            "queued_buys": [],
+            "queued_sells": [{"symbol": "sh.600001", "code": "600001", "name": "甲股"}],
+        },
+    }
+    collected = collect_queued_stocks(m3_sig, p48_sig)
+    assert {(x["symbol"], x["side"]) for x in collected} == {("sh.600001", "BUY"), ("sh.600001", "SELL")}
+
+    # _status_badge flags limit_up_blocked for BUY and limit_down_risk for SELL separately
+    b_badge, b_risk = _status_badge("BUY", {"risk_flags": ["limit_up_blocked"]}, [])
+    s_badge, s_risk = _status_badge("SELL", {"risk_flags": ["limit_down_risk"]}, [])
+    assert b_risk is True and "涨停" in b_badge
+    assert s_risk is True and "跌停" in s_badge
+
+    # signal_id encodes sides and risk_count, plus degraded marker when auction_error is present
+    a_ok = build_auction_alert(collected, {}, {}, today_str="2026-12-28", signal_date="2026-12-25")
+    a_risk = build_auction_alert(
+        collected,
+        {"sh.600001": {"auction_pct": 10.0, "auction_price": 11.0, "risk_flags": ["limit_up_blocked"]}},
+        {},
+        today_str="2026-12-28",
+        signal_date="2026-12-25",
+    )
+    a_deg = build_auction_alert(
+        collected,
+        {},
+        {},
+        today_str="2026-12-28",
+        signal_date="2026-12-25",
+        auction_error="TimeoutException: timed out",
+        stale_lines=["P59(2026-12-24)"],
+    )
+    assert "600001:BUY" in a_ok["signal_id"] and "600001:SELL" in a_ok["signal_id"]
+    assert a_ok["signal_id"].endswith("|R0")
+    assert a_risk["signal_id"].endswith("|R1")
+    assert a_risk["signal_id"] != a_ok["signal_id"]
+    assert a_deg["auction_degraded"] is True
+    assert a_deg["signal_id"].endswith("|DEG")
+    assert "竞价接口异常降级" in a_deg["summary_markdown"]
+    assert "P59(2026-12-24)" in a_deg["summary_markdown"]
+
+    # filter_fresh_signals drops stale lines trailing max(latest_trade_date)
+    fresh, max_dt, stale = filter_fresh_signals(
+        {
+            "M3": {"latest_trade_date": "2026-12-25", "queued_buys": [{"symbol": "sh.600001"}]},
+            "P59": {"latest_trade_date": "2026-12-24", "queued_buys": [{"symbol": "sz.000002"}]},
+        }
+    )
+    assert max_dt == "2026-12-25"
+    assert stale == ["P59(2026-12-24)"]
+    assert fresh["M3"] is not None
+    assert fresh["P59"] is None

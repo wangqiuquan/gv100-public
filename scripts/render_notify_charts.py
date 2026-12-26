@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -314,6 +315,14 @@ def _format_r3_prev_holding(
     if curr_side == "V":
         return str(eb.get("growth_code") or "159259"), _clean_etf_name(str(eb.get("growth_label") or "成长100"), "159259")
     return "", "原持仓"
+
+
+def _safe_float(val: Any, default: float = 0.0) -> float:
+    try:
+        out = float(val)
+    except (TypeError, ValueError):
+        return default
+    return out if math.isfinite(out) else default
 
 
 def _extract_etf_action_items(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
@@ -942,12 +951,12 @@ def render_etf_daily_card(
     f3_ret = sret.get("F3_CN_BG")
     has_f3 = isinstance(f3_live, dict) and isinstance(f3_ret, dict)
     rows: list[tuple[str, float, str, bool]] = [
-        ("GV100 · R3 轮动", float(sret["R3_REGRESS_MOM"]["d1"]) * 100.0, r3_label, r3_changed),
+        ("GV100 · R3 轮动", _safe_float(sret["R3_REGRESS_MOM"].get("d1")) * 100.0, r3_label, r3_changed),
         *(
             [
                 (
                     "GV100 · A3 成长快退",
-                    float(a3_ret["d1"]) * 100.0,
+                    _safe_float(a3_ret.get("d1")) * 100.0,
                     _clean_etf_name(str(a3_live.get("current_label") or ""), str(a3_live.get("current_code") or "")),
                     bool(a3_live.get("signal_changed_today")),
                 )
@@ -959,7 +968,7 @@ def render_etf_daily_card(
             [
                 (
                     "GV100 · F5 金纳债防守",
-                    float(f5_ret["d1"]) * 100.0,
+                    _safe_float(f5_ret.get("d1")) * 100.0,
                     _short_holding_label(list(f5_live.get("current_weights") or [])),
                     bool(f5_live.get("signal_changed_today")),
                 )
@@ -971,7 +980,7 @@ def render_etf_daily_card(
             [
                 (
                     "GV100 · F3 纯国内债金",
-                    float(f3_ret["d1"]) * 100.0,
+                    _safe_float(f3_ret.get("d1")) * 100.0,
                     _short_holding_label(list(f3_live.get("current_weights") or [])),
                     bool(f3_live.get("signal_changed_today")),
                 )
@@ -979,13 +988,13 @@ def render_etf_daily_card(
             if has_f3 and isinstance(f3_live, dict) and isinstance(f3_ret, dict)
             else []
         ),
-        ("GV100 · 50/50 月度", float(sret["B_5050_M"]["d1"]) * 100.0, "成长 · 价值", m_next == latest_date),
-        ("GV100 · 50/50 季度", float(sret["B_5050_Q"]["d1"]) * 100.0, "成长 · 价值", q_next == latest_date),
+        ("GV100 · 50/50 月度", _safe_float(sret["B_5050_M"].get("d1")) * 100.0, "成长 · 价值", m_next == latest_date),
+        ("GV100 · 50/50 季度", _safe_float(sret["B_5050_Q"].get("d1")) * 100.0, "成长 · 价值", q_next == latest_date),
     ]
     for f in focus_list:
         fid = str(f.get("id", ""))
         label = FOCUS_SHORT_LABELS.get(fid, str(f.get("title", fid))[:12])
-        d1_pct = float(f.get("latest_daily_return") or 0.0) * 100.0
+        d1_pct = _safe_float(f.get("latest_daily_return")) * 100.0
         holding = _short_holding_label(list(f.get("current_weights") or []))
         rows.append((label, d1_pct, holding, bool(f.get("changed_today"))))
     rows.sort(key=lambda x: x[1], reverse=True)
@@ -1100,7 +1109,8 @@ def render_etf_daily_card(
     ax_bar = fig.add_axes(_rect_in(total_h, y_ledger + row_top_in, row_area_in, left=lane_left, width=lane_w))
     ax_bar.set_facecolor("none")
     ax_bar.set_axis_off()
-    max_abs = max([abs(r[1]) for r in rows] + [1.0])
+    finite_abs = [abs(r[1]) for r in rows if math.isfinite(r[1])]
+    max_abs = max(finite_abs + [1.0])
     x_lim = max_abs * 1.56
     ax_bar.set_xlim(-x_lim, x_lim)
     ax_bar.set_ylim(0, n_rows)
@@ -1272,14 +1282,17 @@ def render_etf_daily_card(
     ax_line.spines["left"].set_color(BORDER)
     ax_line.spines["bottom"].set_color(BORDER)
 
-    if all_y:
-        ymin, ymax = min(all_y), max(all_y)
+    finite_y = [v for v in all_y if math.isfinite(v)]
+    if finite_y:
+        ymin, ymax = min(finite_y), max(finite_y)
         pad = max(1.6, (ymax - ymin) * 0.14)
         ax_line.set_ylim(ymin - pad, ymax + pad)
         endpoints.sort(key=lambda t: t[0])
         min_gap = (ymax - ymin + 2 * pad) * 0.12
         placed_y: list[float] = []
         for val, nm, col in endpoints:
+            if not math.isfinite(val):
+                continue
             y_lbl = val
             if placed_y and y_lbl - placed_y[-1] < min_gap:
                 y_lbl = placed_y[-1] + min_gap
@@ -1355,11 +1368,11 @@ def render_etf_daily_card(
         t5 = m3_signal.get("small_capital_5k")
         parts: list[str] = []
         if isinstance(t10, dict):
-            lots10 = " / ".join(f"{e['code']} {e['lots']}手" for e in (t10.get("idle_etf_lots") or []) if e.get("lots", 0) > 0)
+            lots10 = " / ".join(f"{e['code']} {int(_safe_float(e.get('lots')))}手" for e in (t10.get("idle_etf_lots") or []) if _safe_float(e.get("lots")) > 0)
             if lots10:
                 parts.append(f"1万2槽推荐：{lots10}")
         if isinstance(t5, dict):
-            lots5 = " / ".join(f"{e['code']} {e['lots']}手" for e in (t5.get("idle_etf_lots") or []) if e.get("lots", 0) > 0)
+            lots5 = " / ".join(f"{e['code']} {int(_safe_float(e.get('lots')))}手" for e in (t5.get("idle_etf_lots") or []) if _safe_float(e.get("lots")) > 0)
             if lots5:
                 parts.append(f"5千1槽推荐：{lots5}")
         foot_m3 = "  ·  ".join(parts) if parts else f"数据日 {m3_dt} · 详情见主板狙击看板"

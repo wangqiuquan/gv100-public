@@ -647,19 +647,116 @@ def _fetch_catchup_bars(
     return pd.DataFrame(new_rows), latest
 
 
-def _fetch_incremental_financials(fund_df: pd.DataFrame, last_fin_date: str) -> tuple[pd.DataFrame, str]:
+MAX_FIN_PAGES = 15
+
+
+def _pit_ep_from_pe_ttm(pe_ttm: float) -> float:
+    """Convert quote pe_ttm into pit_ep (negative for loss-makers, NaN for zero)."""
+    val = float(pe_ttm)
+    return round(1.0 / val, 6) if val != 0.0 else float("nan")
+
+
+def validate_new_bars_ohlc_and_hfq(
+    existing_bars_df: pd.DataFrame,
+    new_bars_df: pd.DataFrame,
+    *,
+    max_ret_gap: float = 0.005,
+    max_ret_gap_frac: float = 0.05,
+    max_bad_ohlc_frac: float = 0.02,
+    tol: float = 1e-3,
+) -> None:
+    """Fail-closed OHLC & HFQ/raw return consistency guard on newly fetched daily bars."""
+    if new_bars_df is None or new_bars_df.empty:
+        return
+    work = new_bars_df.copy()
+    work["trade_date"] = pd.to_datetime(work["trade_date"]).dt.date
+    new_dates = sorted(work["trade_date"].unique())
+    if not new_dates:
+        return
+
+    prev_by_sym = pd.DataFrame(columns=["symbol", "close", "hfq_close"]).set_index("symbol")
+    if existing_bars_df is not None and not existing_bars_df.empty:
+        ex = existing_bars_df.copy()
+        ex["trade_date"] = pd.to_datetime(ex["trade_date"]).dt.date
+        ex = ex.loc[ex["trade_date"] < new_dates[0]]
+        if not ex.empty:
+            prev_by_sym = (
+                ex.sort_values("trade_date")
+                .groupby("symbol", sort=False)
+                .tail(1)[["symbol", "close", "hfq_close"]]
+                .set_index("symbol")
+            )
+
+    for d_obj in new_dates:
+        day_df = work.loc[work["trade_date"] == d_obj]
+        n_rows = len(day_df)
+        if n_rows == 0:
+            continue
+        op = pd.to_numeric(day_df["open"], errors="coerce")
+        hi = pd.to_numeric(day_df["high"], errors="coerce")
+        lo = pd.to_numeric(day_df["low"], errors="coerce")
+        bad_ohlc = int(((op < lo - tol) | (op > hi + tol) | (lo > hi + tol)).sum())
+        if bad_ohlc / n_rows > max_bad_ohlc_frac:
+            raise ValueError(
+                f"[update_m3] Fail-closed: {d_obj} bad_ohlc={bad_ohlc}/{n_rows} "
+                f"({bad_ohlc / n_rows * 100:.2f}% > {max_bad_ohlc_frac * 100:.1f}%)"
+            )
+
+        cur_px = day_df[["symbol", "close", "hfq_close"]].copy()
+        cur_px["close"] = pd.to_numeric(cur_px["close"], errors="coerce")
+        cur_px["hfq_close"] = pd.to_numeric(cur_px["hfq_close"], errors="coerce")
+        cur_px = cur_px.drop_duplicates("symbol", keep="last").set_index("symbol")
+
+        if not prev_by_sym.empty:
+            joined = cur_px.join(prev_by_sym, suffixes=("", "_prev"), how="inner")
+            joined["close_prev"] = pd.to_numeric(joined["close_prev"], errors="coerce")
+            joined["hfq_close_prev"] = pd.to_numeric(joined["hfq_close_prev"], errors="coerce")
+            valid = joined.loc[
+                (joined["close"] > 0)
+                & (joined["hfq_close"] > 0)
+                & (joined["close_prev"] > 0)
+                & (joined["hfq_close_prev"] > 0)
+            ]
+            n_cmp = len(valid)
+            if n_cmp > 0:
+                raw_ret = valid["close"] / valid["close_prev"] - 1.0
+                hfq_ret = valid["hfq_close"] / valid["hfq_close_prev"] - 1.0
+                n_gap = int((hfq_ret - raw_ret).abs().gt(max_ret_gap).sum())
+                if n_gap / n_cmp > max_ret_gap_frac:
+                    raise ValueError(
+                        f"[update_m3] Fail-closed: {d_obj} |hfq_ret - raw_ret|>{max_ret_gap * 100:.2f}% "
+                        f"on {n_gap}/{n_cmp} ({n_gap / n_cmp * 100:.2f}% > {max_ret_gap_frac * 100:.1f}%)"
+                    )
+
+        upd_valid = cur_px.loc[(cur_px["close"] > 0) & (cur_px["hfq_close"] > 0)]
+        if not upd_valid.empty:
+            if prev_by_sym.empty:
+                prev_by_sym = upd_valid.copy()
+            else:
+                prev_by_sym = pd.concat([prev_by_sym, upd_valid], axis=0)
+                prev_by_sym = prev_by_sym.loc[~prev_by_sym.index.duplicated(keep="last")]
+
+
+def _fetch_incremental_financials(
+    fund_df: pd.DataFrame,
+    last_fin_date: str,
+    *,
+    max_pages: int = MAX_FIN_PAGES,
+) -> tuple[pd.DataFrame, str]:
     """Fail-soft incremental quarterly financial refresh from Eastmoney RPT_LICO_FN_CPD."""
     headers = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64)"}
     sym_set = set(fund_df["symbol"].astype(str))
     updates: dict[str, dict[str, Any]] = {}
     max_dt = last_fin_date
+    reached_end = False
     try:
         with httpx.Client(timeout=12.0, headers=headers) as client:
-            for page in range(1, 6):
+            for page in range(1, max_pages + 1):
                 r = client.get(EM_FIN_URL.format(page=page))
                 r.raise_for_status()
                 data = ((r.json().get("result") or {}).get("data")) or []
                 if not data:
+                    reached_end = True
                     break
                 stop_early = False
                 for row in data:
@@ -689,14 +786,23 @@ def _fetch_incremental_financials(fund_df: pd.DataFrame, last_fin_date: str) -> 
                             "roe_avg": float(roe_raw) if roe_raw is not None else np.nan,
                         }
                 if stop_early:
+                    reached_end = True
                     break
                 time.sleep(0.15)
     except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError) as exc:
         print(f"[update_m3] WARN: incremental financials skipped ({exc})", flush=True)
         return fund_df, last_fin_date
 
+    next_fin_date = max_dt if reached_end else last_fin_date
+    if not reached_end:
+        print(
+            f"[update_m3] WARN: financials pagination hit cap ({max_pages} pages) before reaching "
+            f"{last_fin_date}; keeping last_fin_date={last_fin_date} to avoid skipping filings.",
+            flush=True,
+        )
+
     if not updates:
-        return fund_df, max_dt
+        return fund_df, next_fin_date
 
     out = fund_df.copy()
     for idx, row in out.iterrows():
@@ -707,8 +813,8 @@ def _fetch_incremental_financials(fund_df: pd.DataFrame, last_fin_date: str) -> 
         for col in ("ann_np_yi", "ann_rev_yi", "ocf_per_share", "roe_avg"):
             if np.isfinite(u[col]):
                 out.at[idx, col] = round(u[col], 4)
-    print(f"[update_m3] Updated {len(updates)} mainboard financial records through {max_dt}", flush=True)
-    return out, max_dt
+    print(f"[update_m3] Updated {len(updates)} mainboard financial records through {max_dt} (watermark={next_fin_date})", flush=True)
+    return out, next_fin_date
 
 
 def _fetch_etf_series(end_str: str) -> dict[str, dict[str, dict[str, float]]]:
@@ -1196,8 +1302,9 @@ def _step_forward_day(
             cur_camp = None
 
         # 1b. Execute queued ETF target transition at day_str open
+        # Guard defensive ETF entry (`bool(etf_tgt)`) so it waits until stuck stock sells clear.
         etf_tgt = st.get("queued_etf_target_next")
-        if etf_tgt is not None:
+        if etf_tgt is not None and (not etf_tgt or not held):
             open_etf_val = sum(
                 q * (etf_aligned[s][day_str]["open"] if (s in etf_aligned and day_str in etf_aligned[s]) else etf_mark.get(s, 0.0))
                 for s, q in etf_held.items()
@@ -1391,8 +1498,7 @@ def _step_forward_day(
         # 5. Defensive ETF sleeve scheduling for next open
         if w_tgt:
             if entering or len(st.get("queued_buy_next", [])) > 0:
-                if etf_held:
-                    st["queued_etf_target_next"] = {}
+                st["queued_etf_target_next"] = {} if etf_held else None
             elif len(held) == 0:
                 need = not etf_held or set(etf_held) != set(w_tgt) or any(
                     abs((etf_held.get(s, 0) * etf_mark.get(s, 0.0) / nav) - w) >= DRIFT_THRESHOLD
@@ -1974,6 +2080,7 @@ def main() -> None:
             for c in ("open", "high", "low", "close", "hfq_open", "hfq_high", "hfq_low", "hfq_close", "volume", "amount", "adjust_factor"):
                 new_df[c] = new_df[c].astype(np.float32)
             new_df["tradestatus"] = new_df["tradestatus"].astype(np.int8)
+            validate_new_bars_ohlc_and_hfq(bars_df, new_df)
             bars_df = pd.concat([bars_df, new_df], ignore_index=True)
             bars_df = bars_df.drop_duplicates(["trade_date", "symbol"], keep="last").sort_values(["trade_date", "symbol"]).reset_index(drop=True)
     else:
@@ -2063,6 +2170,9 @@ def main() -> None:
                         "adjust_factor": np.float32(scale),
                     }
                 )
+            if app_rows:
+                new_day_df = pd.DataFrame(app_rows)
+                validate_new_bars_ohlc_and_hfq(bars_df, new_day_df)
             # Update live names, ST flag, market cap, EP & bar_index
             f_upd = fund_df.copy()
             for idx, fr in f_upd.iterrows():
@@ -2077,11 +2187,11 @@ def main() -> None:
                     f_upd.at[idx, "bar_index"] = int(fr["bar_index"]) + 1
                 if np.isfinite(q["mktcap_yi"]) and q["mktcap_yi"] > 0:
                     f_upd.at[idx, "cap_yi"] = round(q["mktcap_yi"], 3)
-                if np.isfinite(q["pe_ttm"]) and q["pe_ttm"] > 0:
-                    f_upd.at[idx, "pit_ep"] = round(1.0 / q["pe_ttm"], 6)
+                if np.isfinite(q["pe_ttm"]):
+                    f_upd.at[idx, "pit_ep"] = _pit_ep_from_pe_ttm(q["pe_ttm"])
             fund_df = f_upd
             if app_rows:
-                bars_df = pd.concat([bars_df, pd.DataFrame(app_rows)], ignore_index=True)
+                bars_df = pd.concat([bars_df, new_day_df], ignore_index=True)
                 bars_df = bars_df.drop_duplicates(["trade_date", "symbol"], keep="last").sort_values(["trade_date", "symbol"]).reset_index(drop=True)
         else:
             print(f"[update_m3] No new trading day beyond {last_bar_date} (consensus={consensus_dt}).", flush=True)

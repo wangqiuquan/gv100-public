@@ -42,7 +42,9 @@ export function HeroSignalCard({
   const getPeriod = (stratKey: StrategyKey, curveKey: 'R3' | 'A3' | 'F5' | 'F3' | 'M50' | 'Q50') =>
     resolvePeriodReturns(
       pack.strategy_returns?.[stratKey],
-      fullCurve.map((pt) => ({ d: pt.d, nav: pt[curveKey] ?? 1 })),
+      fullCurve
+        .map((pt) => ({ d: pt.d, nav: pt[curveKey] ?? NaN }))
+        .filter((pt) => Number.isFinite(pt.nav) && pt.nav > 0),
     );
 
   const r3Period = getPeriod('R3_REGRESS_MOM', 'R3');
@@ -124,11 +126,11 @@ export function HeroSignalCard({
         </div>
 
         <div className="holding-basket-list">
-          {dSig.current_weights.map((wt) => {
+          {(dSig.current_weights ?? []).map((wt) => {
             const spot = spotOfSymbol(wt.symbol, wt.code);
             return (
               <span key={`${variant}-${wt.code}`} className="holding-basket-chip tabular">
-                <strong>{Math.round(wt.weight * 100)}%</strong>
+                <strong>{Number.isFinite(wt.weight) ? Math.round(wt.weight * 100) : 0}%</strong>
                 <span>{wt.name}</span>
                 <span className="code-chip">{wt.code}</span>
                 {spot !== null && <span style={{ color: 'var(--ink-secondary)' }}>¥{spot.toFixed(3)}</span>}
@@ -201,11 +203,11 @@ export function HeroSignalCard({
   };
 
   return (
-    <section className={`card hero-card ${isGrowth ? 'is-growth' : ''}`} aria-label="R3与A3正式策略持仓与信号">
+    <section className={`card hero-card ${isGrowth ? 'is-growth' : ''}`} aria-label="R3与A3正式策略及F5与F3防守升级版持仓与信号">
       <div className="hero-top" style={{ marginBottom: 14 }}>
         <div className="signal-badge-wrap">
           <span className="eyebrow">
-            成长100 × 价值100 · 双正式策略实时持仓（{isEtfView ? '场内实盘口径 · 默认' : '全收益指数口径 · 14年研究基准'}）
+            成长100 × 价值100 · 正式策略与防守升级版实时持仓（{isEtfView ? '场内实盘口径 · 默认' : '全收益指数口径 · 14年研究基准'}）
           </span>
         </div>
         <div className="hero-meta-grid">
@@ -451,7 +453,7 @@ export function HeroSignalCard({
         </div>
       </div>
 
-      <div className="gv-daily-strip tabular" aria-label="四套策略今日涨跌">
+      <div className="gv-daily-strip tabular" aria-label={`${dailyStripItems.length}套策略今日涨跌`}>
         <span className="gv-daily-label">今日涨跌</span>
         {dailyStripItems.map((item) => (
           <div key={item.stratKey} className="gv-daily-chip">

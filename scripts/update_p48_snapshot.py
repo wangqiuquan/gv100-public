@@ -163,6 +163,9 @@ STRATEGY_CONFIGS: dict[str, dict[str, Any]] = {
     "P48_STD_CASH": {"group": "standard", "initial_capital": 1_000_000.0, "max_slots": 8, "min_commission": 5.0, "is_relay": False, "cash_baseline_id": "P48_STD_CASH"},
 }
 
+MAX_EXT_FIN_PAGES = 15
+MAX_DIV_PAGES = 20
+
 EM_EXT_FIN_URL = (
     "https://datacenter-web.eastmoney.com/api/data/v1/get"
     "?reportName=RPT_LICO_FN_CPD"
@@ -173,22 +176,30 @@ EM_DIV_URL = (
     "https://datacenter-web.eastmoney.com/api/data/v1/get"
     "?reportName=RPT_SHAREBONUS_DET"
     "&columns=SECURITY_CODE,EX_DIVIDEND_DATE,PRETAX_BONUS_RMB"
+    "&filter=(EX_DIVIDEND_DATE<='{max_date}')"
     "&pageNumber={page}&pageSize=500&sortColumns=EX_DIVIDEND_DATE,SECURITY_CODE&sortTypes=-1,1"
 )
 
 
-def _fetch_incremental_ext_financials(ext_df: pd.DataFrame, last_ext_fin_date: str) -> tuple[pd.DataFrame, str]:
+def _fetch_incremental_ext_financials(
+    ext_df: pd.DataFrame,
+    last_ext_fin_date: str,
+    *,
+    max_pages: int = MAX_EXT_FIN_PAGES,
+) -> tuple[pd.DataFrame, str]:
     headers = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64)"}
     sym_set = set(ext_df["symbol"].astype(str))
     updates: dict[str, dict[str, Any]] = {}
     max_dt = last_ext_fin_date
+    reached_end = False
     try:
         with httpx.Client(timeout=12.0, headers=headers) as client:
-            for page in range(1, 5):
+            for page in range(1, max_pages + 1):
                 r = client.get(EM_EXT_FIN_URL.format(page=page))
                 r.raise_for_status()
                 rows = ((r.json().get("result") or {}).get("data")) or []
                 if not rows:
+                    reached_end = True
                     break
                 stop_early = False
                 for row in rows:
@@ -219,13 +230,21 @@ def _fetch_incremental_ext_financials(ext_df: pd.DataFrame, last_ext_fin_date: s
                             "ocf_to_np": ocf_to_np,
                         }
                 if stop_early:
+                    reached_end = True
                     break
                 time.sleep(0.12)
     except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError) as exc:
         print(f"[update_p48] WARN: incremental ext financials skipped ({exc})", flush=True)
         return ext_df, last_ext_fin_date
+    next_ext_fin_date = max_dt if reached_end else last_ext_fin_date
+    if not reached_end:
+        print(
+            f"[update_p48] WARN: ext financials pagination hit cap ({max_pages} pages) before reaching "
+            f"{last_ext_fin_date}; keeping last_ext_fin_date={last_ext_fin_date} to avoid skipping filings.",
+            flush=True,
+        )
     if not updates:
-        return ext_df, max_dt
+        return ext_df, next_ext_fin_date
     out = ext_df.copy()
     for idx, r in out.iterrows():
         u = updates.get(str(r["symbol"]))
@@ -236,27 +255,49 @@ def _fetch_incremental_ext_financials(ext_df: pd.DataFrame, last_ext_fin_date: s
             out.at[idx, "yoy_rev"] = round(u["yoy_rev"], 4)
         if math.isfinite(u["ocf_to_np"]):
             out.at[idx, "ocf_to_np"] = round(u["ocf_to_np"], 4)
-    print(f"[update_p48] Updated {len(updates)} ext financial records through {max_dt}", flush=True)
-    return out, max_dt
+    print(f"[update_p48] Updated {len(updates)} ext financial records through {max_dt} (watermark={next_ext_fin_date})", flush=True)
+    return out, next_ext_fin_date
 
 
 def _fetch_incremental_dividends(
     ext_df: pd.DataFrame,
     last_div_date: str,
     max_allowed_date: str,
+    *,
+    events_path: Path | None = None,
+    max_pages: int = MAX_DIV_PAGES,
 ) -> tuple[pd.DataFrame, str]:
+    """Fetch incremental ex-div payouts with rolling 365-day TTM expiry and safe pagination."""
+    from datetime import timedelta
+
     headers = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64)"}
     sym_set = set(ext_df["symbol"].astype(str))
-    add_bonus: dict[str, float] = {}
-    latest_by_sym: dict[str, str] = {}
+    cutoff_str = (date.fromisoformat(max_allowed_date) - timedelta(days=365)).isoformat()
+
+    events_by_sym: dict[str, list[list[Any]]] = {}
+    if events_path is not None and events_path.is_file():
+        try:
+            raw_ev = json.loads(events_path.read_text(encoding="utf-8"))
+            if isinstance(raw_ev, dict):
+                events_by_sym = {
+                    str(k): [[str(p[0]), float(p[1])] for p in v if isinstance(p, (list, tuple)) and len(p) >= 2]
+                    for k, v in raw_ev.items()
+                    if isinstance(v, list)
+                }
+        except (OSError, ValueError, TypeError) as exc:
+            print(f"[update_p48] WARN: failed to load dividend events sidecar ({exc})", flush=True)
+
+    new_events: dict[str, list[tuple[str, float]]] = {}
     max_dt = last_div_date
+    reached_end = False
     try:
         with httpx.Client(timeout=12.0, headers=headers) as client:
-            for page in range(1, 4):
-                r = client.get(EM_DIV_URL.format(page=page))
+            for page in range(1, max_pages + 1):
+                r = client.get(EM_DIV_URL.format(page=page, max_date=max_allowed_date))
                 r.raise_for_status()
                 rows = ((r.json().get("result") or {}).get("data")) or []
                 if not rows:
+                    reached_end = True
                     break
                 stop_early = False
                 for row in rows:
@@ -275,26 +316,81 @@ def _fetch_incremental_dividends(
                         continue
                     bf = float(bonus)
                     if bf > 0:
-                        add_bonus[sym] = add_bonus.get(sym, 0.0) + bf
-                        latest_by_sym[sym] = max(latest_by_sym.get(sym, exd), exd)
+                        new_events.setdefault(sym, []).append((exd, bf))
                         max_dt = max(max_dt, exd)
                 if stop_early:
+                    reached_end = True
                     break
                 time.sleep(0.12)
     except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError) as exc:
         print(f"[update_p48] WARN: incremental dividends skipped ({exc})", flush=True)
         return ext_df, last_div_date
-    if not add_bonus:
-        return ext_df, max_dt
+
+    next_div_date = max_dt if reached_end else last_div_date
+    if not reached_end:
+        print(
+            f"[update_p48] WARN: dividend pagination hit cap ({max_pages} pages) before reaching "
+            f"{last_div_date}; keeping last_div_date={last_div_date} to avoid skipping payouts.",
+            flush=True,
+        )
+
     out = ext_df.copy()
+    expired_cnt = 0
+    updated_cnt = 0
     for idx, r in out.iterrows():
         sym = str(r["symbol"])
-        if sym in add_bonus:
-            cur_b = float(r["ttm_bonus_per10"]) if pd.notna(r["ttm_bonus_per10"]) else 0.0
-            out.at[idx, "ttm_bonus_per10"] = round(cur_b + add_bonus[sym], 4)
-            out.at[idx, "last_div_date"] = latest_by_sym[sym]
-    print(f"[update_p48] Added {len(add_bonus)} new ex-dividend payouts through {max_dt}", flush=True)
-    return out, max_dt
+        cur_b = float(r["ttm_bonus_per10"]) if pd.notna(r["ttm_bonus_per10"]) else 0.0
+        cur_d = str(r["last_div_date"])[:10] if pd.notna(r["last_div_date"]) and str(r["last_div_date"]) else ""
+        if sym in events_by_sym:
+            ev_map: dict[tuple[str, float], list[Any]] = {
+                (str(d), round(float(b), 6)): [str(d), float(b)] for d, b in events_by_sym[sym] if str(d)
+            }
+        elif cur_b > 0 and len(cur_d) == 10:
+            # Backward-compatible seed for legacy parquet rows without a sidecar history.
+            ev_map = {(cur_d, round(cur_b, 6)): [cur_d, cur_b]}
+        else:
+            ev_map = {}
+
+        had_new = sym in new_events
+        if had_new:
+            for exd, bf in new_events[sym]:
+                ev_map[(exd, round(bf, 6))] = [exd, bf]
+
+        active_evs = sorted(
+            (ev for ev in ev_map.values() if cutoff_str < ev[0] <= max_allowed_date),
+            key=lambda x: x[0],
+        )
+        if active_evs or had_new or sym in events_by_sym:
+            events_by_sym[sym] = active_evs
+        elif cur_d and cur_d <= cutoff_str:
+            events_by_sym.pop(sym, None)
+
+        if had_new or sym in events_by_sym or (cur_b > 0 and cur_d and cur_d <= cutoff_str):
+            new_ttm = round(sum(ev[1] for ev in active_evs), 4)
+            if abs(new_ttm - cur_b) > 1e-6:
+                if new_ttm < cur_b:
+                    expired_cnt += 1
+                out.at[idx, "ttm_bonus_per10"] = new_ttm
+            if active_evs:
+                latest_active_d = max(ev[0] for ev in active_evs)
+                if latest_active_d > cur_d or had_new:
+                    out.at[idx, "last_div_date"] = latest_active_d
+            if had_new:
+                updated_cnt += 1
+
+    if events_path is not None and (updated_cnt > 0 or expired_cnt > 0 or not events_path.is_file()):
+        events_path.parent.mkdir(parents=True, exist_ok=True)
+        ev_tmp = events_path.with_suffix(".json.tmp")
+        ev_tmp.write_text(json.dumps(events_by_sym, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        ev_tmp.replace(events_path)
+
+    if updated_cnt or expired_cnt:
+        print(
+            f"[update_p48] Dividends updated={updated_cnt}, expired={expired_cnt} "
+            f"(window=({cutoff_str}, {max_allowed_date}], watermark={next_div_date})",
+            flush=True,
+        )
+    return out, next_div_date
 
 
 def _step_forward_day(
@@ -610,9 +706,10 @@ def _step_forward_day(
             cur_camp = None
 
         # 1b. Execute queued ETF target transitions
+        # Guard defensive ETF entry (`bool(etf_target)`) so it waits until stuck stock sells clear.
         etf_target = st.get("queued_etf_target_next")
-        st["queued_etf_target_next"] = None
-        if etf_target is not None:
+        if etf_target is not None and (not etf_target or not held):
+            st["queued_etf_target_next"] = None
             open_etf_v = sum(
                 q * (etf_aligned[s][day_str]["open"] if (s in etf_aligned and day_str in etf_aligned[s]) else etf_mark.get(s, 0.0))
                 for s, q in etf_held.items()
@@ -827,8 +924,7 @@ def _step_forward_day(
         # 5. Idle defensive ETF sleeve scheduling
         if w_tgt:
             if entering or len(st.get("queued_buy_next", [])) > 0:
-                if etf_held:
-                    st["queued_etf_target_next"] = {}
+                st["queued_etf_target_next"] = {} if etf_held else None
             elif len(held) == 0:
                 need = not etf_held or set(etf_held) != set(w_tgt) or any(
                     abs((etf_held.get(s, 0) * etf_mark.get(s, 0.0) / nav) - w) >= DRIFT_THRESHOLD
@@ -1068,6 +1164,7 @@ def main() -> None:
         ext_df,
         str(state.get("last_div_date", "2026-12-07")),
         max_allowed_date=latest_date_str,
+        events_path=DATA_DIR / "p48_dividend_events.json",
     )
     state["last_ext_fin_date"] = new_ext_fin
     state["last_div_date"] = new_div_dt

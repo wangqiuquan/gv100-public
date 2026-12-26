@@ -178,11 +178,17 @@ def test_workflows_porcelain_rebase_and_env_hygiene() -> None:
         assert "git status --porcelain" in txt, f"{name} must detect untracked files with git status --porcelain"
         assert "git pull --rebase origin main || true" not in txt, f"{name} must not swallow rebase failures"
         assert "git rebase --abort" in txt, f"{name} must abort cleanly on rebase conflict"
+        assert "for attempt in 1 2 3" in txt, f"{name} must retry git push up to 3 times"
 
     for name, txt in (("daily-m3-update", m3_wf), ("daily-update", etf_wf)):
         assert "actions: write" in txt, f"{name} needs actions: write to dispatch deploy-pages.yml"
         assert "gh workflow run deploy-pages.yml" in txt, f"{name} should dispatch Pages deploy before notify"
+        assert "headSha" in txt, f"{name} must match deploy-pages run by headSha"
 
+    assert 'cron: "35 8 * * 1-5"' in etf_wf, "daily-update.yml must run after daily-m3-update.yml (16:23 CST)"
+    assert "vars.M3_NOTIFY_MODE" not in etf_wf, "ETF_NOTIFY_MODE must not inherit vars.M3_NOTIFY_MODE"
+    assert "mainboard_notify_state.json" in m3_wf
+    assert "m3_notify_state.json" not in m3_wf
     assert "FEISHU_RECEIVE_ID_TYPE" in auc_wf
     assert "M3_NOTIFY_MODE" in auc_wf
     assert "workflow_run:" not in dep_wf, "deploy-pages.yml must not double-deploy via workflow_run"
@@ -258,3 +264,102 @@ def test_p63_and_p61_badges_timeless_and_stop_ratio_consistent() -> None:
             assert "9/9" not in badge, f"stale hardcoded 9/9 badge: {badge}"
             assert "Ref +" not in badge, f"stale hardcoded Ref % badge: {badge}"
         assert 0.0 < mod.P63_STOP_PCT < 1.0 if hasattr(mod, "P63_STOP_PCT") else 0.0 < mod.P61_STOP_PCT < 1.0
+
+
+def test_notify_mainboard_all_m3_overflow_mixed_dates_and_dedup(tmp_path: Path) -> None:
+    sells_7 = [{"code": f"60000{i}", "name": f"卖股{i}", "reason_zh": "止损"} for i in range(7)]
+    buys_6 = [{"code": f"00000{i}", "name": f"买股{i}", "close": 12.3} for i in range(6)]
+    m3_sig = {
+        "signal_id": "M3_2026-12-25_A",
+        "latest_trade_date": "2026-12-25",
+        "has_trade_action": True,
+        "breadth": {"pct_above_ma20_100": 9.5},
+        "queued_sells": sells_7,
+        "queued_buys": buys_6,
+    }
+    p48_stale = {"signal_id": "P48_OLD", "latest_trade_date": "2026-12-24", "has_trade_action": False}
+    unified = notify_mainboard_all.build_unified_mainboard_signal(
+        p63_sig={"signal_id": "P63_A", "latest_trade_date": "2026-12-25", "has_trade_action": False},
+        p61_sig={"signal_id": "P61_A", "latest_trade_date": "2026-12-25", "has_trade_action": False},
+        p59_sig={"signal_id": "P59_A", "latest_trade_date": "2026-12-25", "has_trade_action": False},
+        p48_sig=p48_stale,
+        m3_sig=m3_sig,
+    )
+    md = unified["summary_markdown"]
+    assert "…其余 3 笔卖出（共 7 笔）见看板" in md
+    assert "…其余 2 笔买入（共 6 笔）见看板" in md
+    assert unified["all_dates_aligned"] is False
+    assert unified["stale_families"] == ["P48"]
+    assert "数据日期不一致" in md
+    assert "滞后:2026-12-24" in md
+
+    calls: list[dict[str, Any]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls.append(json.loads(req.content.decode("utf-8")))
+        return httpx.Response(200, json={"code": 0})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    state_file = tmp_path / "mainboard_notify_state.json"
+    env = {"SERVERCHAN_SENDKEY": "SCT_TEST"}
+    quiet = datetime(2026, 12, 25, 23, 15, tzinfo=BEIJING_TZ)
+    day = datetime(2026, 12, 25, 16, 40, tzinfo=BEIJING_TZ)
+
+    rq = notify_mainboard_all.dispatch_mainboard_notifications(
+        unified, state_path=state_file, env=env, now_bj=quiet, client=client
+    )
+    assert rq["skip_reason"] == "quiet_hours" and rq["sent"] == []
+
+    r1 = notify_mainboard_all.dispatch_mainboard_notifications(
+        unified, state_path=state_file, env=env, now_bj=day, client=client
+    )
+    assert r1["sent"] == ["serverchan"]
+
+    # Non-action signal_id drift on same date -> skipped!
+    drift = dict(unified, signal_id="MBALL_2026-12-25_DRIFTED")
+    r2 = notify_mainboard_all.dispatch_mainboard_notifications(
+        drift, state_path=state_file, env=env, now_bj=day, client=client
+    )
+    assert r2["sent"] == [] and r2["skipped"] == ["serverchan"]
+
+    # New trade action on same date -> allowed!
+    new_act = dict(unified, signal_id="MBALL_2026-12-25_NEWACT", action_keys=unified["action_keys"] + ["P63:P63_BUY"])
+    r3 = notify_mainboard_all.dispatch_mainboard_notifications(
+        new_act, state_path=state_file, env=env, now_bj=day, client=client
+    )
+    assert r3["sent"] == ["serverchan"]
+
+    # Stale trade_date -> blocked!
+    older = dict(unified, latest_trade_date="2026-12-24", signal_id="MBALL_2026-12-24_OLD")
+    r4 = notify_mainboard_all.dispatch_mainboard_notifications(
+        older, state_path=state_file, env=env, now_bj=day, client=client
+    )
+    assert r4["sent"] == [] and r4["skipped"] == ["serverchan"]
+    assert len(calls) == 2
+
+
+def test_wecom_markdown_truncation_cap() -> None:
+    import notify_m3_signal
+
+    heavy_line = "- **调仓** `159259` 成长100ETF 买入 100% → 0% 价格 ¥1.2345"
+    heavy_md = "\n".join(heavy_line for _ in range(120))
+    assert len(heavy_md.encode("utf-8")) > 4096
+    truncated = notify_m3_signal._truncate_wecom_markdown(heavy_md)
+    assert len(truncated.encode("utf-8")) <= 3950
+    assert "打开看板" in truncated
+
+    captured: dict[str, Any] = {}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        captured.update(json.loads(req.content.decode("utf-8")))
+        return httpx.Response(200, json={"errcode": 0})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        ok, _ = notify_m3_signal._send_channel(
+            client,
+            "wecom",
+            {"summary_title": "测试", "summary_markdown": heavy_md},
+            env={"WECOM_WEBHOOK_URL": "https://qyapi.weixin.qq.com/mock"},
+        )
+    assert ok is True
+    assert len(captured["markdown"]["content"].encode("utf-8")) <= 3950

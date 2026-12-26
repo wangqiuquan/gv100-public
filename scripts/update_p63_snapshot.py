@@ -349,7 +349,12 @@ def _step_forward_day(
         for pos in held:
             sym = str(pos["symbol"])
             reason = q_sells.get(sym)
-            if not reason or sym not in last_bar.index or str(last_bar.at[sym, "trade_date"]) != day_str:
+            if (
+                not reason
+                or sym not in last_bar.index
+                or str(last_bar.at[sym, "trade_date"]) != day_str
+                or not (float(last_bar.at[sym, "volume"]) > 0.0)
+            ):
                 new_held.append(pos)
                 continue
             if _bar_is_limit_move(last_bar, prev_bar, sym, direction="down"):
@@ -398,7 +403,8 @@ def _step_forward_day(
         held = new_held
 
         # 1b. Execute queued defensive ETF transitions at open
-        if q_etf is not None and w_tgt:
+        # Guard defensive ETF entry (`bool(q_etf)`) so it waits until stuck stock sells clear.
+        if q_etf is not None and w_tgt and (not q_etf or not held):
             open_etf_val = sum(
                 int(info["shares"]) * float(etf_map.get(s, {}).get(day_str, {}).get("open") or info.get("last_mark") or 0.0)
                 for s, info in etf_held.items()
@@ -458,7 +464,11 @@ def _step_forward_day(
             sym = str(qb["symbol"])
             if sym in held_syms or len(held) >= max_slots:
                 continue
-            if sym not in last_bar.index or str(last_bar.at[sym, "trade_date"]) != day_str:
+            if (
+                sym not in last_bar.index
+                or str(last_bar.at[sym, "trade_date"]) != day_str
+                or not (float(last_bar.at[sym, "volume"]) > 0.0)
+            ):
                 continue
             if _bar_is_limit_move(last_bar, prev_bar, sym, direction="up"):
                 continue
