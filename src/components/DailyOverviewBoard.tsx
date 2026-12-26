@@ -873,18 +873,28 @@ export function DailyOverviewBoard({
         )}
 
         <div className="table-scroll-hint">← 左右滑动查看完整收益列（首列策略名已固定） →</div>
-        <div className="table-scroll-wrap sticky-first">
+        <div className="table-scroll-wrap sticky-first" role="region" aria-label="全部策略涨跌总览表" tabIndex={0}>
           <table className="data-table overview-table">
             <thead>
               <tr>
                 <th className="overview-sticky-name">策略名称</th>
                 <th>分组</th>
-                <th className="num sortable-th" onClick={() => handleSort('d1')}>今日涨跌{sortArrow('d1')}</th>
-                <th className="num sortable-th" onClick={() => handleSort('m1')}>近1月{sortArrow('m1')}</th>
-                <th className="num sortable-th" onClick={() => handleSort('m3')}>近3月{sortArrow('m3')}</th>
-                <th className="num sortable-th" onClick={() => handleSort('y1')}>近1年{sortArrow('y1')}</th>
-                <th className="num sortable-th" onClick={() => handleSort('all')}>成立以来{sortArrow('all')}</th>
-                <th className="num sortable-th" onClick={() => handleSort('mdd')}>最大回撤{sortArrow('mdd')}</th>
+                {SORT_OPTIONS.map((opt) => (
+                  <th
+                    key={opt.key}
+                    className="num sortable-th"
+                    aria-sort={sortKey === opt.key ? (sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}
+                  >
+                    <button
+                      type="button"
+                      className="sort-th-btn"
+                      onClick={() => handleSort(opt.key)}
+                    >
+                      {opt.key === 'd1' ? '今日涨跌' : opt.label}
+                      <span aria-hidden="true">{sortArrow(opt.key)}</span>
+                    </button>
+                  </th>
+                ))}
                 <th>当前持仓 / 状态</th>
                 <th aria-hidden="true" style={{ width: 24 }} />
               </tr>

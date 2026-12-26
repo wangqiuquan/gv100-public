@@ -158,6 +158,7 @@ jobs:
           echo "::warning::Timed out waiting for deploy-pages.yml; proceeding with notification."
 
       - name: Send ETF daily notifications (if secrets configured)
+        id: send_notify
         continue-on-error: true
         env:
           ETF_NOTIFY_MODE: ${{ github.event.inputs.notify_mode || vars.ETF_NOTIFY_MODE || 'daily' }}
@@ -180,6 +181,10 @@ jobs:
           else
             python scripts/notify_etf_daily.py --mode "$ETF_NOTIFY_MODE" --chart-version "$CHART_VER"
           fi
+
+      - name: Warn if ETF notification failed
+        if: steps.send_notify.outcome == 'failure'
+        run: echo "::warning::Notification step failed (check secrets/channel keys); state commit skipped if unchanged."
 
       - name: Commit updated ETF notify state if changed
         run: |

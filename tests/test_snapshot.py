@@ -921,14 +921,18 @@ def test_can_append_ths_snapshot_and_fetch_tencent_end_filter() -> None:
 
 
 def test_build_spot_prices_includes_511220_smallcap_bond() -> None:
-    assert "USHJ511220" in update_snapshot.FOCUS_CN_SECIDS
-    assert update_snapshot.FOCUS_CN_SECIDS["USHJ511220"] == "1.511220"
+    assert "USHJ511220" not in update_snapshot.FOCUS_CN_SECIDS
+    assert "USHJ511220" in update_snapshot.SPOT_ONLY_CN_SECIDS
+    assert update_snapshot.SPOT_ONLY_CN_SECIDS["USHJ511220"] == "1.511220"
     assert update_snapshot.ETF_NAMES["USHJ511220"] == "城投债ETF"
     cn_unadj = {
         "USHJ511010": pd.DataFrame({"trade_date": ["2026-12-25"], "close": [140.70]}),
         "USHJ511220": pd.DataFrame({"trade_date": ["2026-12-25"], "close": [10.12]}),
     }
-    spot = build_spot_prices(cn_unadj, {}, {})
+    cn_adj = {
+        "USHJ511010": pd.DataFrame({"trade_date": ["2026-12-25"], "close": [140.70]}),
+    }
+    spot = build_spot_prices(cn_unadj, cn_adj, {})
     assert spot["USHJ511220"] == {
         "symbol": "USHJ511220",
         "code": "511220",
@@ -940,4 +944,9 @@ def test_build_spot_prices_includes_511220_smallcap_bond() -> None:
         "market": "CN",
     }
     assert spot["USHJ511010"]["close"] == 140.70
+
+    # Missing spot-only symbol is skipped cleanly without raising
+    spot_missing = build_spot_prices({"USHJ511010": cn_unadj["USHJ511010"]}, cn_adj, {})
+    assert "USHJ511220" not in spot_missing
+    assert "USHJ511010" in spot_missing
 

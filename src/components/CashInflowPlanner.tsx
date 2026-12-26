@@ -497,7 +497,7 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId,
           {canUseSmallCapBond && useSmallCapBond && (
             <div className="tip-banner info">
               <strong>已启用小资金债基替代（511010 → 511220）：</strong>
-              计算目标中的国债ETF(511010，约 ¥{Math.round(bond511010LotCost).toLocaleString('zh-CN')}/手)已按 1:1 权重映射为城投债ETF(511220，约 ¥{Math.round(bond511220LotCost).toLocaleString('zh-CN')}/手)；已有 511010 持仓不会被改写。注：511220 为中短久期信用债，不等价于主权国债，小资金建议确认券商免五。
+              计算目标中的国债ETF(511010，约 ¥{Math.round(bond511010LotCost).toLocaleString('zh-CN')}/手)已按 1:1 权重映射为城投债ETF(511220，约 ¥{Math.round(bond511220LotCost).toLocaleString('zh-CN')}/手)；只买不卖模式下保留已有 511010 并将其市值计入债券仓位（不重复加买）；全额再平衡模式下会将已有 511010 卖出并统一换为 511220。注：511220 为中短久期信用债，不等价于主权国债，小资金建议确认券商免五。
             </div>
           )}
           {canUseSmallCapBond && !useSmallCapBond && bond511010Unaffordable && (

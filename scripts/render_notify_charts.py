@@ -1287,16 +1287,30 @@ def render_etf_daily_card(
         ymin, ymax = min(finite_y), max(finite_y)
         pad = max(1.6, (ymax - ymin) * 0.14)
         ax_line.set_ylim(ymin - pad, ymax + pad)
-        endpoints.sort(key=lambda t: t[0])
+        y_lo = ymin - pad * 0.85
+        y_hi = ymax + pad * 0.85
+        valid_eps = [(val, nm, col) for val, nm, col in endpoints if math.isfinite(val)]
+        valid_eps.sort(key=lambda t: t[0])
         min_gap = (ymax - ymin + 2 * pad) * 0.12
-        placed_y: list[float] = []
-        for val, nm, col in endpoints:
-            if not math.isfinite(val):
-                continue
-            y_lbl = val
-            if placed_y and y_lbl - placed_y[-1] < min_gap:
-                y_lbl = placed_y[-1] + min_gap
-            placed_y.append(y_lbl)
+        if len(valid_eps) > 1:
+            min_gap = min(min_gap, (y_hi - y_lo) / (len(valid_eps) - 1))
+        placed_y = [max(y_lo, min(y_hi, val)) for val, _, _ in valid_eps]
+        # Pass 1: bottom-up spread
+        for i in range(1, len(placed_y)):
+            if placed_y[i] - placed_y[i - 1] < min_gap:
+                placed_y[i] = placed_y[i - 1] + min_gap
+        # Pass 2: top-down pull back inside [y_lo, y_hi]
+        if placed_y:
+            placed_y[-1] = min(placed_y[-1], y_hi)
+            for i in range(len(placed_y) - 2, -1, -1):
+                if placed_y[i + 1] - placed_y[i] < min_gap:
+                    placed_y[i] = placed_y[i + 1] - min_gap
+            if placed_y[0] < y_lo:
+                placed_y[0] = y_lo
+                for i in range(1, len(placed_y)):
+                    if placed_y[i] - placed_y[i - 1] < min_gap:
+                        placed_y[i] = min(y_hi, placed_y[i - 1] + min_gap)
+        for y_lbl, (val, nm, col) in zip(placed_y, valid_eps, strict=True):
             ax_line.text(
                 1.028,
                 y_lbl,
@@ -1874,7 +1888,7 @@ def render_p48_daily_card(snapshot: dict[str, Any], out_path: Path = P48_CARD_PA
         ax_c.scatter([m_dates[-1]], [b60_vals[-1]], color=COLOR_DOWN, s=38, edgecolor=BG_CARD, linewidth=1.3, zorder=5)
         ax_c.legend(loc="upper left", frameon=True, facecolor=BG_CARD, edgecolor=BORDER, prop=_fp(size=7.0), ncol=2)
 
-    ax_c.set_ylim(0, 100)
+    ax_c.set_ylim(0, 108)
     ax_c.set_yticks([0, 12, 40, 60, 80, 100])
     ax_c.yaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{int(v)}%"))
     ax_c.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=4, maxticks=6))

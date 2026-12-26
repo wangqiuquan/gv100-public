@@ -683,7 +683,7 @@ def _step_forward_day(
                     )
                     ratio = (fac / entry_fac) if entry_fac > 0 else 1.0
                     pos["current_px"] = round(cl * ratio, 4)
-            pos["hold_days"] = int(pos["hold_days"]) + 1
+            pos["hold_days"] = int(pos["hold_days"]) + 1  # matches phase61/engine.py & idle_sim.py (entry bar counts as day 1)
             mv_eq += int(pos["shares"]) * float(pos["current_px"])
 
         mv_etf = 0.0
@@ -1083,6 +1083,22 @@ def main() -> None:
     name_map = dict(zip(fund_df["symbol"].astype(str), fund_df["name"].astype(str), strict=False))
     all_bar_dates = sorted(bars_df["trade_date"].unique())
     latest_date_str = max(all_bar_dates).isoformat()
+
+    if "last_sue_pub_date" in sue_df.columns and not sue_df.empty:
+        valid_pub = sue_df["last_sue_pub_date"].dropna().astype(str).str.slice(0, 10)
+        valid_pub = valid_pub[valid_pub.str.len() == 10]
+        if not valid_pub.empty:
+            last_sue_pub = valid_pub.max()
+            try:
+                stale_days = (date.fromisoformat(latest_date_str) - date.fromisoformat(last_sue_pub)).days
+                if stale_days > 200:
+                    print(
+                        f"[update_p61] WARN: p61_sue_ext.parquet last_sue_pub_date ({last_sue_pub}) "
+                        f"is >200 days behind latest_trade_date ({latest_date_str}; gap={stale_days}d)",
+                        flush=True,
+                    )
+            except ValueError:
+                pass
 
     raw_etf = _fetch_etf_series(latest_date_str)
     etf_latest_prices = _fetch_etf_raw_latest(latest_date_str)

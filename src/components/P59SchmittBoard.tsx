@@ -158,6 +158,7 @@ export function P59SchmittBoard({ data, klines, initialStrategyId }: Props) {
       : null;
 
   const visibleTrades = useMemo(() => [...strat.trades].reverse(), [strat.trades]);
+  const hasKlineFor = (key?: string) => Boolean(klines && key && klines[key] && klines[key].length > 0);
 
   const activeEntry = useMemo<{ key: string; marker: KlineTradeMarker } | null>(() => {
     if (selectedKlineKey) {
@@ -245,7 +246,7 @@ export function P59SchmittBoard({ data, klines, initialStrategyId }: Props) {
       };
     }
     if (visibleTrades.length > 0) {
-      const tr = visibleTrades[0];
+      const tr = visibleTrades.find((x) => hasKlineFor(x.kline_key)) || visibleTrades[0];
       return {
         key: tr.kline_key,
         marker: {
@@ -714,17 +715,20 @@ export function P59SchmittBoard({ data, klines, initialStrategyId }: Props) {
                 <tbody className="tabular">
                   {strat.action.queued_buys.map((q) => {
                     const kk = `${q.symbol}|${data.meta.latest_trade_date}|CAND`;
+                    const hasKline = hasKlineFor(kk);
                     return (
                       <tr
                         key={kk}
-                        className={activeKlineKey === kk ? 'm3-row-selected' : ''}
-                        onClick={() => setSelectedKlineKey(kk)}
+                        className={!hasKline ? 'm3-row-no-kline' : activeKlineKey === kk ? 'm3-row-selected' : ''}
+                        onClick={hasKline ? () => setSelectedKlineKey(kk) : undefined}
+                        title={hasKline ? undefined : '暂无缓存 K 线数据，仅保留文字记录'}
                       >
                         <td>
                           <span className="leg-tag is-buy">明日买入</span>
                         </td>
                         <td>
                           <strong>{q.name}</strong> <span className="muted">{q.symbol.slice(3)}</span>
+                          {!hasKline && <span className="kline-record-pill">仅记录</span>}
                         </td>
                         <td>{q.signal_date}</td>
                         <td>昨收 ¥{q.close.toFixed(2)}</td>
@@ -738,17 +742,21 @@ export function P59SchmittBoard({ data, klines, initialStrategyId }: Props) {
                       </tr>
                     );
                   })}
-                  {strat.held_stocks.map((h) => (
+                  {strat.held_stocks.map((h) => {
+                    const hasKline = hasKlineFor(h.kline_key);
+                    return (
                     <tr
                       key={h.kline_key}
-                      className={activeKlineKey === h.kline_key ? 'm3-row-selected' : ''}
-                      onClick={() => setSelectedKlineKey(h.kline_key)}
+                      className={!hasKline ? 'm3-row-no-kline' : activeKlineKey === h.kline_key ? 'm3-row-selected' : ''}
+                      onClick={hasKline ? () => setSelectedKlineKey(h.kline_key) : undefined}
+                      title={hasKline ? undefined : '暂无缓存 K 线数据，仅保留文字记录'}
                     >
                       <td>
                         <span className="leg-tag is-hold">持仓中</span>
                       </td>
                       <td>
                         <strong>{h.name}</strong> <span className="muted">{h.symbol.slice(3)}</span>
+                        {!hasKline && <span className="kline-record-pill">仅记录</span>}
                       </td>
                       <td>{h.entry_date}</td>
                       <td>
@@ -768,7 +776,8 @@ export function P59SchmittBoard({ data, klines, initialStrategyId }: Props) {
                         <GuardrailBadges guardrail={data.stock_guardrails?.[h.symbol]} compact />
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             )
@@ -786,14 +795,18 @@ export function P59SchmittBoard({ data, klines, initialStrategyId }: Props) {
                 </tr>
               </thead>
               <tbody className="tabular">
-                {visibleTrades.slice(0, 60).map((t) => (
+                {visibleTrades.slice(0, 60).map((t) => {
+                  const hasKline = hasKlineFor(t.kline_key);
+                  return (
                   <tr
                     key={t.kline_key}
-                    className={activeKlineKey === t.kline_key ? 'm3-row-selected' : ''}
-                    onClick={() => setSelectedKlineKey(t.kline_key)}
+                    className={!hasKline ? 'm3-row-no-kline' : activeKlineKey === t.kline_key ? 'm3-row-selected' : ''}
+                    onClick={hasKline ? () => setSelectedKlineKey(t.kline_key) : undefined}
+                    title={hasKline ? undefined : '暂无缓存 K 线数据，仅保留文字记录'}
                   >
                     <td>
                       <strong>{t.name}</strong> <span className="muted">{t.symbol.slice(3)}</span>
+                      {!hasKline && <span className="kline-record-pill">仅记录</span>}
                     </td>
                     <td>{t.entry_date}</td>
                     <td>{t.exit_date}</td>
@@ -806,7 +819,8 @@ export function P59SchmittBoard({ data, klines, initialStrategyId }: Props) {
                     </td>
                     <td>{REASON_SHORT[t.reason] || t.reason}</td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           )}

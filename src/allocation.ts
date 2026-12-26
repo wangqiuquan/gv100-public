@@ -539,8 +539,15 @@ export function computeInflowPlan(params: {
     let remainingCash = investableCashCny;
     const validTargetWeight = targetMetas.reduce((a, m) => a + m.targetWeight, 0);
     const targetPortfolioBase = Math.max(0, totalBeforeCny - feeBufferCny);
+    const existing511010Meta = substituteBond511220
+      ? metas.find((m) => m.symbol === BOND_ORIGINAL_SYMBOL && m.isNonTarget && !m.priceMissing && m.priceCny > 0)
+      : undefined;
+    const creditedBondValue = (symbol: string) =>
+      symbol === BOND_SMALLCAP_SYMBOL && existing511010Meta
+        ? (currentSharesMap[BOND_ORIGINAL_SYMBOL] ?? 0) * existing511010Meta.priceCny
+        : 0;
     const deficits = targetMetas.map((m) => {
-      const curVal = currentSharesMap[m.symbol] * m.priceCny;
+      const curVal = currentSharesMap[m.symbol] * m.priceCny + creditedBondValue(m.symbol);
       return Math.max(0, targetPortfolioBase * m.targetWeight - curVal);
     });
     const totalDeficit = deficits.reduce((a, b) => a + b, 0);
@@ -570,7 +577,8 @@ export function computeInflowPlan(params: {
       for (const m of targetMetas) {
         const lotCost = m.priceCny * m.lotSize;
         if (lotCost <= 0 || lotCost > remainingCash + 1e-6) continue;
-        const projectedVal = (currentSharesMap[m.symbol] + deltaSharesMap[m.symbol]) * m.priceCny;
+        const projectedVal =
+          (currentSharesMap[m.symbol] + deltaSharesMap[m.symbol]) * m.priceCny + creditedBondValue(m.symbol);
         const gap = targetPortfolioBase * m.targetWeight - projectedVal;
         if (gap <= lotCost / 2) continue;
         if (!best || gap > best.gap) {

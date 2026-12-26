@@ -127,7 +127,6 @@ FOCUS_CN_SECIDS: dict[str, str] = {
     "USHJ510050": "1.510050",
     "USHJ510300": "1.510300",
     "USHJ511010": "1.511010",
-    "USHJ511220": "1.511220",
     "USHJ512400": "1.512400",
     "USHJ512480": "1.512480",
     "USHJ512660": "1.512660",
@@ -144,6 +143,10 @@ FOCUS_CN_SECIDS: dict[str, str] = {
     "USZJ159928": "0.159928",
     "USZJ159949": "0.159949",
     "USZJ159985": "0.159985",
+}
+
+SPOT_ONLY_CN_SECIDS: dict[str, str] = {
+    "USHJ511220": "1.511220",
 }
 
 US_SYMBOLS = ("BIL", "DBC", "QQQ", "SOXL", "SOXX", "SPY", "TLT", "TQQQ")
@@ -587,7 +590,7 @@ def build_spot_prices(
     """Build unadjusted spot quote map for order/lot calculation (CN: 100-lot CNY, US: 1-share USD)."""
     fallback = adjusted_fallback_symbols or set()
     spot_prices: dict[str, dict[str, Any]] = {}
-    for sym in FOCUS_CN_SECIDS:
+    for sym in dict.fromkeys((*FOCUS_CN_SECIDS, *SPOT_ONLY_CN_SECIDS)):
         src_df = cn_unadj_dfs.get(sym)
         used_fallback = False
         if src_df is None or src_df.empty:
@@ -2188,7 +2191,11 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
             print(f"[update_snapshot] WARN: Hithink Financial-API batch failed, falling back ({ths_error})", flush=True)
             ths_cn_dfs = {}
         try:
-            ths_cn_snaps = hithink_fetch_etf_snapshot(client, list(FOCUS_CN_SECIDS.keys()), api_key=ths_key)
+            ths_cn_snaps = hithink_fetch_etf_snapshot(
+                client,
+                list(dict.fromkeys((*FOCUS_CN_SECIDS.keys(), *SPOT_ONLY_CN_SECIDS.keys()))),
+                api_key=ths_key,
+            )
         except Exception as exc:  # noqa: BLE001
             ths_snap_error = str(exc)[:180]
             print(f"[update_snapshot] WARN: Hithink snapshot failed ({ths_snap_error}); keeping batch histories", flush=True)
@@ -2352,6 +2359,35 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
         except Exception:  # noqa: BLE001
             cn_unadj_dfs[sym] = cn_dfs[sym]
             cn_unadj_fallback.add(sym)
+
+    # Best-effort unadjusted spot quotes ONLY (never enter cn_dfs or align_cn_hfq_completeness)
+    spot_fetch_state = dict(fetch_state)
+    for sym, secid in SPOT_ONLY_CN_SECIDS.items():
+        if sym in cn_unadj_dfs:
+            continue
+        snap = ths_cn_snaps.get(sym)
+        if snap and (now_bj.hour, now_bj.minute) >= (15, 5) and snap.get("trade_date") and float(snap.get("close") or 0.0) > 0.0:
+            cn_unadj_dfs[sym] = pd.DataFrame([{
+                "trade_date": str(snap["trade_date"]),
+                "open": float(snap["open"]),
+                "close": float(snap["close"]),
+                "high": float(snap["high"]),
+                "low": float(snap["low"]),
+            }])
+            continue
+        try:
+            cn_unadj_dfs[sym] = fetch_cn_etf(
+                client,
+                sym,
+                secid,
+                fqt=0,
+                beg_compact=beg_spot,
+                end_compact=end_compact,
+                state=spot_fetch_state,
+                qt_info=None,
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(f"[update_snapshot] WARN: spot-only fetch failed for {sym} ({type(exc).__name__}); skipping", flush=True)
 
     # Atomic completeness gate: bridge safe 1-day hfqday lag and lock ALL 21 CN ETFs to one date.
     cn_dfs, common_cn_date, hfq_tail_extended = align_cn_hfq_completeness(cn_dfs, cn_unadj_dfs, qt_info=qt_info)

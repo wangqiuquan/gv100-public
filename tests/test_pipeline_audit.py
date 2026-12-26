@@ -189,6 +189,15 @@ def test_workflows_porcelain_rebase_and_env_hygiene() -> None:
     assert "vars.M3_NOTIFY_MODE" not in etf_wf, "ETF_NOTIFY_MODE must not inherit vars.M3_NOTIFY_MODE"
     assert "mainboard_notify_state.json" in m3_wf
     assert "m3_notify_state.json" not in m3_wf
+    assert "data/p48/p48_dividend_events.json" in m3_wf
+    assert "EXISTING_PATHS=()" in m3_wf
+    assert 'git ls-files -- "$p"' in m3_wf
+    assert 'git status --porcelain -- "${EXISTING_PATHS[@]}"' in m3_wf
+    assert 'git add -- "${EXISTING_PATHS[@]}"' in m3_wf
+    for name, txt in (("daily-m3-update", m3_wf), ("daily-update", etf_wf)):
+        assert "id: send_notify" in txt, f"{name} must assign id: send_notify to notification step"
+        assert "if: steps.send_notify.outcome == 'failure'" in txt, f"{name} must warn on notification failure"
+        assert "::warning::Notification step failed" in txt, f"{name} must emit GitHub warning annotation"
     assert "FEISHU_RECEIVE_ID_TYPE" in auc_wf
     assert "M3_NOTIFY_MODE" in auc_wf
     assert "workflow_run:" not in dep_wf, "deploy-pages.yml must not double-deploy via workflow_run"

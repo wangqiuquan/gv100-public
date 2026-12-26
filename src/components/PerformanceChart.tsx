@@ -364,12 +364,14 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
         className="svg-wrap"
         onPointerMove={(e) => {
           if (pinnedIdx !== null) return;
+          if ((e.target as Element).closest?.('.chart-tooltip')) return;
           const rect = e.currentTarget.getBoundingClientRect();
           const relX = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * w;
           const t = Math.max(0, Math.min(1, (relX - padL) / (w - padL - padR)));
           setHoverIdx(Math.round(t * Math.max(0, chartPoints.length - 1)));
         }}
         onClick={(e) => {
+          if ((e.target as Element).closest?.('.chart-tooltip')) return;
           const rect = e.currentTarget.getBoundingClientRect();
           const relX = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * w;
           const t = Math.max(0, Math.min(1, (relX - padL) / (w - padL - padR)));
@@ -602,7 +604,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
             </div>
             {showMarks &&
               hoverMarks.map((m, i) => (
-                <div key={`tip-${m.key}-${i}`} style={{ marginBottom: 4, fontSize: 11, color: '#F0D9CC', maxWidth: 260, lineHeight: 1.45 }}>
+                <div key={`tip-${m.key}-${i}`} style={{ marginBottom: 4, fontSize: 11, color: '#F0D9CC', maxWidth: '100%', lineHeight: 1.45 }}>
                   <span style={{ color: m.color === '#495878' ? '#AFC0E0' : m.color === '#9A642E' ? '#E8B887' : '#F0D9CC' }}>●</span> {m.text}
                 </div>
               ))}

@@ -679,7 +679,7 @@ def _step_forward_day(
                     )
                     ratio = (fac / entry_fac) if entry_fac > 0 else 1.0
                     pos["current_px"] = round(cl * ratio, 4)
-            pos["hold_days"] = int(pos["hold_days"]) + 1
+            pos["hold_days"] = int(pos["hold_days"]) + 1  # matches phase59/idle_sim.py (entry bar counts as day 1)
             mv_eq += int(pos["shares"]) * float(pos["current_px"])
 
         mv_etf = 0.0
