@@ -74,27 +74,33 @@ jobs:
           HITHINK_FINANCE_API_KEY: ${{ secrets.HITHINK_FINANCE_API_KEY }}
         run: python scripts/update_p61_snapshot.py
 
-      - name: Render M3, P48, P59 & P61 daily summary chart cards
+      - name: Update Phase 63 (P63_2) Schmitt breadth-handoff + M3 relay snapshot
+        env:
+          HITHINK_FINANCE_API_KEY: ${{ secrets.HITHINK_FINANCE_API_KEY }}
+        run: python scripts/update_p63_snapshot.py
+
+      - name: Render M3, P48, P59, P61 & P63 daily summary chart cards
         run: |
           python scripts/render_notify_charts.py --target m3
           python scripts/render_notify_charts.py --target p48
           python scripts/render_notify_charts.py --target p59
           python scripts/render_notify_charts.py --target p61
+          python scripts/render_notify_charts.py --target p63
 
-      - name: Commit updated M3, P48, P59 & P61 artifacts & charts if changed
+      - name: Commit updated M3, P48, P59, P61 & P63 artifacts & charts if changed
         id: commit_data
         run: |
-          if git diff --quiet public/data/m3-snapshot.json public/data/m3-klines.json public/data/m3-signal.json public/data/charts/m3-daily-card.png data/m3/m3_historical_klines.json data/m3/m3_rolling_bars.parquet data/m3/m3_fundamentals.parquet data/m3/m3_forward_state.json public/data/p48-snapshot.json public/data/p48-klines.json public/data/p48-signal.json public/data/charts/p48-daily-card.png data/p48/p48_forward_state.json data/p48/p48_fundamentals_ext.parquet data/p48/p48_historical_klines.json public/data/p59-snapshot.json public/data/p59-klines.json public/data/p59-signal.json public/data/charts/p59-daily-card.png data/p59/p59_forward_state.json data/p59/p59_historical_klines.json public/data/p61-snapshot.json public/data/p61-klines.json public/data/p61-signal.json public/data/charts/p61-daily-card.png data/p61/p61_forward_state.json data/p61/p61_historical_klines.json; then
-            echo "M3, P48, P59 & P61 snapshots unchanged; nothing to commit."
+          if git diff --quiet public/data/m3-snapshot.json public/data/m3-klines.json public/data/m3-signal.json public/data/charts/m3-daily-card.png data/m3/m3_historical_klines.json data/m3/m3_rolling_bars.parquet data/m3/m3_fundamentals.parquet data/m3/m3_forward_state.json public/data/p48-snapshot.json public/data/p48-klines.json public/data/p48-signal.json public/data/charts/p48-daily-card.png data/p48/p48_forward_state.json data/p48/p48_fundamentals_ext.parquet data/p48/p48_historical_klines.json public/data/p59-snapshot.json public/data/p59-klines.json public/data/p59-signal.json public/data/charts/p59-daily-card.png data/p59/p59_forward_state.json data/p59/p59_historical_klines.json public/data/p61-snapshot.json public/data/p61-klines.json public/data/p61-signal.json public/data/charts/p61-daily-card.png data/p61/p61_forward_state.json data/p61/p61_historical_klines.json public/data/p63-snapshot.json public/data/p63-klines.json public/data/p63-signal.json public/data/charts/p63-daily-card.png data/p63/p63_forward_state.json data/p63/p63_historical_klines.json; then
+            echo "M3, P48, P59, P61 & P63 snapshots unchanged; nothing to commit."
             echo "data_pushed=false" >> "$GITHUB_OUTPUT"
             echo "chart_ver=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/data/m3-snapshot.json public/data/m3-klines.json public/data/m3-signal.json public/data/charts/m3-daily-card.png data/m3/m3_rolling_bars.parquet data/m3/m3_fundamentals.parquet data/m3/m3_forward_state.json data/m3/m3_historical_klines.json public/data/p48-snapshot.json public/data/p48-klines.json public/data/p48-signal.json public/data/charts/p48-daily-card.png data/p48/p48_forward_state.json data/p48/p48_fundamentals_ext.parquet data/p48/p48_historical_klines.json public/data/p59-snapshot.json public/data/p59-klines.json public/data/p59-signal.json public/data/charts/p59-daily-card.png data/p59/p59_forward_state.json data/p59/p59_historical_klines.json public/data/p61-snapshot.json public/data/p61-klines.json public/data/p61-signal.json public/data/charts/p61-daily-card.png data/p61/p61_forward_state.json data/p61/p61_historical_klines.json
+          git add public/data/m3-snapshot.json public/data/m3-klines.json public/data/m3-signal.json public/data/charts/m3-daily-card.png data/m3/m3_rolling_bars.parquet data/m3/m3_fundamentals.parquet data/m3/m3_forward_state.json data/m3/m3_historical_klines.json public/data/p48-snapshot.json public/data/p48-klines.json public/data/p48-signal.json public/data/charts/p48-daily-card.png data/p48/p48_forward_state.json data/p48/p48_fundamentals_ext.parquet data/p48/p48_historical_klines.json public/data/p59-snapshot.json public/data/p59-klines.json public/data/p59-signal.json public/data/charts/p59-daily-card.png data/p59/p59_forward_state.json data/p59/p59_historical_klines.json public/data/p61-snapshot.json public/data/p61-klines.json public/data/p61-signal.json public/data/charts/p61-daily-card.png data/p61/p61_forward_state.json data/p61/p61_historical_klines.json public/data/p63-snapshot.json public/data/p63-klines.json public/data/p63-signal.json public/data/charts/p63-daily-card.png data/p63/p63_forward_state.json data/p63/p63_historical_klines.json
           DATE_STR=$(python -c "import json; print(json.load(open('public/data/m3-snapshot.json'))['meta']['latest_trade_date'])")
-          git commit -m "data: update m3, p48, p59 & p61 mainboard snapshots (${DATE_STR})"
+          git commit -m "data: update m3, p48, p59, p61 & p63 mainboard snapshots (${DATE_STR})"
           git pull --rebase origin main || true
           git push
           echo "data_pushed=true" >> "$GITHUB_OUTPUT"
@@ -103,10 +109,10 @@ jobs:
       - name: Wait for GitHub Pages to publish chart
         if: steps.commit_data.outputs.data_pushed == 'true'
         run: |
-          echo "Waiting 55s for GitHub Pages to deploy updated p61-daily-card.png..."
+          echo "Waiting 55s for GitHub Pages to deploy updated p63-daily-card.png..."
           sleep 55
 
-      - name: Send unified single-message mainboard notification (P61+P59+P48+M3)
+      - name: Send unified single-message mainboard notification (P63+P61+P59+P48+M3)
         continue-on-error: true
         env:
           M3_NOTIFY_MODE: ${{ github.event.inputs.notify_mode || vars.M3_NOTIFY_MODE || 'action_only' }}

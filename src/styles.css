@@ -2203,6 +2203,238 @@ body {
   color: #8C3B2B;
 }
 
+.overview-grp-badge.p63 {
+  background: #EEF6F6;
+  color: #1F6A6E;
+}
+
+/* ============================================================
+   Standalone Phase 63 (P63_2) Schmitt Breadth-Handoff Relay Board (#p63)
+   Deep Teal editorial accent distinguishing P63 from M3/P48/P59/P61
+   ============================================================ */
+.p63-board {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.p63-hero {
+  border-top: 3px solid #1F6A6E;
+}
+
+.p63-hero-enter_p63_trend,
+.p63-hero-enter_p63_panic,
+.p63-hero-rotate_p63_basket {
+  background: linear-gradient(180deg, #F3FAFA 0%, #FCFBF8 100%);
+  border-color: #BDD6D8;
+}
+
+.p63-identity-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  margin-bottom: 14px;
+  background: #EEF6F6;
+  border: 1px solid #C8DFE1;
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+.p63-identity-pill {
+  background: #1F6A6E;
+  color: #FCFBF8;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  letter-spacing: 0.02em;
+}
+
+.p63-corr-note {
+  color: #175255;
+  font-weight: 600;
+}
+
+.p63-status-text {
+  color: var(--ink-muted);
+  margin-left: auto;
+}
+
+.p63-hero-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(110px, 1fr));
+  gap: 10px;
+  min-width: 240px;
+}
+
+.p63-sum-item {
+  background: #F4F9F9;
+  border: 1px solid #D3E4E5;
+  border-radius: 10px;
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.p63-sum-item small {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.p63-sum-item strong {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.p63-gate-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.p63-gate-card {
+  border-radius: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  background: #F8F6F0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.p63-gate-card.is-ok {
+  background: #EEF6F6;
+  border-color: #BDD6D8;
+}
+
+.p63-gate-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.p63-gate-card.is-ok .p63-gate-head {
+  color: #1F6A6E;
+}
+
+.p63-gate-dot {
+  font-weight: 700;
+}
+
+.p63-gate-val {
+  font-family: var(--font-serif);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.p63-gate-rule {
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+
+.p63-variant-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.p63-variant-card {
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.p63-variant-card:hover {
+  border-color: #1F6A6E;
+  transform: translateY(-1px);
+}
+
+.p63-variant-card.active {
+  border-color: #1F6A6E;
+  background: #EEF6F6;
+  box-shadow: 0 0 0 1px #1F6A6E inset;
+}
+
+.p63-variant-top {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.p63-variant-top strong {
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.p63-variant-badge {
+  align-self: flex-start;
+  font-size: 11px;
+  color: #175255;
+  background: #DCECED;
+  padding: 1px 7px;
+  border-radius: 6px;
+  font-weight: 600;
+}
+
+.p63-variant-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.p63-variant-sub {
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+
+.p63-leg-tag {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.p63-leg-tag.buy,
+.p63-leg-tag.panic {
+  background: #FCECE9;
+  color: #A63226;
+}
+
+.p63-leg-tag.hold {
+  background: #EEF6F6;
+  color: #1F6A6E;
+}
+
+@media (max-width: 900px) {
+  .p63-gate-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .p63-variant-grid {
+    grid-template-columns: 1fr;
+  }
+  .p63-status-text {
+    margin-left: 0;
+  }
+}
+
 /* ============================================================
    Standalone Phase 61 OCF-Yield/SUE + M3 Relay Board (#p61)
    Burgundy-bronze editorial accent distinguishing P61 from M3/P48/P59

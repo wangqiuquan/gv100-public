@@ -1,8 +1,8 @@
-"""Unified single-message daily notifier for ALL 4 mainboard strategy families.
+"""Unified single-message daily notifier for ALL 5 mainboard strategy families.
 
-Merges P61 (cashflow relay), P59 (Schmitt hysteresis), P48 (low-vol dividend),
-and M3/S14 (panic sniper) into ONE push message per day to preserve Server酱's
-5-push/day free quota. Deduplicates via `data/m3/mainboard_notify_state.json`.
+Merges P63 (Schmitt breadth-handoff relay), P61 (cashflow relay), P59 (Schmitt hysteresis),
+P48 (low-vol dividend), and M3/S14 (panic sniper) into ONE push message per day to preserve
+Server酱's 5-push/day free quota. Deduplicates via `data/m3/mainboard_notify_state.json`.
 """
 
 from __future__ import annotations
@@ -23,12 +23,14 @@ from notify_m3_signal import _env, dispatch_notifications
 APP_ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_DATA_DIR = APP_ROOT / "public" / "data"
 
+P63_SIGNAL_PATH = PUBLIC_DATA_DIR / "p63-signal.json"
 P61_SIGNAL_PATH = PUBLIC_DATA_DIR / "p61-signal.json"
 P59_SIGNAL_PATH = PUBLIC_DATA_DIR / "p59-signal.json"
 P48_SIGNAL_PATH = PUBLIC_DATA_DIR / "p48-signal.json"
 M3_SIGNAL_PATH = PUBLIC_DATA_DIR / "m3-signal.json"
 NOTIFY_STATE_PATH = APP_ROOT / "data" / "m3" / "mainboard_notify_state.json"
 
+P63_CHART_BASE_URL = "https://wangqiuquan.github.io/gv100-public/data/charts/p63-daily-card.png"
 P61_CHART_BASE_URL = "https://wangqiuquan.github.io/gv100-public/data/charts/p61-daily-card.png"
 DASHBOARD_BASE = "https://wangqiuquan.github.io/gv100-public"
 DASHBOARD_CF_BASE = "https://gv100-public.wangqiuquan.workers.dev"
@@ -84,14 +86,41 @@ def _compact_status_text(tier: dict[str, Any] | None, label: str) -> str:
     return f"{label} `{nav_txt}` 现金"
 
 
-def _section_p61(sig: dict[str, Any] | None) -> tuple[list[str], bool]:
+def _section_p63(sig: dict[str, Any] | None) -> tuple[list[str], bool]:
     if not sig:
-        return ["### ① P61 现金流接力", "- 暂无信号文件"], False
+        return ["### ① P63 迟滞接力（新旗舰）", "- 暂无信号文件"], False
+    has_act = bool(sig.get("has_trade_action"))
+    sch = "开" if sig.get("gate_bh_schmitt") else "关"
+    pn = "触发" if sig.get("panic_relay_trig") else "待机"
+    sc_b = float(sig.get("sc_b20") or 0.0) * 100.0
+    lines = [f"### ① P63 迟滞接力（新旗舰 · Schmitt-BH:{sch} · 冰点:{pn} · 小盘宽度 `{sc_b:.1f}%`）"]
+    tier_defs = (
+        ("1万旗舰(P63_2)", sig.get("small_10k_p63_2")),
+        ("5千冠军(P63_2)", sig.get("small_5k_p63_2")),
+        ("标准8槽(P63_2)", sig.get("standard_8s_p63_2")),
+        ("集中4槽(P63_2)", sig.get("standard_4s_p63_2")),
+    )
+    if has_act:
+        for lbl, t in tier_defs:
+            lines.extend(_tier_action_lines(lbl, t))
+    else:
+        parts = [
+            _compact_status_text(sig.get("small_10k_p63_2"), "1万P63_2"),
+            _compact_status_text(sig.get("small_5k_p63_2"), "5千P63_2"),
+            _compact_status_text(sig.get("standard_8s_p63_2"), "标8P63_2"),
+        ]
+        lines.append("- " + " ｜ ".join(parts))
+    return lines, has_act
+
+
+def _section_p61(sig: dict[str, Any] | None, *, num: str = "①") -> tuple[list[str], bool]:
+    if not sig:
+        return [f"### {num} P61 现金流接力", "- 暂无信号文件"], False
     has_act = bool(sig.get("has_trade_action"))
     sa = "开" if sig.get("gate_state_a") else "关"
     pn = "触发" if sig.get("panic_relay_trig") else "待机"
     mkt_b = float(sig.get("mkt_b20") or 0.0) * 100.0
-    lines = [f"### ① P61 现金流接力（State-A:{sa} · 冰点:{pn} · 宽度 `{mkt_b:.1f}%`）"]
+    lines = [f"### {num} P61 现金流接力（State-A:{sa} · 冰点:{pn} · 宽度 `{mkt_b:.1f}%`）"]
     tier_defs = (
         ("1万旗舰(P61_1)", sig.get("small_10k_p61_1")),
         ("1万纯非M3(P61_2)", sig.get("small_10k_p61_2")),
@@ -112,13 +141,13 @@ def _section_p61(sig: dict[str, Any] | None) -> tuple[list[str], bool]:
     return lines, has_act
 
 
-def _section_p59(sig: dict[str, Any] | None) -> tuple[list[str], bool]:
+def _section_p59(sig: dict[str, Any] | None, *, num: str = "②") -> tuple[list[str], bool]:
     if not sig:
-        return ["### ② P59 施密特轮动", "- 暂无信号文件"], False
+        return [f"### {num} P59 施密特轮动", "- 暂无信号文件"], False
     has_act = bool(sig.get("has_trade_action"))
     g1 = "开" if sig.get("gate_h1_open") else "关"
     g5 = "开" if sig.get("gate_h5_open") else "关"
-    lines = [f"### ② P59 施密特轮动（H1:{g1} / H5:{g5}）"]
+    lines = [f"### {num} P59 施密特轮动（H1:{g1} / H5:{g5}）"]
     tier_defs = (
         ("P59_3 1万(9年全正)", sig.get("small_10k_p59_3")),
         ("P59_1 1万", sig.get("small_10k_p59_1")),
@@ -138,12 +167,12 @@ def _section_p59(sig: dict[str, Any] | None) -> tuple[list[str], bool]:
     return lines, has_act
 
 
-def _section_p48(sig: dict[str, Any] | None) -> tuple[list[str], bool]:
+def _section_p48(sig: dict[str, Any] | None, *, num: str = "③") -> tuple[list[str], bool]:
     if not sig:
-        return ["### ③ P48 低波股息", "- 暂无信号文件"], False
+        return [f"### {num} P48 低波股息", "- 暂无信号文件"], False
     has_act = bool(sig.get("has_trade_action"))
     gate = "开" if sig.get("p48_gate_open") else "关"
-    lines = [f"### ③ P48 低波股息（门禁:{gate}）"]
+    lines = [f"### {num} P48 低波股息（门禁:{gate}）"]
     tier_defs = (
         ("P48 1万2槽", sig.get("small_capital_10k")),
         ("P48×S14接力 1万", sig.get("relay_10k")),
@@ -162,13 +191,13 @@ def _section_p48(sig: dict[str, Any] | None) -> tuple[list[str], bool]:
     return lines, has_act
 
 
-def _section_m3(sig: dict[str, Any] | None) -> tuple[list[str], bool]:
+def _section_m3(sig: dict[str, Any] | None, *, num: str = "④") -> tuple[list[str], bool]:
     if not sig:
-        return ["### ④ M3/S14 冰点狙击", "- 暂无信号文件"], False
+        return [f"### {num} M3/S14 冰点狙击", "- 暂无信号文件"], False
     has_act = bool(sig.get("has_trade_action"))
     breadth = sig.get("breadth") or {}
     b100 = float(breadth.get("pct_above_ma20_100") or 0.0)
-    lines = [f"### ④ M3/S14 冰点狙击（MA20宽度 `{b100:.1f}%` · 冰点12%/收割60%）"]
+    lines = [f"### {num} M3/S14 冰点狙击（MA20宽度 `{b100:.1f}%` · 冰点12%/收割60%）"]
     if has_act:
         std_buys = list(sig.get("queued_buys") or [])
         std_sells = list(sig.get("queued_sells") or [])
@@ -197,65 +226,80 @@ def _section_m3(sig: dict[str, Any] | None) -> tuple[list[str], bool]:
 
 def build_unified_mainboard_signal(
     *,
+    p63_sig: dict[str, Any] | None = None,
     p61_sig: dict[str, Any] | None = None,
     p59_sig: dict[str, Any] | None = None,
     p48_sig: dict[str, Any] | None = None,
     m3_sig: dict[str, Any] | None = None,
     chart_version: str | None = None,
 ) -> dict[str, Any]:
+    use_p63 = p63_sig is not None
+    all_sigs = (p63_sig, p61_sig, p59_sig, p48_sig, m3_sig) if use_p63 else (p61_sig, p59_sig, p48_sig, m3_sig)
     dates = [
         str(s.get("latest_trade_date") or "")
-        for s in (p61_sig, p59_sig, p48_sig, m3_sig)
+        for s in all_sigs
         if isinstance(s, dict) and s.get("latest_trade_date")
     ]
     latest_date = max(dates) if dates else "unknown"
     ver = chart_version or latest_date.replace("-", "")
 
-    s1, a1 = _section_p61(p61_sig)
-    s2, a2 = _section_p59(p59_sig)
-    s3, a3 = _section_p48(p48_sig)
-    s4, a4 = _section_m3(m3_sig)
+    sections: list[list[str]] = []
+    family_flags: list[tuple[str, bool]] = []
+    if use_p63:
+        s0, a0 = _section_p63(p63_sig)
+        s1, a1 = _section_p61(p61_sig, num="②")
+        s2, a2 = _section_p59(p59_sig, num="③")
+        s3, a3 = _section_p48(p48_sig, num="④")
+        s4, a4 = _section_m3(m3_sig, num="⑤")
+        sections = [s0, s1, s2, s3, s4]
+        family_flags = [("P63", a0), ("P61", a1), ("P59", a2), ("P48", a3), ("M3", a4)]
+        line_lbl = "5线"
+        card_url = f"{P63_CHART_BASE_URL}?v={ver}"
+        card_alt = "P63与主板5线日报"
+        banner = f"> **主板 5 大策略合并简报** ｜ 交易日 `{latest_date}` ｜ 每日最多 1 条（保护免费推送额度）"
+        idle_short = f"{latest_date} P63/P61/P59/P48/M3 全线持有观察"
+        links = (
+            f"[P63]({DASHBOARD_BASE}/#p63) ｜ [P61]({DASHBOARD_BASE}/#p61) ｜ [P59]({DASHBOARD_BASE}/#p59) ｜ "
+            f"[P48]({DASHBOARD_BASE}/#p48) ｜ [M3]({DASHBOARD_BASE}/#m3) ｜ "
+            f"[总览]({DASHBOARD_BASE}/#overview) ｜ [Cloudflare备用]({DASHBOARD_CF_BASE}/#p63)"
+        )
+    else:
+        s1, a1 = _section_p61(p61_sig, num="①")
+        s2, a2 = _section_p59(p59_sig, num="②")
+        s3, a3 = _section_p48(p48_sig, num="③")
+        s4, a4 = _section_m3(m3_sig, num="④")
+        sections = [s1, s2, s3, s4]
+        family_flags = [("P61", a1), ("P59", a2), ("P48", a3), ("M3", a4)]
+        line_lbl = "4线"
+        card_url = f"{P61_CHART_BASE_URL}?v={ver}"
+        card_alt = "P61与主板4线日报"
+        banner = f"> **主板 4 大策略合并简报** ｜ 交易日 `{latest_date}` ｜ 每日最多 1 条（保护免费推送额度）"
+        idle_short = f"{latest_date} P61/P59/P48/M3 全线持有观察"
+        links = (
+            f"[P61]({DASHBOARD_BASE}/#p61) ｜ [P59]({DASHBOARD_BASE}/#p59) ｜ "
+            f"[P48]({DASHBOARD_BASE}/#p48) ｜ [M3]({DASHBOARD_BASE}/#m3) ｜ "
+            f"[总览]({DASHBOARD_BASE}/#overview) ｜ [Cloudflare备用]({DASHBOARD_CF_BASE}/#p61)"
+        )
 
-    active_families = [
-        lbl for lbl, flg in (("P61", a1), ("P59", a2), ("P48", a3), ("M3", a4)) if flg
-    ]
+    active_families = [lbl for lbl, flg in family_flags if flg]
     has_action = bool(active_families)
 
-    digest_src = "|".join(
-        str((s or {}).get("signal_id") or "")
-        for s in (p61_sig, p59_sig, p48_sig, m3_sig)
-    )
+    digest_src = "|".join(str((s or {}).get("signal_id") or "") for s in all_sigs)
     action_digest = hashlib.sha1(digest_src.encode("utf-8")).hexdigest()[:8]
     signal_id = f"MBALL_{latest_date}_{action_digest}"
 
     if has_action:
-        title = f"【主板4线合推·调仓】{latest_date} {'/'.join(active_families)} 有信号"
+        title = f"【主板{line_lbl}合推·调仓】{latest_date} {'/'.join(active_families)} 有信号"
         short_txt = f"{latest_date} 调仓:{'/'.join(active_families)} (单条合推省额度)"
     else:
-        title = f"【主板4线合推·观察】{latest_date} 全线持仓/防守"
-        short_txt = f"{latest_date} P61/P59/P48/M3 全线持有观察"
+        title = f"【主板{line_lbl}合推·观察】{latest_date} 全线持仓/防守"
+        short_txt = idle_short
 
-    md_lines = [
-        f"![P61与主板4线日报]({P61_CHART_BASE_URL}?v={ver})",
-        "",
-        f"> **主板 4 大策略合并简报** ｜ 交易日 `{latest_date}` ｜ 每日最多 1 条（保护免费推送额度）",
-        "",
-        *s1,
-        "",
-        *s2,
-        "",
-        *s3,
-        "",
-        *s4,
-        "",
-        "---",
-        (
-            f"[P61]({DASHBOARD_BASE}/#p61) ｜ [P59]({DASHBOARD_BASE}/#p59) ｜ "
-            f"[P48]({DASHBOARD_BASE}/#p48) ｜ [M3]({DASHBOARD_BASE}/#m3) ｜ "
-            f"[总览]({DASHBOARD_BASE}/#overview) ｜ [Cloudflare备用]({DASHBOARD_CF_BASE}/#p61)"
-        ),
-        "> 仅作研究信号参考，未启用自动实盘交易。",
-    ]
+    md_lines = [f"![{card_alt}]({card_url})", "", banner, ""]
+    for sec in sections:
+        md_lines.extend(sec)
+        md_lines.append("")
+    md_lines.extend(["---", links, "> 仅作研究信号参考，未启用自动实盘交易。"])
 
     return {
         "schema_version": 1,
@@ -270,7 +314,8 @@ def build_unified_mainboard_signal(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Send ONE unified push merging P61, P59, P48, and M3/S14 signals.")
+    parser = argparse.ArgumentParser(description="Send ONE unified push merging P63, P61, P59, P48, and M3/S14 signals.")
+    parser.add_argument("--p63-signal", type=Path, default=P63_SIGNAL_PATH)
     parser.add_argument("--p61-signal", type=Path, default=P61_SIGNAL_PATH)
     parser.add_argument("--p59-signal", type=Path, default=P59_SIGNAL_PATH)
     parser.add_argument("--p48-signal", type=Path, default=P48_SIGNAL_PATH)
@@ -291,14 +336,16 @@ def main() -> None:
     if mode not in ("daily", "action_only", "action_and_weekly"):
         mode = "daily"
 
+    p63_sig = _load_json(args.p63_signal)
     p61_sig = _load_json(args.p61_signal)
     p59_sig = _load_json(args.p59_signal)
     p48_sig = _load_json(args.p48_signal)
     m3_sig = _load_json(args.m3_signal)
-    if not any((p61_sig, p59_sig, p48_sig, m3_sig)):
+    if not any((p63_sig, p61_sig, p59_sig, p48_sig, m3_sig)):
         raise SystemExit("[notify_mainboard_all] No mainboard signal files found.")
 
     signal = build_unified_mainboard_signal(
+        p63_sig=p63_sig,
         p61_sig=p61_sig,
         p59_sig=p59_sig,
         p48_sig=p48_sig,

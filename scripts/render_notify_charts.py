@@ -37,12 +37,14 @@ M3_SIGNAL_PATH = APP_ROOT / "public" / "data" / "m3-signal.json"
 P48_SNAPSHOT_PATH = APP_ROOT / "public" / "data" / "p48-snapshot.json"
 P59_SNAPSHOT_PATH = APP_ROOT / "public" / "data" / "p59-snapshot.json"
 P61_SNAPSHOT_PATH = APP_ROOT / "public" / "data" / "p61-snapshot.json"
+P63_SNAPSHOT_PATH = APP_ROOT / "public" / "data" / "p63-snapshot.json"
 CHARTS_DIR = APP_ROOT / "public" / "data" / "charts"
 ETF_CARD_PATH = CHARTS_DIR / "etf-daily-card.png"
 M3_CARD_PATH = CHARTS_DIR / "m3-daily-card.png"
 P48_CARD_PATH = CHARTS_DIR / "p48-daily-card.png"
 P59_CARD_PATH = CHARTS_DIR / "p59-daily-card.png"
 P61_CARD_PATH = CHARTS_DIR / "p61-daily-card.png"
+P63_CARD_PATH = CHARTS_DIR / "p63-daily-card.png"
 
 # Canvas geometry (7.2 in * 180 DPI = 1296 px mobile Retina width)
 FIG_W = 7.2
@@ -2302,20 +2304,259 @@ def render_p61_daily_card(snapshot: dict[str, Any], out_path: Path = P61_CARD_PA
     return out_path
 
 
+P63_SHORT_LABELS: dict[str, str] = {
+    "P63_2_10K_CB70_G30": "P63_2 1万2槽 · 9年全正",
+    "P63_2_10K_CB50_G25_N25": "P63_2 1万2槽 · 50/25/25",
+    "P63_2_10K_CASH": "P63_2 1万2槽 · 纯现金",
+    "P63_2_5K_CB70_G30": "P63_2 5千1槽 · Ref+39%",
+    "P63_2_5K_CB50_G25_N25": "P63_2 5千1槽 · 50/25/25",
+    "P63_2_5K_CASH": "P63_2 5千1槽 · 纯现金",
+    "P63_2_STD8_B70_G30": "P63_2 标准8槽 · 9年全正",
+    "P63_2_STD4_B70_G30": "P63_2 集中4槽 · 9年全正",
+    "P63_2_STD8_CASH": "P63_2 标准8槽 · 纯现金",
+}
+
+TEAL = "#1F6A6E"
+TEAL_BG = "#EEF6F6"
+TEAL_BD = "#BDD6D8"
+
+
+def _extract_p63_action_items(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    strategies: dict[str, dict[str, Any]] = dict(snapshot.get("strategies") or {})
+    for sid in ("P63_2_10K_CB70_G30", "P63_2_5K_CB70_G30", "P63_2_STD8_B70_G30", "P63_2_STD4_B70_G30"):
+        s = strategies.get(sid)
+        if not s:
+            continue
+        act = s.get("action") or {}
+        buys = list(act.get("queued_buys") or [])
+        sells = list(act.get("queued_sells") or [])
+        if not buys and not sells:
+            continue
+        legs: list[dict[str, Any]] = []
+        for q in sells[:4]:
+            sym = str(q.get("symbol") or "")
+            legs.append({"kind": "卖", "code": sym[-6:], "name": sym[-6:], "prev_w": 1.0, "curr_w": 0.0, "display_text": f"{sym[-6:]} · 轮出/收割卖出"})
+        for q in buys[:4]:
+            sym = str(q.get("symbol") or "")
+            nm = str(q.get("name") or sym)
+            cl = float(q.get("close") or 0.0)
+            slv = "冰点" if q.get("sleeve") == "PANIC" else "趋势"
+            legs.append({"kind": "买", "code": sym[-6:], "name": nm, "prev_w": 0.0, "curr_w": 1.0, "display_text": f"({slv}) {nm} {sym[-6:]} · 收 ¥{cl:.2f}"})
+        items.append({"id": sid, "title": P63_SHORT_LABELS.get(sid, sid), "market": "次日开盘", "legs": legs})
+    return items
+
+
+def render_p63_daily_card(snapshot: dict[str, Any], out_path: Path = P63_CARD_PATH) -> Path:
+    """Generate the Claude Editorial Paper portrait brief for Phase 63 (P63_2) Schmitt Breadth-Handoff + M3 Relay."""
+    configure_editorial_fonts()
+    meta = snapshot["meta"]
+    macro = snapshot["macro"]
+    latest_date = str(meta["latest_trade_date"])
+    sc_b20 = float(macro["latest_sc_b20"]) * 100.0
+    mkt_b20 = float(macro["latest_mkt_b20"]) * 100.0
+    ew_ret = float(macro.get("latest_sc_ew_ret_1d_pct") or 0.0)
+    gate_sch = bool(macro.get("gate_bh_schmitt"))
+    gate_sa = bool(macro.get("gate_state_a"))
+    panic_trig = bool(macro.get("panic_relay_trig"))
+    is_blk = bool(macro.get("is_blackout"))
+
+    strategies: dict[str, dict[str, Any]] = dict(snapshot.get("strategies") or {})
+    any_buy = any(bool((s.get("action") or {}).get("queued_buys")) for s in strategies.values())
+    any_sell = any(bool((s.get("action") or {}).get("queued_sells")) for s in strategies.values())
+    any_hold = any(bool(s.get("held_stocks")) for s in strategies.values())
+
+    if is_blk and not panic_trig:
+        badge_text, badge_bg, badge_bd, badge_fg = "财报黑窗避险", PILL_WARN_BG, PILL_WARN_BD, PILL_WARN_TX
+    elif any_buy:
+        badge_text, badge_bg, badge_bd, badge_fg = "趋势/冰点买入", PILL_ALERT_BG, PILL_ALERT_BD, PILL_ALERT_TX
+    elif any_sell:
+        badge_text, badge_bg, badge_bd, badge_fg = "轮出/收割信号", PILL_WARN_BG, PILL_WARN_BD, PILL_WARN_TX
+    elif any_hold:
+        badge_text, badge_bg, badge_bd, badge_fg = "迟滞接力持仓中", TEAL_BG, TEAL_BD, TEAL
+    elif gate_sch:
+        badge_text, badge_bg, badge_bd, badge_fg = "Schmitt-BH 开启", TEAL_BG, TEAL_BD, TEAL
+    elif panic_trig:
+        badge_text, badge_bg, badge_bd, badge_fg = "冰点接力触发", PILL_ALERT_BG, PILL_ALERT_BD, PILL_ALERT_TX
+    else:
+        badge_text, badge_bg, badge_bd, badge_fg = "门控关闭 · 防守ETF", PILL_NEUTRAL_BG, BORDER_STRONG, TEXT_BODY
+
+    action_items = _extract_p63_action_items(snapshot)
+    has_action = bool(action_items)
+
+    pad_top = 0.22
+    h_mast = 1.10
+    gap = 0.16
+    h_action = _calc_action_card_height(action_items) if has_action else 0.0
+    h_gates = 1.40
+    h_chart = 2.86
+    h_ledger = 3.85
+    h_footer = 0.42
+
+    y_mast = pad_top
+    y_action = y_mast + h_mast + (gap if has_action else 0.0)
+    y_gates = y_action + h_action + gap
+    y_chart = y_gates + h_gates + gap
+    y_ledger = y_chart + h_chart + gap
+    y_footer = y_ledger + h_ledger + 0.14
+    total_h = y_footer + h_footer
+
+    fig = plt.figure(figsize=(FIG_W, total_h), facecolor=BG_PAGE)
+    _draw_top_rule(fig, total_h)
+
+    _draw_masthead(
+        fig,
+        total_h,
+        y_mast,
+        h_mast,
+        kicker="SCHMITT BREADTH-HANDOFF + M3 RELAY  ·  PHASE 63",
+        title="迟滞接力策略简报（P63_2）",
+        subtitle="全4档9/9年全正 · 5千Ref +39.3% / 1万+31.8% / 标8+24.6%",
+        date_str=latest_date,
+        badge_text=badge_text,
+        badge_bg=badge_bg,
+        badge_bd=badge_bd,
+        badge_fg=badge_fg,
+    )
+
+    if has_action:
+        _draw_action_card(
+            fig,
+            total_h,
+            y_action,
+            h_action,
+            action_items,
+            "",
+            discipline_note="执行要点：入场MA20≥MA60或宽度≥50%站上MA20；维持0.985×MA20或≥35%；关门且≤12%接力M3。",
+        )
+
+    card_w = FIG_W * CONTENT_W
+    ax_g = _make_card_ax(fig, total_h, y_gates, h_gates)
+    ax_g.text(0.22, h_gates - 0.24, "一、Schmitt-BH 迟滞门控与 M3 冰点接力状态", fontproperties=_fp(serif=True, size=11.0, weight="bold"), color=TEXT_DARK, va="center")
+    gate_cards = [
+        ("Schmitt-BH", "开启" if gate_sch else "关闭", f"State-A:{'开' if gate_sa else '关'} · 黑窗:{'避' if is_blk else '无'}", gate_sch),
+        ("冰点接力", "触发" if panic_trig else "待机", "全市场≤12%接力", panic_trig),
+        ("小盘宽度", f"{sc_b20:.1f}%", "交接50% / 维持35%", sc_b20 >= 35.0),
+        ("全市场宽度", f"{mkt_b20:.1f}%", "冰点12% / 收割60%", mkt_b20 <= 12.0 or mkt_b20 >= 60.0),
+    ]
+    inner_w = card_w - 0.44
+    box_gap = 0.12
+    box_w = (inner_w - 3 * box_gap) / 4
+    for idx, (lbl, val, rule, ok) in enumerate(gate_cards):
+        bx = 0.22 + idx * (box_w + box_gap)
+        bg = TEAL_BG if ok else BG_SUBTLE
+        bd = TEAL_BD if ok else BORDER
+        tx = TEAL if ok else TEXT_MUTED
+        ax_g.add_patch(FancyBboxPatch((bx, 0.18), box_w, 0.78, boxstyle="round,pad=0.0,rounding_size=0.06", facecolor=bg, edgecolor=bd, linewidth=0.85))
+        ax_g.text(bx + box_w / 2, 0.78, f"{'✓ ' if ok else '○ '}{lbl}", fontproperties=_fp(size=7.4, weight="bold"), color=tx, ha="center", va="center")
+        ax_g.text(bx + box_w / 2, 0.50, val, fontproperties=_fp(serif=True, size=11.6, weight="bold"), color=TEXT_DARK, ha="center", va="center")
+        ax_g.text(bx + box_w / 2, 0.28, rule, fontproperties=_fp(size=6.8), color=TEXT_FAINT, ha="center", va="center")
+
+    ax_c_card = _make_card_ax(fig, total_h, y_chart, h_chart)
+    ax_c_card.text(0.22, h_chart - 0.24, "二、近 90 交易日小盘与全市场站上 MA20 宽度", fontproperties=_fp(serif=True, size=11.0, weight="bold"), color=TEXT_DARK, va="center")
+    ax_c_card.text(card_w - 0.22, h_chart - 0.24, f"小盘等权日 {ew_ret:+.2f}%", fontproperties=_fp(size=7.5), color=_ret_color(ew_ret), va="center", ha="right")
+
+    ax_c = fig.add_axes(
+        _rect_in(total_h, y_chart + 0.52, h_chart - 0.88, left=MARGIN_X + CONTENT_W * 0.088, width=CONTENT_W * 0.855)
+    )
+    ax_c.set_facecolor(BG_CARD)
+    hist = list(macro.get("history") or [])[-90:]
+    m_dates = _parse_dates([str(r[0]) for r in hist])
+    sc_vals = [float(r[1]) * 100.0 if r[1] is not None else 0.0 for r in hist]
+    mkt_vals = [float(r[2]) * 100.0 if r[2] is not None else 0.0 for r in hist]
+
+    ax_c.axhspan(0.0, 12.0, color="#F8E8E6", alpha=0.55, zorder=1)
+    ax_c.axhline(12.0, color=COLOR_UP, linestyle=":", linewidth=0.9, label="冰点12%", zorder=2)
+    ax_c.axhline(35.0, color=TEAL, linestyle=":", linewidth=0.85, label="维持35%", zorder=2)
+    ax_c.axhline(50.0, color=COLOR_GOLD, linestyle="--", linewidth=0.85, label="交接50%", zorder=2)
+    if m_dates:
+        ax_c.plot(m_dates, sc_vals, color=TEAL, linewidth=2.1, label="小盘宽度", zorder=4)
+        ax_c.plot(m_dates, mkt_vals, color="#9C9588", linewidth=1.35, linestyle="--", label="全市场", zorder=3)
+        ax_c.scatter([m_dates[-1]], [sc_vals[-1]], color=TEAL, s=38, edgecolor=BG_CARD, linewidth=1.3, zorder=5)
+        ax_c.legend(loc="upper left", frameon=True, facecolor=BG_CARD, edgecolor=BORDER, prop=_fp(size=6.7), ncol=5)
+    ax_c.set_ylim(0, 114)
+    ax_c.set_yticks([0, 12, 35, 50, 60, 80, 100])
+    ax_c.yaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{int(v)}%"))
+    ax_c.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=4, maxticks=6))
+    ax_c.xaxis.set_major_formatter(mdates.DateFormatter("%m-%d"))
+    for tl in ax_c.get_xticklabels() + ax_c.get_yticklabels():
+        tl.set_fontproperties(_fp(size=7.2))
+        tl.set_color(TEXT_MUTED)
+    ax_c.grid(axis="x", linestyle=":", linewidth=0.6, color=RULE_SOFT, zorder=1)
+    for spine in ("top", "right"):
+        ax_c.spines[spine].set_visible(False)
+    ax_c.spines["left"].set_color(BORDER)
+    ax_c.spines["bottom"].set_color(BORDER)
+
+    ax_t = _make_card_ax(fig, total_h, y_ledger, h_ledger)
+    ax_t.text(0.22, h_ledger - 0.25, "三、9 套 P63_2 策略净值与收益总览", fontproperties=_fp(serif=True, size=11.0, weight="bold"), color=TEXT_DARK, va="center")
+    ax_t.text(card_w - 0.22, h_ledger - 0.25, "◆ 为各档 9/9 全正新旗舰", fontproperties=_fp(size=7.5, weight="bold"), color=TEAL, va="center", ha="right")
+
+    y_hdr = h_ledger - 0.56
+    ax_t.plot([0.20, card_w - 0.20], [y_hdr + 0.12, y_hdr + 0.12], color=BORDER, linewidth=0.8)
+    ax_t.text(0.26, y_hdr, "策略组合", fontproperties=_fp(size=7.3, weight="bold"), color=TEXT_FAINT, va="center")
+    ax_t.text(card_w * 0.565, y_hdr, "今日涨跌", fontproperties=_fp(size=7.3, weight="bold"), color=TEXT_FAINT, va="center", ha="center")
+    ax_t.text(card_w * 0.775, y_hdr, "近 1 年", fontproperties=_fp(size=7.3, weight="bold"), color=TEXT_FAINT, va="center", ha="right")
+    ax_t.text(card_w - 0.22, y_hdr, "最新净值", fontproperties=_fp(size=7.3, weight="bold"), color=TEXT_FAINT, va="center", ha="right")
+    ax_t.plot([0.20, card_w - 0.20], [y_hdr - 0.12, y_hdr - 0.12], color=RULE_SOFT, linewidth=0.75)
+
+    t_rows = []
+    for sid, sdata in strategies.items():
+        lbl = P63_SHORT_LABELS.get(sid, str(sdata.get("title", sid))[:18])
+        dr_pct = float(sdata.get("latest_daily_return") or 0.0) * 100.0
+        y1_raw = (sdata.get("period_returns") or {}).get("y1")
+        y1_pct = float(y1_raw) * 100.0 if y1_raw is not None else None
+        nav = float(sdata.get("latest_nav") or 1.0)
+        is_rec = sid in ("P63_2_10K_CB70_G30", "P63_2_5K_CB70_G30", "P63_2_STD8_B70_G30")
+        t_rows.append((lbl, dr_pct, y1_pct, nav, is_rec))
+
+    row_top_in = 0.72
+    row_bot_in = 0.20
+    row_h_in = (h_ledger - row_top_in - row_bot_in) / max(1, len(t_rows))
+    for idx, (lbl, dr_pct, y1_pct, nav, is_rec) in enumerate(t_rows):
+        yc = h_ledger - row_top_in - (idx + 0.5) * row_h_in
+        if is_rec:
+            ax_t.add_patch(Rectangle((0.14, yc - row_h_in * 0.43), card_w - 0.28, row_h_in * 0.86, facecolor=TEAL_BG, edgecolor=TEAL_BD, linewidth=0.65))
+        if idx < len(t_rows) - 1 and not is_rec:
+            ax_t.plot([0.22, card_w - 0.22], [yc - row_h_in * 0.5, yc - row_h_in * 0.5], color=RULE_SOFT, linewidth=0.6)
+        ax_t.text(0.26, yc, f"{'◆ ' if is_rec else ''}{lbl}", fontproperties=_fp(size=7.9, weight="bold" if is_rec else "normal"), color=TEAL if is_rec else TEXT_DARK, va="center", ha="left")
+        p_bg = PILL_ALERT_BG if dr_pct > 0.005 else (PILL_OK_BG if dr_pct < -0.005 else PILL_NEUTRAL_BG)
+        p_tx = PILL_ALERT_TX if dr_pct > 0.005 else (PILL_OK_TX if dr_pct < -0.005 else PILL_NEUTRAL_TX)
+        _draw_pill_in(ax_t, card_w * 0.565, yc, f"{dr_pct:+.2f}%", bg=p_bg, fg=p_tx, h=0.20, fontsize=7.4, min_w=0.72, pad_x=0.08, align="center")
+        y1_txt = f"{y1_pct:+.1f}%" if y1_pct is not None else "--"
+        ax_t.text(card_w * 0.775, yc, y1_txt, fontproperties=_fp(size=7.9, weight="bold" if is_rec else "normal"), color=_ret_color(y1_pct) if y1_pct is not None else TEXT_FAINT, va="center", ha="right")
+        ax_t.text(card_w - 0.22, yc, f"{nav:.4f}", fontproperties=_fp(serif=is_rec, size=8.2, weight="bold" if is_rec else "normal"), color=TEAL if is_rec else TEXT_DARK, va="center", ha="right")
+
+    _draw_colophon(
+        fig,
+        total_h,
+        y_footer,
+        h_footer,
+        "PHASE 63 (P63_2) SCHMITT-BH + M3 RELAY  ·  wangqiuquan.github.io/gv100-public/#p63  ·  免VPN直连 · 仅作信号参考",
+    )
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_path, dpi=DPI, facecolor=BG_PAGE)
+    plt.close(fig)
+    return out_path
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Render Claude Editorial Paper PNG briefs for ETF, M3, P48, P59 & P61 pushes.")
-    parser.add_argument("--target", choices=("etf", "m3", "p48", "p59", "p61", "all"), default="all")
+    parser = argparse.ArgumentParser(description="Render Claude Editorial Paper PNG briefs for ETF, M3, P48, P59, P61 & P63 pushes.")
+    parser.add_argument("--target", choices=("etf", "m3", "p48", "p59", "p61", "p63", "all"), default="all")
     parser.add_argument("--etf-snapshot", type=Path, default=GV100_SNAPSHOT_PATH)
     parser.add_argument("--m3-snapshot", type=Path, default=M3_SNAPSHOT_PATH)
     parser.add_argument("--p48-snapshot", type=Path, default=P48_SNAPSHOT_PATH)
     parser.add_argument("--p59-snapshot", type=Path, default=P59_SNAPSHOT_PATH)
     parser.add_argument("--p61-snapshot", type=Path, default=P61_SNAPSHOT_PATH)
+    parser.add_argument("--p63-snapshot", type=Path, default=P63_SNAPSHOT_PATH)
     parser.add_argument("--m3-signal", type=Path, default=M3_SIGNAL_PATH)
     parser.add_argument("--etf-out", type=Path, default=ETF_CARD_PATH)
     parser.add_argument("--m3-out", type=Path, default=M3_CARD_PATH)
     parser.add_argument("--p48-out", type=Path, default=P48_CARD_PATH)
     parser.add_argument("--p59-out", type=Path, default=P59_CARD_PATH)
     parser.add_argument("--p61-out", type=Path, default=P61_CARD_PATH)
+    parser.add_argument("--p63-out", type=Path, default=P63_CARD_PATH)
     args = parser.parse_args()
 
     m3_sig: dict[str, Any] | None = None
@@ -2348,6 +2589,11 @@ def main() -> None:
     if args.target in ("p61", "all") and args.p61_snapshot.is_file():
         p61_snap = json.loads(args.p61_snapshot.read_text(encoding="utf-8"))
         out = render_p61_daily_card(p61_snap, args.p61_out)
+        print(f"[render_charts] OK: {out} ({out.stat().st_size} bytes)", flush=True)
+
+    if args.target in ("p63", "all") and args.p63_snapshot.is_file():
+        p63_snap = json.loads(args.p63_snapshot.read_text(encoding="utf-8"))
+        out = render_p63_daily_card(p63_snap, args.p63_out)
         print(f"[render_charts] OK: {out} ({out.stat().st_size} bytes)", flush=True)
 
 

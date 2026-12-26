@@ -12,19 +12,21 @@ import { M3SniperBoard } from './components/M3SniperBoard';
 import { P48FortressBoard } from './components/P48FortressBoard';
 import { P59SchmittBoard } from './components/P59SchmittBoard';
 import { P61RelayBoard } from './components/P61RelayBoard';
+import { P63SchmittRelayBoard } from './components/P63SchmittRelayBoard';
 import { DailyOverviewBoard } from './components/DailyOverviewBoard';
 import { DisclaimerFooter } from './components/DisclaimerFooter';
 import type { M3KlineMap, M3SnapshotData } from './m3Types';
 import type { P48SnapshotData } from './p48Types';
 import type { P59SnapshotData } from './p59Types';
 import type { P61SnapshotData } from './p61Types';
+import type { P63SnapshotData } from './p63Types';
 
-type MainTab = 'overview' | 'gv100' | 'focus' | 'm3' | 'p48' | 'p59' | 'p61' | 'planner';
+type MainTab = 'overview' | 'gv100' | 'focus' | 'm3' | 'p48' | 'p59' | 'p61' | 'p63' | 'planner';
 
 function readTabFromHash(): MainTab {
   if (typeof window === 'undefined') return 'gv100';
   const h = window.location.hash.replace(/^#/, '');
-  if (h === 'overview' || h === 'focus' || h === 'planner' || h === 'gv100' || h === 'm3' || h === 'p48' || h === 'p59' || h === 'p61') return h;
+  if (h === 'overview' || h === 'focus' || h === 'planner' || h === 'gv100' || h === 'm3' || h === 'p48' || h === 'p59' || h === 'p61' || h === 'p63') return h;
   return 'gv100';
 }
 
@@ -42,6 +44,9 @@ export function App() {
   const [p61Data, setP61Data] = useState<P61SnapshotData | null>(null);
   const [p61Klines, setP61Klines] = useState<M3KlineMap | null>(null);
   const [p61Error, setP61Error] = useState<string>('');
+  const [p63Data, setP63Data] = useState<P63SnapshotData | null>(null);
+  const [p63Klines, setP63Klines] = useState<M3KlineMap | null>(null);
+  const [p63Error, setP63Error] = useState<string>('');
   const [error, setError] = useState<string>('');
   const [mainTab, setMainTab] = useState<MainTab>(() => readTabFromHash());
   const [basis, setBasis] = useState<BasisKey>('etf_basis');
@@ -51,6 +56,7 @@ export function App() {
   const [p48StrategyId, setP48StrategyId] = useState<string>('');
   const [p59StrategyId, setP59StrategyId] = useState<string>('');
   const [p61StrategyId, setP61StrategyId] = useState<string>('');
+  const [p63StrategyId, setP63StrategyId] = useState<string>('');
   const navRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -71,7 +77,7 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const jumpToStrategy = (tab: 'gv100' | 'focus' | 'm3' | 'p48' | 'p59' | 'p61', strategyId: string) => {
+  const jumpToStrategy = (tab: 'gv100' | 'focus' | 'm3' | 'p48' | 'p59' | 'p61' | 'p63', strategyId: string) => {
     if (tab === 'focus') {
       setFocusStrategyId(strategyId);
     } else if (tab === 'm3') {
@@ -82,6 +88,8 @@ export function App() {
       setP59StrategyId(strategyId);
     } else if (tab === 'p61') {
       setP61StrategyId(strategyId);
+    } else if (tab === 'p63') {
+      setP63StrategyId(strategyId);
     }
     selectMainTab(tab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -302,6 +310,53 @@ export function App() {
     };
   }, [mainTab, p61Klines]);
 
+  const needsP63Snapshot = mainTab === 'overview' || mainTab === 'p63';
+
+  useEffect(() => {
+    if (!needsP63Snapshot || p63Data) return;
+    let cancelled = false;
+    setP63Error('');
+    fetch('./data/p63-snapshot.json', { cache: 'no-store' })
+      .then((r) => {
+        if (!r.ok) throw new Error(`P63 snapshot HTTP ${r.status}`);
+        return r.json() as Promise<P63SnapshotData>;
+      })
+      .then((snap) => {
+        if (!cancelled) {
+          setP63Data(snap);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setP63Error(err instanceof Error ? err.message : 'P63 数据加载失败');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsP63Snapshot, p63Data]);
+
+  useEffect(() => {
+    if (mainTab !== 'p63' || p63Klines) return;
+    let cancelled = false;
+    fetch('./data/p63-klines.json', { cache: 'no-store' })
+      .then((r) => {
+        if (!r.ok) throw new Error(`P63 klines HTTP ${r.status}`);
+        return r.json() as Promise<M3KlineMap>;
+      })
+      .then((kl) => {
+        if (!cancelled) {
+          setP63Klines(kl);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          console.warn('P63 klines fetch failed:', err);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mainTab, p63Klines]);
+
   if (error) {
     return (
       <div className="page-shell">
@@ -385,6 +440,13 @@ export function App() {
             </button>
             <button
               type="button"
+              className={`nav-tab ${mainTab === 'p63' ? 'active' : ''}`}
+              onClick={() => selectMainTab('p63')}
+            >
+              迟滞接力<span className="hide-mobile">（P63）</span>
+            </button>
+            <button
+              type="button"
               className={`nav-tab ${mainTab === 'planner' ? 'active' : ''}`}
               onClick={() => selectMainTab('planner')}
             >
@@ -411,6 +473,8 @@ export function App() {
             p59Error={p59Error}
             p61Data={p61Data}
             p61Error={p61Error}
+            p63Data={p63Data}
+            p63Error={p63Error}
             activeBasis={basis}
             onSwitchBasis={setBasis}
             onJumpToStrategy={jumpToStrategy}
@@ -502,6 +566,14 @@ export function App() {
             <P61RelayBoard data={p61Data} klines={p61Klines} initialStrategyId={p61StrategyId} />
           ) : (
             <div className="loading-box">正在加载 Phase 61 现金流接力策略与个股 K 线…</div>
+          )
+        ) : mainTab === 'p63' ? (
+          p63Error ? (
+            <div className="loading-box">P63 迟滞接力快照读取失败：{p63Error}</div>
+          ) : p63Data ? (
+            <P63SchmittRelayBoard data={p63Data} klines={p63Klines} initialStrategyId={p63StrategyId} />
+          ) : (
+            <div className="loading-box">正在加载 Phase 63（P63_2）迟滞接力策略与个股 K 线…</div>
           )
         ) : (
           <CashInflowPlanner

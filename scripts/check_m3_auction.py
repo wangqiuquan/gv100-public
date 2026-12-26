@@ -38,11 +38,13 @@ SIGNAL_PATH = APP_ROOT / "public" / "data" / "m3-signal.json"
 P48_SIGNAL_PATH = APP_ROOT / "public" / "data" / "p48-signal.json"
 P59_SIGNAL_PATH = APP_ROOT / "public" / "data" / "p59-signal.json"
 P61_SIGNAL_PATH = APP_ROOT / "public" / "data" / "p61-signal.json"
+P63_SIGNAL_PATH = APP_ROOT / "public" / "data" / "p63-signal.json"
 STATE_PATH = APP_ROOT / "data" / "m3" / "m3_auction_notify_state.json"
 DASHBOARD_M3_URL = "https://wangqiuquan.github.io/gv100-public/#m3"
 DASHBOARD_P48_URL = "https://wangqiuquan.github.io/gv100-public/#p48"
 DASHBOARD_P59_URL = "https://wangqiuquan.github.io/gv100-public/#p59"
 DASHBOARD_P61_URL = "https://wangqiuquan.github.io/gv100-public/#p61"
+DASHBOARD_P63_URL = "https://wangqiuquan.github.io/gv100-public/#p63"
 
 
 def collect_queued_stocks(
@@ -50,8 +52,9 @@ def collect_queued_stocks(
     p48_signal_data: dict[str, Any] | None = None,
     p59_signal_data: dict[str, Any] | None = None,
     p61_signal_data: dict[str, Any] | None = None,
+    p63_signal_data: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """Collect unique queued buy/sell stocks across M3/S14, P48, P59, and P61 tiers."""
+    """Collect unique queued buy/sell stocks across M3/S14, P48, P59, P61, and P63 tiers."""
     collected: dict[str, dict[str, Any]] = {}
 
     def _add(item: dict[str, Any], side: str, tier: str) -> None:
@@ -132,6 +135,21 @@ def collect_queued_stocks(
             for q in tier.get("queued_sells") or []:
                 _add(q, "SELL", tier_lbl)
 
+    if isinstance(p63_signal_data, dict):
+        for tier_key, tier_lbl in (
+            ("small_10k_p63_2", "P63_2-1万"),
+            ("small_5k_p63_2", "P63_2-5千"),
+            ("standard_8s_p63_2", "P63_2-标准8槽"),
+            ("standard_4s_p63_2", "P63_2-集中4槽"),
+        ):
+            tier = p63_signal_data.get(tier_key)
+            if not isinstance(tier, dict):
+                continue
+            for q in tier.get("queued_buys") or []:
+                _add(q, "BUY", tier_lbl)
+            for q in tier.get("queued_sells") or []:
+                _add(q, "SELL", tier_lbl)
+
     return list(collected.values())
 
 
@@ -195,10 +213,10 @@ def build_auction_alert(
     if detail_notes:
         lines.extend(["", "**近期风险公告：**", *detail_notes])
 
-    lines.extend(["", f"[打开P61看板]({DASHBOARD_P61_URL})  ｜  [P59]({DASHBOARD_P59_URL})  ｜  [P48]({DASHBOARD_P48_URL})  ｜  [M3]({DASHBOARD_M3_URL})", "", "> 仅作盘前执行排雷参考，未启用自动下单。"])
+    lines.extend(["", f"[打开P63看板]({DASHBOARD_P63_URL})  ｜  [P61]({DASHBOARD_P61_URL})  ｜  [P59]({DASHBOARD_P59_URL})  ｜  [P48]({DASHBOARD_P48_URL})  ｜  [M3]({DASHBOARD_M3_URL})", "", "> 仅作盘前执行排雷参考，未启用自动下单。"])
 
     title_prefix = f"⚠️ 含 {risk_count} 项风险" if risk_count else "全部正常"
-    summary_title = f"【盘前竞价排雷】P61/P59/P48/M3 9:25 竞价核查 · {title_prefix}"
+    summary_title = f"【盘前竞价排雷】P63/P61/P59/P48/M3 9:25 竞价核查 · {title_prefix}"
     summary_short = f"{len(queued)}只待执行 · {title_prefix}"[:60]
     codes = ",".join(sorted(x["code"] for x in queued))
 
@@ -215,11 +233,12 @@ def build_auction_alert(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Check 9:25 call auction & notices for queued M3/S14/P48/P59/P61 trades.")
+    parser = argparse.ArgumentParser(description="Check 9:25 call auction & notices for queued M3/S14/P48/P59/P61/P63 trades.")
     parser.add_argument("--signal", type=Path, default=SIGNAL_PATH)
     parser.add_argument("--p48-signal", type=Path, default=P48_SIGNAL_PATH)
     parser.add_argument("--p59-signal", type=Path, default=P59_SIGNAL_PATH)
     parser.add_argument("--p61-signal", type=Path, default=P61_SIGNAL_PATH)
+    parser.add_argument("--p63-signal", type=Path, default=P63_SIGNAL_PATH)
     parser.add_argument("--state", type=Path, default=STATE_PATH)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--force", action="store_true")
@@ -229,13 +248,14 @@ def main() -> int:
     p48_signal_data = json.loads(args.p48_signal.read_text(encoding="utf-8")) if args.p48_signal.is_file() else None
     p59_signal_data = json.loads(args.p59_signal.read_text(encoding="utf-8")) if args.p59_signal.is_file() else None
     p61_signal_data = json.loads(args.p61_signal.read_text(encoding="utf-8")) if args.p61_signal.is_file() else None
-    if not signal_data and not p48_signal_data and not p59_signal_data and not p61_signal_data:
-        print(f"[auction_check] Signal files missing ({args.signal}, {args.p48_signal}, {args.p59_signal}, {args.p61_signal}); exiting quietly.", flush=True)
+    p63_signal_data = json.loads(args.p63_signal.read_text(encoding="utf-8")) if args.p63_signal.is_file() else None
+    if not any((signal_data, p48_signal_data, p59_signal_data, p61_signal_data, p63_signal_data)):
+        print(f"[auction_check] Signal files missing ({args.signal}, {args.p48_signal}, {args.p59_signal}, {args.p61_signal}, {args.p63_signal}); exiting quietly.", flush=True)
         return 0
 
-    queued = collect_queued_stocks(signal_data, p48_signal_data, p59_signal_data, p61_signal_data)
+    queued = collect_queued_stocks(signal_data, p48_signal_data, p59_signal_data, p61_signal_data, p63_signal_data)
     if not queued:
-        print("[auction_check] No queued M3/S14/P48/P59/P61 trades today; exiting quietly.", flush=True)
+        print("[auction_check] No queued M3/S14/P48/P59/P61/P63 trades today; exiting quietly.", flush=True)
         return 0
 
     api_key = get_api_key()
