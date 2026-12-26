@@ -3,6 +3,7 @@ import type { BasisKey, PeriodReturns, SnapshotData, StrategyKey } from '../type
 import type { M3SnapshotData } from '../m3Types';
 import type { P48SnapshotData } from '../p48Types';
 import type { P59SnapshotData } from '../p59Types';
+import type { P61SnapshotData } from '../p61Types';
 import { resolvePeriodReturns } from '../curveUtils';
 import { fmtPct, retTone } from '../format';
 
@@ -14,17 +15,19 @@ interface Props {
   p48Error?: string;
   p59Data?: P59SnapshotData | null;
   p59Error?: string;
+  p61Data?: P61SnapshotData | null;
+  p61Error?: string;
   activeBasis: BasisKey;
   onSwitchBasis: (basis: BasisKey) => void;
-  onJumpToStrategy: (tab: 'gv100' | 'focus' | 'm3' | 'p48' | 'p59', strategyId: string) => void;
+  onJumpToStrategy: (tab: 'gv100' | 'focus' | 'm3' | 'p48' | 'p59' | 'p61', strategyId: string) => void;
 }
 
-type GroupFilter = 'all' | 'gv100' | 'focus' | 'm3' | 'p48' | 'p59';
+type GroupFilter = 'all' | 'gv100' | 'focus' | 'm3' | 'p48' | 'p59' | 'p61';
 type SortKey = 'd1' | 'm1' | 'm3' | 'y1' | 'all' | 'mdd';
 
 interface OverviewRow {
   uid: string;
-  tab: 'gv100' | 'focus' | 'm3' | 'p48' | 'p59';
+  tab: 'gv100' | 'focus' | 'm3' | 'p48' | 'p59' | 'p61';
   strategyId: string;
   groupLabel: string;
   groupBadgeClass: string;
@@ -76,6 +79,8 @@ export function DailyOverviewBoard({
   p48Error,
   p59Data,
   p59Error,
+  p61Data,
+  p61Error,
   activeBasis,
   onSwitchBasis,
   onJumpToStrategy,
@@ -290,8 +295,55 @@ export function DailyOverviewBoard({
       }
     }
 
+    // 6. Phase 61 OCF-Yield/SUE State-A + M3 Relay (9 strategies)
+    if (p61Data) {
+      for (const sid of p61Data.selected_strategies) {
+        const s = p61Data.strategies[sid];
+        if (!s) continue;
+        const mappedCurve = (s.curve || []).map(([d, nav]) => ({ d, nav }));
+        const resolved = resolvePeriodReturns(s.period_returns, mappedCurve);
+        const returns: PeriodReturns = {
+          ...resolved,
+          d1: resolved.d1 !== null ? resolved.d1 : (typeof s.latest_daily_return === 'number' && Number.isFinite(s.latest_daily_return) ? s.latest_daily_return : null),
+        };
+        const mdd = typeof s.metrics?.full?.mdd_pct === 'number' && Number.isFinite(s.metrics.full.mdd_pct)
+          ? s.metrics.full.mdd_pct / 100
+          : null;
+        let holdingChip = s.action?.label || '持有中';
+        if (s.held_stocks.length > 0) {
+          holdingChip = `持仓 ${s.held_stocks.length}只`;
+        } else if (s.action.queued_buys.length > 0) {
+          holdingChip = `明日买 ${s.action.queued_buys.length}只`;
+        } else if (Object.keys(s.target_weights || {}).length === 0) {
+          holdingChip = '空窗纯现金';
+        } else {
+          holdingChip = '空窗防守ETF';
+        }
+        const changedToday =
+          s.action.code === 'ENTER_P61_TREND' ||
+          s.action.code === 'ENTER_P61_PANIC' ||
+          s.action.code === 'ROTATE_P61_BASKET' ||
+          s.action.code === 'EXIT_P61_POSITIONS';
+        const tierTxt = s.group === 'small_5k' ? '5千1槽' : s.group === 'small_10k' ? '1万2槽' : '标准8槽';
+        rows.push({
+          uid: `p61:${sid}`,
+          tab: 'p61',
+          strategyId: sid,
+          groupLabel: '接力P61',
+          groupBadgeClass: 'p61',
+          title: s.title,
+          subtitle: `${tierTxt} · ${s.badge}`,
+          latestDate: p61Data.meta.latest_trade_date,
+          returns,
+          mdd,
+          holdingChip,
+          changedToday,
+        });
+      }
+    }
+
     return rows;
-  }, [data, gvPack, activeBasis, m3Data, p48Data, p59Data]);
+  }, [data, gvPack, activeBasis, m3Data, p48Data, p59Data, p61Data]);
 
   const summary = useMemo(() => {
     let up = 0;
@@ -345,9 +397,10 @@ export function DailyOverviewBoard({
   const m3Count = m3Data ? allRows.filter((r) => r.tab === 'm3').length : 9;
   const p48Count = p48Data ? allRows.filter((r) => r.tab === 'p48').length : 6;
   const p59Count = p59Data ? allRows.filter((r) => r.tab === 'p59').length : 9;
+  const p61Count = p61Data ? allRows.filter((r) => r.tab === 'p61').length : 9;
   const sortArrow = (key: SortKey) => (sortKey === key ? (sortDir === 'desc' ? ' ↓' : ' ↑') : '');
-  const totalLabelCount = 3 + data.focus_strategies.length + m3Count + p48Count + p59Count;
-  const allLoaded = Boolean(m3Data && p48Data && p59Data);
+  const totalLabelCount = 3 + data.focus_strategies.length + m3Count + p48Count + p59Count + p61Count;
+  const allLoaded = Boolean(m3Data && p48Data && p59Data && p61Data);
 
   return (
     <div className="overview-board">
@@ -356,7 +409,7 @@ export function DailyOverviewBoard({
           <div>
             <h2>全策略每日涨跌总览（{totalLabelCount}套）</h2>
             <p className="card-desc">
-              汇总成长×价值（3套）、实盘精选（{data.focus_strategies.length}套）、主板狙击M3（{m3Count}套）、低波股息P48（{p48Count}套）、施密特P59（{p59Count}套）统一口径收益，点击任意行直达详情
+              汇总成长×价值（3套）、实盘精选（{data.focus_strategies.length}套）、主板狙击M3（{m3Count}套）、低波股息P48（{p48Count}套）、施密特P59（{p59Count}套）、现金流接力P61（{p61Count}套）统一口径收益，点击任意行直达详情
             </p>
           </div>
           <div className="segmented compact" role="group" aria-label="成长价值口径切换">
@@ -386,7 +439,7 @@ export function DailyOverviewBoard({
               <span className="tone-flat"><strong>{summary.flat}</strong> 平</span>
               <span className="tone-down"><strong>{summary.down}</strong> 跌</span>
             </div>
-            <p>{allLoaded ? '全部 5 大类策略已对齐' : (m3Error || p48Error || p59Error) ? '部分策略快照加载异常' : '正在同步策略快照…'}</p>
+            <p>{allLoaded ? '全部 6 大类策略已对齐' : (m3Error || p48Error || p59Error || p61Error) ? '部分策略快照加载异常' : '正在同步策略快照…'}</p>
           </div>
 
           <button
@@ -420,7 +473,7 @@ export function DailyOverviewBoard({
             <strong style={{ fontSize: 18 }}>{data.meta.latest_trade_date}</strong>
             <p>
               {allLoaded
-                ? `M3/P48/P59：${m3Data?.meta.latest_trade_date}`
+                ? `M3/P48/P59/P61：${m3Data?.meta.latest_trade_date}`
                 : '正在同步主板快照…'}
             </p>
           </div>
@@ -436,6 +489,7 @@ export function DailyOverviewBoard({
               { id: 'm3', label: `主板狙击M3 ${m3Count}` },
               { id: 'p48', label: `低波股息P48 ${p48Count}` },
               { id: 'p59', label: `施密特P59 ${p59Count}` },
+              { id: 'p61', label: `现金流P61 ${p61Count}` },
             ] as Array<{ id: GroupFilter; label: string }>).map((g) => (
               <button
                 key={g.id}
@@ -482,6 +536,11 @@ export function DailyOverviewBoard({
         {p59Error && (groupFilter === 'all' || groupFilter === 'p59') && (
           <div className="ref-strip diverged" style={{ marginBottom: 12 }}>
             <span>Phase 59 施密特轮动快照加载失败：{p59Error}</span>
+          </div>
+        )}
+        {p61Error && (groupFilter === 'all' || groupFilter === 'p61') && (
+          <div className="ref-strip diverged" style={{ marginBottom: 12 }}>
+            <span>Phase 61 现金流接力快照加载失败：{p61Error}</span>
           </div>
         )}
         <div className="table-scroll-hint">← 左右滑动查看完整收益列 →</div>

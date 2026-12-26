@@ -29,6 +29,13 @@ const REASON_LABELS: Record<string, string> = {
   RANK_ROTATE: '排名轮出',
   REGIME_EXIT: '大盘关门避险',
   THESIS_INVALID: '基本面/ST证伪',
+  TREND_RANK_ROTATE: '趋势排名轮出',
+  TREND_REGIME_EXIT: '趋势关门避险',
+  TREND_THESIS_INVALID: '趋势基本面/ST证伪',
+  TREND_CATASTROPHIC_STOP: '趋势极端-18%熔断',
+  PANIC_HARVEST_60: '冰点宽度60%收割',
+  PANIC_THESIS_INVALID: '冰点基本面/ST证伪',
+  PANIC_CATASTROPHIC_STOP: '冰点极端-18%熔断',
   MAX_HOLD: '到期退出',
   DELIST: '退市清算',
 };

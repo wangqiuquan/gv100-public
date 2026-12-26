@@ -1,0 +1,179 @@
+"""Schema, continuity, fail-closed, auction collection, and unified single-push tests for P61."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+APP_ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = APP_ROOT / "scripts"
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
+from check_m3_auction import collect_queued_stocks
+from notify_m3_signal import dispatch_notifications
+from notify_mainboard_all import build_unified_mainboard_signal
+from update_p61_snapshot import (
+    ALL_DISPLAY_STRATS,
+    RELEASE_DATE,
+    build_p61_signal_digest,
+    is_csrc_blackout_date,
+    validate_p61_snapshot,
+)
+
+
+def test_p61_blackout_helper() -> None:
+    assert is_csrc_blackout_date("2026-01-15") is True
+    assert is_csrc_blackout_date("2026-01-14") is False
+    assert is_csrc_blackout_date("2026-04-20") is True
+    assert is_csrc_blackout_date("2026-05-06") is False
+
+
+def test_p61_snapshot_and_klines_schema_and_continuity() -> None:
+    snap_path = APP_ROOT / "public" / "data" / "p61-snapshot.json"
+    kl_path = APP_ROOT / "public" / "data" / "p61-klines.json"
+    m3_snap_path = APP_ROOT / "public" / "data" / "m3-snapshot.json"
+    assert snap_path.is_file(), "p61-snapshot.json missing"
+    assert kl_path.is_file(), "p61-klines.json missing"
+
+    snap = json.loads(snap_path.read_text(encoding="utf-8"))
+    klines = json.loads(kl_path.read_text(encoding="utf-8"))
+    m3_snap = json.loads(m3_snap_path.read_text(encoding="utf-8"))
+
+    validate_p61_snapshot(snap)
+    assert snap["meta"]["release_date"] == RELEASE_DATE
+    assert tuple(snap["selected_strategies"]) == ALL_DISPLAY_STRATS
+    assert len(snap["selected_strategies"]) == 9
+    assert len(snap["strategy_groups"]) == 3
+    assert snap["meta"]["latest_trade_date"] == m3_snap["meta"]["latest_trade_date"]
+
+    for sid in ALL_DISPLAY_STRATS:
+        sv = snap["strategies"][sid]
+        assert len(sv["curve"]) >= 2000
+        assert len(sv["trades"]) >= 20
+        bid = sv["benchmark_id"]
+        if bid:
+            bcurve = snap["benchmarks"][bid]["curve"]
+            assert bcurve[-1][0] == snap["meta"]["latest_trade_date"]
+        for tr in sv["trades"][-60:]:
+            kk = tr["kline_key"]
+            assert kk in klines, f"Missing K-line for {kk}"
+            bars = klines[kk]
+            assert len(bars) >= 5
+            assert bars[0][0] <= tr["entry_date"] <= bars[-1][0]
+
+
+def test_validate_p61_snapshot_fail_closed() -> None:
+    with pytest.raises(ValueError, match="release_date"):
+        validate_p61_snapshot({"meta": {"release_date": "2020-01-01"}})
+    with pytest.raises(ValueError, match="sc_b20"):
+        validate_p61_snapshot({"meta": {"release_date": RELEASE_DATE}, "macro": {"latest_sc_b20": 1.5, "latest_mkt_b20": 0.5}})
+    with pytest.raises(ValueError, match="mkt_b20"):
+        validate_p61_snapshot({"meta": {"release_date": RELEASE_DATE}, "macro": {"latest_sc_b20": 0.4, "latest_mkt_b20": -0.1}})
+
+
+def test_p61_signal_digest_and_auction_collection() -> None:
+    snap = json.loads((APP_ROOT / "public" / "data" / "p61-snapshot.json").read_text(encoding="utf-8"))
+    sig = build_p61_signal_digest(snap)
+    assert sig["latest_trade_date"] == snap["meta"]["latest_trade_date"]
+    assert "gv100-public/#p61" in sig["summary_markdown"]
+    assert "p61-daily-card.png" in sig["summary_markdown"]
+    sig_path = APP_ROOT / "public" / "data" / "p61-signal.json"
+    assert sig_path.is_file()
+    assert sig_path.stat().st_size < 15_000
+
+    mock_p61 = {
+        "small_10k_p61_1": {"queued_buys": [{"symbol": "sh.600123", "code": "600123", "name": "兰花科创"}], "queued_sells": []},
+        "standard_8s_p61_3": {"queued_buys": [], "queued_sells": [{"symbol": "sz.000555", "code": "000555", "name": "神州信息"}]},
+    }
+    collected = collect_queued_stocks({"queued_buys": [], "queued_sells": []}, None, None, mock_p61)
+    by_sym = {x["symbol"]: x for x in collected}
+    assert "sh.600123" in by_sym and by_sym["sh.600123"]["tiers"] == ["P61_1-1万"]
+    assert "sz.000555" in by_sym and by_sym["sz.000555"]["side"] == "SELL"
+
+
+def test_unified_mainboard_push_single_post_and_dedup(tmp_path: Path) -> None:
+    p61_sig = {
+        "signal_id": "P61:2026-12-25:action",
+        "latest_trade_date": "2026-12-25",
+        "has_trade_action": True,
+        "gate_state_a": True,
+        "panic_relay_trig": False,
+        "mkt_b20": 0.42,
+        "small_10k_p61_1": {
+            "latest_nav": 12.3456,
+            "queued_buys": [{"code": "600123", "name": "兰花科创", "lots": 5, "close": 8.2, "sleeve": "TREND"}],
+            "queued_sells": [],
+        },
+        "small_10k_p61_2": {"latest_nav": 9.1, "queued_buys": [], "queued_sells": [], "held_summary": []},
+        "small_5k_p61_1": {"latest_nav": 8.2, "queued_buys": [], "queued_sells": [], "held_summary": []},
+        "standard_8s_p61_3": {"latest_nav": 4.3, "queued_buys": [], "queued_sells": [], "held_summary": []},
+        "standard_8s_p61_1": {"latest_nav": 4.1, "queued_buys": [], "queued_sells": [], "held_summary": []},
+    }
+    p59_sig = {
+        "signal_id": "P59:2026-12-25:idle",
+        "latest_trade_date": "2026-12-25",
+        "has_trade_action": False,
+        "gate_h1_open": False,
+        "gate_h5_open": False,
+        "small_10k_p59_3": {"latest_nav": 7.89, "idle_etf_lots": [{"code": "511220"}]},
+        "small_5k_p59_1": {"latest_nav": 6.35, "idle_etf_lots": [{"code": "511220"}]},
+        "standard_8s_p59_1": {"latest_nav": 8.68, "idle_etf_lots": [{"code": "511010"}]},
+    }
+    p48_sig = {
+        "signal_id": "P48:2026-12-25:idle",
+        "latest_trade_date": "2026-12-25",
+        "has_trade_action": False,
+        "p48_gate_open": False,
+        "small_capital_10k": {"latest_nav": 4.72, "held_summary": [{"name": "中国太保", "ret_pct": 8.5}]},
+        "relay_10k": {"latest_nav": 7.91, "held_summary": [{"name": "中国太保", "ret_pct": 8.5}]},
+        "standard_8s": {"latest_nav": 3.02, "held_summary": [{"name": "苏美达", "ret_pct": 18.7}]},
+    }
+    m3_sig = {
+        "signal_id": "M3:2026-12-25:idle",
+        "latest_trade_date": "2026-12-25",
+        "has_trade_action": False,
+        "breadth": {"pct_above_ma20_100": 24.87},
+        "small_capital_10k": {"latest_nav": 5.54, "idle_etf_lots": [{"code": "511220"}]},
+        "small_capital_5k": {"latest_nav": 6.62, "idle_etf_lots": [{"code": "511220"}]},
+        "strategies": [{"id": "M3_BOND70_GOLD30", "latest_nav": 3.3658}],
+    }
+
+    unified = build_unified_mainboard_signal(
+        p61_sig=p61_sig,
+        p59_sig=p59_sig,
+        p48_sig=p48_sig,
+        m3_sig=m3_sig,
+        chart_version="abc1234",
+    )
+    md = unified["summary_markdown"]
+    assert unified["signal_id"].startswith("MBALL_2026-12-25_")
+    assert unified["has_trade_action"] is True
+    assert "① P61 现金流接力" in md
+    assert "② P59 施密特轮动" in md
+    assert "③ P48 低波股息" in md
+    assert "④ M3/S14 冰点狙击" in md
+    assert "600123" in md and "兰花科创" in md
+    assert "p61-daily-card.png?v=abc1234" in md
+
+    calls: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append({"url": str(request.url), "body": json.loads(request.content.decode("utf-8"))})
+        return httpx.Response(200, json={"code": 0, "message": "ok"})
+
+    transport = httpx.MockTransport(handler)
+    state_file = tmp_path / "mainboard_notify_state.json"
+    env = {"SERVERCHAN_SENDKEY": "SCT_DUMMY_KEY_FOR_TEST"}
+    with httpx.Client(transport=transport) as client:
+        r1 = dispatch_notifications(unified, state_path=state_file, env=env, mode="daily", client=client)
+        r2 = dispatch_notifications(unified, state_path=state_file, env=env, mode="daily", client=client)
+
+    assert len(calls) == 1, f"Expected exactly 1 HTTP POST, got {len(calls)}"
+    assert r1["sent"] == ["serverchan"]
+    assert r2["skipped"] == ["serverchan"]

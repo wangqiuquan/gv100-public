@@ -11,18 +11,20 @@ import { CashInflowPlanner } from './components/CashInflowPlanner';
 import { M3SniperBoard } from './components/M3SniperBoard';
 import { P48FortressBoard } from './components/P48FortressBoard';
 import { P59SchmittBoard } from './components/P59SchmittBoard';
+import { P61RelayBoard } from './components/P61RelayBoard';
 import { DailyOverviewBoard } from './components/DailyOverviewBoard';
 import { DisclaimerFooter } from './components/DisclaimerFooter';
 import type { M3KlineMap, M3SnapshotData } from './m3Types';
 import type { P48SnapshotData } from './p48Types';
 import type { P59SnapshotData } from './p59Types';
+import type { P61SnapshotData } from './p61Types';
 
-type MainTab = 'overview' | 'gv100' | 'focus' | 'm3' | 'p48' | 'p59' | 'planner';
+type MainTab = 'overview' | 'gv100' | 'focus' | 'm3' | 'p48' | 'p59' | 'p61' | 'planner';
 
 function readTabFromHash(): MainTab {
   if (typeof window === 'undefined') return 'gv100';
   const h = window.location.hash.replace(/^#/, '');
-  if (h === 'overview' || h === 'focus' || h === 'planner' || h === 'gv100' || h === 'm3' || h === 'p48' || h === 'p59') return h;
+  if (h === 'overview' || h === 'focus' || h === 'planner' || h === 'gv100' || h === 'm3' || h === 'p48' || h === 'p59' || h === 'p61') return h;
   return 'gv100';
 }
 
@@ -37,6 +39,9 @@ export function App() {
   const [p59Data, setP59Data] = useState<P59SnapshotData | null>(null);
   const [p59Klines, setP59Klines] = useState<M3KlineMap | null>(null);
   const [p59Error, setP59Error] = useState<string>('');
+  const [p61Data, setP61Data] = useState<P61SnapshotData | null>(null);
+  const [p61Klines, setP61Klines] = useState<M3KlineMap | null>(null);
+  const [p61Error, setP61Error] = useState<string>('');
   const [error, setError] = useState<string>('');
   const [mainTab, setMainTab] = useState<MainTab>(() => readTabFromHash());
   const [basis, setBasis] = useState<BasisKey>('etf_basis');
@@ -45,6 +50,7 @@ export function App() {
   const [m3StrategyId, setM3StrategyId] = useState<string>('');
   const [p48StrategyId, setP48StrategyId] = useState<string>('');
   const [p59StrategyId, setP59StrategyId] = useState<string>('');
+  const [p61StrategyId, setP61StrategyId] = useState<string>('');
   const navRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -65,7 +71,7 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const jumpToStrategy = (tab: 'gv100' | 'focus' | 'm3' | 'p48' | 'p59', strategyId: string) => {
+  const jumpToStrategy = (tab: 'gv100' | 'focus' | 'm3' | 'p48' | 'p59' | 'p61', strategyId: string) => {
     if (tab === 'focus') {
       setFocusStrategyId(strategyId);
     } else if (tab === 'm3') {
@@ -74,6 +80,8 @@ export function App() {
       setP48StrategyId(strategyId);
     } else if (tab === 'p59') {
       setP59StrategyId(strategyId);
+    } else if (tab === 'p61') {
+      setP61StrategyId(strategyId);
     }
     selectMainTab(tab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -247,6 +255,53 @@ export function App() {
     };
   }, [mainTab, p59Klines]);
 
+  const needsP61Snapshot = mainTab === 'overview' || mainTab === 'p61';
+
+  useEffect(() => {
+    if (!needsP61Snapshot || p61Data) return;
+    let cancelled = false;
+    setP61Error('');
+    fetch('./data/p61-snapshot.json', { cache: 'no-store' })
+      .then((r) => {
+        if (!r.ok) throw new Error(`P61 snapshot HTTP ${r.status}`);
+        return r.json() as Promise<P61SnapshotData>;
+      })
+      .then((snap) => {
+        if (!cancelled) {
+          setP61Data(snap);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setP61Error(err instanceof Error ? err.message : 'P61 数据加载失败');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsP61Snapshot, p61Data]);
+
+  useEffect(() => {
+    if (mainTab !== 'p61' || p61Klines) return;
+    let cancelled = false;
+    fetch('./data/p61-klines.json', { cache: 'no-store' })
+      .then((r) => {
+        if (!r.ok) throw new Error(`P61 klines HTTP ${r.status}`);
+        return r.json() as Promise<M3KlineMap>;
+      })
+      .then((kl) => {
+        if (!cancelled) {
+          setP61Klines(kl);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          console.warn('P61 klines fetch failed:', err);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mainTab, p61Klines]);
+
   if (error) {
     return (
       <div className="page-shell">
@@ -323,6 +378,13 @@ export function App() {
             </button>
             <button
               type="button"
+              className={`nav-tab ${mainTab === 'p61' ? 'active' : ''}`}
+              onClick={() => selectMainTab('p61')}
+            >
+              现金流接力<span className="hide-mobile">（P61）</span>
+            </button>
+            <button
+              type="button"
               className={`nav-tab ${mainTab === 'planner' ? 'active' : ''}`}
               onClick={() => selectMainTab('planner')}
             >
@@ -347,6 +409,8 @@ export function App() {
             p48Error={p48Error}
             p59Data={p59Data}
             p59Error={p59Error}
+            p61Data={p61Data}
+            p61Error={p61Error}
             activeBasis={basis}
             onSwitchBasis={setBasis}
             onJumpToStrategy={jumpToStrategy}
@@ -430,6 +494,14 @@ export function App() {
             <P59SchmittBoard data={p59Data} klines={p59Klines} initialStrategyId={p59StrategyId} />
           ) : (
             <div className="loading-box">正在加载 Phase 59 施密特无相位轮动策略与个股 K 线…</div>
+          )
+        ) : mainTab === 'p61' ? (
+          p61Error ? (
+            <div className="loading-box">P61 现金流接力快照读取失败：{p61Error}</div>
+          ) : p61Data ? (
+            <P61RelayBoard data={p61Data} klines={p61Klines} initialStrategyId={p61StrategyId} />
+          ) : (
+            <div className="loading-box">正在加载 Phase 61 现金流接力策略与个股 K 线…</div>
           )
         ) : (
           <CashInflowPlanner
