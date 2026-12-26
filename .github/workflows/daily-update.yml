@@ -177,9 +177,9 @@ jobs:
         run: |
           CHART_VER="${{ steps.commit_data.outputs.chart_ver }}"
           if [ "${{ github.event.inputs.force_notify }}" = "true" ]; then
-            python scripts/notify_etf_daily.py --force --mode "$ETF_NOTIFY_MODE" --chart-version "$CHART_VER"
+            python scripts/notify_etf_daily.py --force --mode "$ETF_NOTIFY_MODE" --chart-version "$CHART_VER" --strict
           else
-            python scripts/notify_etf_daily.py --mode "$ETF_NOTIFY_MODE" --chart-version "$CHART_VER"
+            python scripts/notify_etf_daily.py --mode "$ETF_NOTIFY_MODE" --chart-version "$CHART_VER" --strict
           fi
 
       - name: Warn if ETF notification failed

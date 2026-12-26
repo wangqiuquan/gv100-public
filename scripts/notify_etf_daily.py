@@ -507,6 +507,14 @@ def build_etf_signal(
             lines.append(f"**{fid} · {title}**（{mtype_zh}）")
             for d in diffs:
                 lines.append(_format_diff_line(d))
+            if any(
+                str(d.get("code") or "") in ("511010", "USHJ511010")
+                and float(d.get("curr_weight") or 0.0) > float(d.get("prev_weight") or 0.0) + 0.005
+                for d in diffs
+            ):
+                lines.append(
+                    "> - **小资金提示**：<3万买不起 511010(≈1.4万/手)时，有免五可用 511220 城投债(≈1千/手)替代，无免五优先 1,000元起逆回购。"
+                )
             lines.append(f"> - **什么时候调**：{_timing_hint(mtype, latest_date)}")
             lines.append("> - **怎么调**：先卖旧仓/超配释放资金，再整手（A股100股=1手）贴近盘口限价买入。")
             lines.append("")

@@ -100,6 +100,56 @@ def test_build_etf_signal_normal_switch_and_m3_digest() -> None:
     assert "**买入**" in md1 and "511010" in md1
     assert "什么时候调" in md1
     assert "怎么调" in md1
+    assert "小资金提示" in md1 and "511220 城投债" in md1
+
+
+def test_focus_511010_small_cap_bond_tip_boundary() -> None:
+    snap = copy.deepcopy(_load_json(GV100_SNAPSHOT))
+    eb = snap["gv100"]["etf_basis"]
+    eb["live_signal"]["signal_changed_today"] = False
+    for sk in ("a3_live_signal", "f5_live_signal", "f3_live_signal"):
+        if isinstance(eb.get(sk), dict):
+            eb[sk]["signal_changed_today"] = False
+    for f in snap["focus_strategies"]:
+        f["changed_today"] = False
+
+    tip = "> - **小资金提示**：<3万买不起 511010(≈1.4万/手)时，有免五可用 511220 城投债(≈1千/手)替代，无免五优先 1,000元起逆回购。"
+
+    # 1. Increasing USHJ511010 weight (> +0.005) triggers the tip
+    s_buy = copy.deepcopy(snap)
+    s_buy["focus_strategies"][0]["changed_today"] = True
+    s_buy["focus_strategies"][0]["previous_weights"] = [
+        {"symbol": "CASH", "code": "CASH", "name": "现金", "weight": 1.0}
+    ]
+    s_buy["focus_strategies"][0]["current_weights"] = [
+        {"symbol": "USHJ511010", "code": "USHJ511010", "name": "国债ETF", "weight": 0.5},
+        {"symbol": "CASH", "code": "CASH", "name": "现金", "weight": 0.5},
+    ]
+    assert tip in build_etf_signal(s_buy)["summary_markdown"]
+
+    # 2. Tiny drift (<= +0.005) does not trigger the tip
+    s_tiny = copy.deepcopy(snap)
+    s_tiny["focus_strategies"][0]["changed_today"] = True
+    s_tiny["focus_strategies"][0]["previous_weights"] = [
+        {"symbol": "USHJ511010", "code": "511010", "name": "国债ETF", "weight": 0.500},
+        {"symbol": "CASH", "code": "CASH", "name": "现金", "weight": 0.500},
+    ]
+    s_tiny["focus_strategies"][0]["current_weights"] = [
+        {"symbol": "USHJ511010", "code": "511010", "name": "国债ETF", "weight": 0.504},
+        {"symbol": "CASH", "code": "CASH", "name": "现金", "weight": 0.496},
+    ]
+    assert tip not in build_etf_signal(s_tiny)["summary_markdown"]
+
+    # 3. Selling 511010 does not trigger the tip
+    s_sell = copy.deepcopy(snap)
+    s_sell["focus_strategies"][0]["changed_today"] = True
+    s_sell["focus_strategies"][0]["previous_weights"] = [
+        {"symbol": "USHJ511010", "code": "511010", "name": "国债ETF", "weight": 1.0}
+    ]
+    s_sell["focus_strategies"][0]["current_weights"] = [
+        {"symbol": "CASH", "code": "CASH", "name": "现金", "weight": 1.0}
+    ]
+    assert tip not in build_etf_signal(s_sell)["summary_markdown"]
 
 
 def test_dispatch_quiet_hours_mixed_dates_and_smart_dedup(tmp_path: Path) -> None:

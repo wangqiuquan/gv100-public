@@ -196,8 +196,33 @@ def test_workflows_porcelain_rebase_and_env_hygiene() -> None:
     assert 'git add -- "${EXISTING_PATHS[@]}"' in m3_wf
     for name, txt in (("daily-m3-update", m3_wf), ("daily-update", etf_wf)):
         assert "id: send_notify" in txt, f"{name} must assign id: send_notify to notification step"
+        assert "continue-on-error: true" in txt, f"{name} must set continue-on-error: true on notification step"
         assert "if: steps.send_notify.outcome == 'failure'" in txt, f"{name} must warn on notification failure"
         assert "::warning::Notification step failed" in txt, f"{name} must emit GitHub warning annotation"
+    assert (
+        'python scripts/notify_etf_daily.py --force --mode "$ETF_NOTIFY_MODE" --chart-version "$CHART_VER" --strict'
+        in etf_wf
+    )
+    assert (
+        'python scripts/notify_etf_daily.py --mode "$ETF_NOTIFY_MODE" --chart-version "$CHART_VER" --strict'
+        in etf_wf
+    )
+    assert (
+        'python scripts/notify_mainboard_all.py --force --mode "$M3_NOTIFY_MODE" --chart-version "$CHART_VER" --strict'
+        in m3_wf
+    )
+    assert (
+        'python scripts/notify_mainboard_all.py --mode "$M3_NOTIFY_MODE" --chart-version "$CHART_VER" --strict'
+        in m3_wf
+    )
+    assert "python scripts/check_m3_auction.py $ARGS --strict" in auc_wf
+    assert "id: send_notify" in auc_wf
+    assert "continue-on-error: true" in auc_wf
+    assert "if: steps.send_notify.outcome == 'failure'" in auc_wf
+    assert (
+        "::warning::Auction check notification failed (check secrets/channel keys); state commit skipped if unchanged."
+        in auc_wf
+    )
     assert "FEISHU_RECEIVE_ID_TYPE" in auc_wf
     assert "M3_NOTIFY_MODE" in auc_wf
     assert "workflow_run:" not in dep_wf, "deploy-pages.yml must not double-deploy via workflow_run"
@@ -372,3 +397,75 @@ def test_wecom_markdown_truncation_cap() -> None:
         )
     assert ok is True
     assert len(captured["markdown"]["content"].encode("utf-8")) <= 3950
+
+
+def test_notify_mainboard_all_execution_window_and_defensive_etf_guidance() -> None:
+    exec_win = "> ⏰ **执行窗口**：次日 **09:26** 先看集合竞价排雷推送，**09:30–10:00** 限价执行（先卖后买）。"
+    pre_buy_hint = "  - 先卖空窗防守ETF释放资金，再按上述手数限价买入"
+
+    # Idle signal must omit execution window
+    idle = notify_mainboard_all.build_unified_mainboard_signal(
+        p63_sig={"signal_id": "P63_I", "latest_trade_date": "2026-12-25", "has_trade_action": False},
+        p61_sig={"signal_id": "P61_I", "latest_trade_date": "2026-12-25", "has_trade_action": False},
+        p59_sig={"signal_id": "P59_I", "latest_trade_date": "2026-12-25", "has_trade_action": False},
+        p48_sig={"signal_id": "P48_I", "latest_trade_date": "2026-12-25", "has_trade_action": False},
+        m3_sig={"signal_id": "M3_I", "latest_trade_date": "2026-12-25", "has_trade_action": False},
+    )
+    assert exec_win not in idle["summary_markdown"]
+
+    # Active signal shows execution window right under banner + post-sell / pre-buy defensive ETF guidance
+    p63_act = {
+        "signal_id": "P63_ACT",
+        "latest_trade_date": "2026-12-25",
+        "has_trade_action": True,
+        "gate_bh_schmitt": True,
+        "panic_relay_trig": False,
+        "sc_b20": 0.45,
+        # Sell-only with valid + zero/None lots
+        "small_10k_p63_2": {
+            "latest_nav": 1.2345,
+            "queued_sells": [{"code": "600001", "name": "卖A", "reason_zh": "止盈"}],
+            "queued_buys": [],
+            "idle_etf_lots": [
+                {"code": "511220", "name": "城投债ETF", "lots": 2},
+                {"code": "518880", "name": "黄金ETF", "lots": 1},
+                {"code": "511010", "name": "国债ETF", "lots": 0},
+                {"code": "159937", "name": "黄金9999", "lots": None},
+            ],
+        },
+        # Sell-only where no valid lots remain -> omit post-sell line
+        "small_5k_p63_2": {
+            "latest_nav": 1.1111,
+            "queued_sells": [{"code": "600002", "name": "卖B", "reason_zh": "退出"}],
+            "queued_buys": [],
+            "idle_etf_lots": [{"code": "511010", "name": "国债ETF", "lots": 0}],
+        },
+        # Buy-only with empty held_summary -> include pre-buy defensive ETF exit hint
+        "standard_8s_p63_2": {
+            "latest_nav": 2.3456,
+            "queued_sells": [],
+            "queued_buys": [{"code": "000001", "name": "买A", "lots": 3, "close": 11.2, "sleeve": "TREND"}],
+            "held_summary": [],
+        },
+        # Buy-only with existing holdings -> omit pre-buy defensive ETF exit hint
+        "standard_4s_p63_2": {
+            "latest_nav": 3.4567,
+            "queued_sells": [],
+            "queued_buys": [{"code": "000002", "name": "买B", "lots": 2, "close": 9.8, "sleeve": "PANIC"}],
+            "held_summary": [{"code": "600009", "name": "已有股", "ret_pct": 1.5}],
+        },
+    }
+    active = notify_mainboard_all.build_unified_mainboard_signal(
+        p63_sig=p63_act,
+        p61_sig={"signal_id": "P61_I", "latest_trade_date": "2026-12-25", "has_trade_action": False},
+        p59_sig={"signal_id": "P59_I", "latest_trade_date": "2026-12-25", "has_trade_action": False},
+        p48_sig={"signal_id": "P48_I", "latest_trade_date": "2026-12-25", "has_trade_action": False},
+        m3_sig={"signal_id": "M3_I", "latest_trade_date": "2026-12-25", "has_trade_action": False},
+    )
+    md = active["summary_markdown"]
+    banner_line = "> **主板 5 大策略合并简报**"
+    assert md.splitlines()[2].startswith(banner_line)
+    assert md.splitlines()[3] == exec_win
+    assert "  - 卖出成交后转入防守底仓：`511220` 城投债2手 · `518880` 黄金1手" in md
+    assert md.count("卖出成交后转入防守底仓：") == 1
+    assert md.count(pre_buy_hint) == 1

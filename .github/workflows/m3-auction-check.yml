@@ -38,6 +38,8 @@ jobs:
         run: pip install -r scripts/requirements.txt
 
       - name: Run 9:25 auction & notice guardrail check
+        id: send_notify
+        continue-on-error: true
         env:
           HITHINK_FINANCE_API_KEY: ${{ secrets.HITHINK_FINANCE_API_KEY }}
           M3_NOTIFY_MODE: ${{ vars.M3_NOTIFY_MODE || 'daily' }}
@@ -58,7 +60,11 @@ jobs:
           if [ "${{ github.event.inputs.force }}" = "true" ]; then
             ARGS="--force"
           fi
-          python scripts/check_m3_auction.py $ARGS
+          python scripts/check_m3_auction.py $ARGS --strict
+
+      - name: Warn if auction check notification failed
+        if: steps.send_notify.outcome == 'failure'
+        run: echo "::warning::Auction check notification failed (check secrets/channel keys); state commit skipped if unchanged."
 
       - name: Commit auction notify state if changed
         run: |

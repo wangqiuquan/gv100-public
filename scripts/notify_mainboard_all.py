@@ -97,6 +97,16 @@ def _tier_action_lines(label: str, tier: dict[str, Any] | None) -> list[str]:
         lines.append(f"  - 买{slv_pfx} `{b.get('code', '')}` {b.get('name', '')}{lots_str}{px_str}")
     if len(buys) > 4:
         lines.append(f"  - …其余 {len(buys) - 4} 笔买入（共 {len(buys)} 笔）见看板")
+    if sells and not buys and tier.get("idle_etf_lots"):
+        valid_lots = [e for e in (tier.get("idle_etf_lots") or []) if (e.get("lots") or 0) > 0]
+        if valid_lots:
+            ref = " · ".join(
+                f"`{e['code']}` {(e.get('name') or '').replace('ETF', '')}{int(e['lots'])}手"
+                for e in valid_lots
+            )
+            lines.append(f"  - 卖出成交后转入防守底仓：{ref}")
+    if buys and not sells and not tier.get("held_summary"):
+        lines.append("  - 先卖空窗防守ETF释放资金，再按上述手数限价买入")
     return lines
 
 
@@ -348,6 +358,8 @@ def build_unified_mainboard_signal(
         short_txt = idle_short
 
     md_lines = [f"![{card_alt}]({card_url})", "", banner]
+    if has_action:
+        md_lines.append("> ⏰ **执行窗口**：次日 **09:26** 先看集合竞价排雷推送，**09:30–10:00** 限价执行（先卖后买）。")
     if stale_details:
         md_lines.append(f"> ⚠️ **数据日期不一致**：{'、'.join(stale_details)} 滞后于 `{latest_date}`")
     md_lines.append("")

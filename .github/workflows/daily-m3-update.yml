@@ -219,9 +219,9 @@ jobs:
         run: |
           CHART_VER="${{ steps.commit_data.outputs.chart_ver }}"
           if [ "${{ github.event.inputs.force_notify }}" = "true" ]; then
-            python scripts/notify_mainboard_all.py --force --mode "$M3_NOTIFY_MODE" --chart-version "$CHART_VER"
+            python scripts/notify_mainboard_all.py --force --mode "$M3_NOTIFY_MODE" --chart-version "$CHART_VER" --strict
           else
-            python scripts/notify_mainboard_all.py --mode "$M3_NOTIFY_MODE" --chart-version "$CHART_VER"
+            python scripts/notify_mainboard_all.py --mode "$M3_NOTIFY_MODE" --chart-version "$CHART_VER" --strict
           fi
 
       - name: Warn if unified mainboard notification failed
