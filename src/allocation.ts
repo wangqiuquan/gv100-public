@@ -3,6 +3,8 @@ import type { FocusStrategy, SnapshotData, SpotPriceItem } from './types';
 export type PlannerStrategyId =
   | 'GV100_R3'
   | 'GV100_A3'
+  | 'GV100_F5'
+  | 'GV100_F3'
   | 'GV100_5050_M'
   | 'GV100_5050_Q'
   | string;
@@ -140,14 +142,16 @@ export function buildStrategyOptions(data: SnapshotData): StrategyOption[] {
   const isGrowth = live.current_side === 'G';
   const isA3Growth = (a3Live?.current_side ?? live.current_side) === 'G';
 
-  const gvEtfCurve = (key: 'R3' | 'A3' | 'M50' | 'Q50') => {
+  const gvEtfCurve = (key: 'R3' | 'A3' | 'F5' | 'F3' | 'M50' | 'Q50') => {
     const win = etfPack.windows.etf_live ?? etfPack.windows.full;
     return (win?.curve ?? []).map((p) => ({ d: p.d, nav: p[key] ?? p.R3 }));
   };
-  const gvIdxCurve = (key: 'R3' | 'A3' | 'M50' | 'Q50') => {
+  const gvIdxCurve = (key: 'R3' | 'A3' | 'F5' | 'F3' | 'M50' | 'Q50') => {
     const win = idxPack.windows.full;
     return (win?.curve ?? []).map((p) => ({ d: p.d, nav: p[key] ?? p.R3 }));
   };
+  const f5Live = etfPack.f5_live_signal;
+  const f3Live = etfPack.f3_live_signal;
 
   const options: StrategyOption[] = [
     {
@@ -193,6 +197,58 @@ export function buildStrategyOptions(data: SnapshotData): StrategyOption[] {
             bothNegativeDefense: live.both_negative_defense,
             curve: gvIdxCurve('A3').length > 20 ? gvIdxCurve('A3') : gvEtfCurve('A3'),
             curveLabel: gvIdxCurve('A3').length > 20 ? '全收益指数14年口径（480080/480081）' : '场内ETF口径',
+          },
+        ]
+      : []),
+    ...(f5Live
+      ? [
+          {
+            id: 'GV100_F5',
+            group: 'GV100' as const,
+            title: '成长100/价值100 · F5 双刹车×动态金纳债（综合防守）',
+            shortLabel: 'GV100 · F5 金纳债防守',
+            tag: '双刹车·金纳债',
+            marketType: 'CN' as const,
+            targets: f5Live.current_weights.map((w) => ({
+              symbol: w.symbol,
+              code: w.code,
+              name: w.name,
+              weight: w.weight,
+            })),
+            relatedSymbols: ['USZJ159259', 'USZJ159263', 'USHJ518880', 'USHJ513100', 'USHJ511010'],
+            latestDate: etfPack.latest_date,
+            releaseDate: etfPack.release_date,
+            rebalanceNote: 'M1A日频滞后 + 波动>35%/48%刹车 + 双破MA120封顶50% → 动态黄金/纳指/国债（1万小资金国债腿可换511220）',
+            nextCheckDate: live.next_check_date,
+            bothNegativeDefense: f5Live.bear_cap_active,
+            curve: gvIdxCurve('F5').length > 20 ? gvIdxCurve('F5') : gvEtfCurve('F5'),
+            curveLabel: gvIdxCurve('F5').length > 20 ? '全收益指数14年口径（480080/480081）' : '场内ETF口径',
+          },
+        ]
+      : []),
+    ...(f3Live
+      ? [
+          {
+            id: 'GV100_F3',
+            group: 'GV100' as const,
+            title: '成长100/价值100 · F3 双刹车×纯国内债金（70债30金）',
+            shortLabel: 'GV100 · F3 纯国内债金',
+            tag: '双刹车·纯国内',
+            marketType: 'CN' as const,
+            targets: f3Live.current_weights.map((w) => ({
+              symbol: w.symbol,
+              code: w.code,
+              name: w.name,
+              weight: w.weight,
+            })),
+            relatedSymbols: ['USZJ159259', 'USZJ159263', 'USHJ511010', 'USHJ518880'],
+            latestDate: etfPack.latest_date,
+            releaseDate: etfPack.release_date,
+            rebalanceNote: 'M1A日频滞后 + 波动>35%/48%刹车 + 双破MA120封顶50% → 纯国内70债30金·零QDII溢价（1万小资金国债腿可换511220）',
+            nextCheckDate: live.next_check_date,
+            bothNegativeDefense: f3Live.bear_cap_active,
+            curve: gvIdxCurve('F3').length > 20 ? gvIdxCurve('F3') : gvEtfCurve('F3'),
+            curveLabel: gvIdxCurve('F3').length > 20 ? '全收益指数14年口径（480080/480081）' : '场内ETF口径',
           },
         ]
       : []),

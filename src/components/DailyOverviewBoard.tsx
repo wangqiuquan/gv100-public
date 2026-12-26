@@ -49,12 +49,14 @@ interface OverviewRow {
 
 const GV_META: Array<{
   stratKey: StrategyKey;
-  curveKey: 'R3' | 'A3' | 'M50' | 'Q50';
+  curveKey: 'R3' | 'A3' | 'F5' | 'F3' | 'M50' | 'Q50';
   title: string;
   shortTag: string;
 }> = [
   { stratKey: 'R3_REGRESS_MOM', curveKey: 'R3', title: 'R3 25日回归动量', shortTag: '周检动量' },
   { stratKey: 'A3_FAST_EXIT', curveKey: 'A3', title: 'A3 成长快退', shortTag: '周进日退' },
+  { stratKey: 'F5_DYN_DEFENSE', curveKey: 'F5', title: 'F5 双刹车·金纳债', shortTag: '综合防守·金纳债' },
+  { stratKey: 'F3_CN_BG', curveKey: 'F3', title: 'F3 双刹车·纯国内债金', shortTag: '纯国内·70债30金' },
   { stratKey: 'B_5050_M', curveKey: 'M50', title: '50/50 月度再平衡', shortTag: '月度等权' },
   { stratKey: 'B_5050_Q', curveKey: 'Q50', title: '50/50 季度再平衡', shortTag: '季度等权' },
 ];
@@ -114,10 +116,12 @@ export function DailyOverviewBoard({
   const allRows = useMemo<OverviewRow[]>(() => {
     const rows: OverviewRow[] = [];
 
-    // 1. GV100 (3 or 4 strategies incl. optional A3 parallel curve)
+    // 1. GV100 (up to 6 strategies incl. A3, F5, F3)
     const gvCurve = gvPack.windows.full?.curve || [];
     for (const gm of GV_META) {
       if (gm.stratKey === 'A3_FAST_EXIT' && !gvPack.windows.full?.metrics?.A3_FAST_EXIT) continue;
+      if (gm.stratKey === 'F5_DYN_DEFENSE' && !gvPack.windows.full?.metrics?.F5_DYN_DEFENSE) continue;
+      if (gm.stratKey === 'F3_CN_BG' && !gvPack.windows.full?.metrics?.F3_CN_BG) continue;
       const seriesCurve = gvCurve.map((pt) => ({ d: pt.d, nav: pt[gm.curveKey] ?? NaN }));
       const returns = resolvePeriodReturns(gvPack.strategy_returns?.[gm.stratKey], seriesCurve);
       const mdd = gvPack.windows.full?.metrics?.[gm.stratKey]?.mdd ?? null;
@@ -138,6 +142,36 @@ export function DailyOverviewBoard({
         if (changedToday) {
           actionLabel = `切至 ${a3.current_label}`;
           actionTone = a3.current_side === 'V' ? 'exit' : 'entry';
+        }
+      } else if (gm.stratKey === 'F5_DYN_DEFENSE' && gvPack.f5_live_signal) {
+        const fs = gvPack.f5_live_signal;
+        const cw = fs.current_weights;
+        if (cw.length === 1) {
+          const w0 = cw[0];
+          const spot = activeBasis === 'etf_basis' ? data.spot_prices?.[w0.symbol]?.close : undefined;
+          holdingChip = `100% ${w0.name}(${w0.code})${spot ? ` ¥${spot.toFixed(3)}` : ''}`;
+        } else {
+          holdingChip = cw.map((w) => `${Math.round(w.weight * 100)}% ${w.name.replace('ETF', '').replace('国泰', '')}(${w.code})`).join(' · ');
+        }
+        changedToday = Boolean(fs.signal_changed_today);
+        if (changedToday) {
+          actionLabel = fs.equity_weight < 0.99 ? '触发风控调仓' : '切回进攻满仓';
+          actionTone = fs.equity_weight < 0.99 ? 'exit' : 'entry';
+        }
+      } else if (gm.stratKey === 'F3_CN_BG' && gvPack.f3_live_signal) {
+        const fs = gvPack.f3_live_signal;
+        const cw = fs.current_weights;
+        if (cw.length === 1) {
+          const w0 = cw[0];
+          const spot = activeBasis === 'etf_basis' ? data.spot_prices?.[w0.symbol]?.close : undefined;
+          holdingChip = `100% ${w0.name}(${w0.code})${spot ? ` ¥${spot.toFixed(3)}` : ''}`;
+        } else {
+          holdingChip = cw.map((w) => `${Math.round(w.weight * 100)}% ${w.name.replace('ETF', '').replace('国泰', '')}(${w.code})`).join(' · ');
+        }
+        changedToday = Boolean(fs.signal_changed_today);
+        if (changedToday) {
+          actionLabel = fs.equity_weight < 0.99 ? '触发风控调仓' : '切回进攻满仓';
+          actionTone = fs.equity_weight < 0.99 ? 'exit' : 'entry';
         }
       } else if (gm.stratKey === 'B_5050_M') {
         holdingChip = `50/50 · 偏离 ${fmtPct(gvPack.rebalance_assistant.monthly_5050.drift_pct, 1)}`;

@@ -203,3 +203,47 @@ def test_render_notify_charts_produce_valid_png(tmp_path: Path) -> None:
         raw = p.read_bytes()
         assert raw[:8] == b"\x89PNG\r\n\x1a\n"
         assert len(raw) > 20_000
+
+
+def test_build_etf_signal_f5_single_switch_instruction(tmp_path: Path) -> None:
+    snap = copy.deepcopy(_load_json(GV100_SNAPSHOT))
+    eb = snap["gv100"]["etf_basis"]
+    eb["live_signal"]["signal_changed_today"] = False
+    if isinstance(eb.get("a3_live_signal"), dict):
+        eb["a3_live_signal"]["signal_changed_today"] = False
+    if isinstance(eb.get("f3_live_signal"), dict):
+        eb["f3_live_signal"]["signal_changed_today"] = False
+    for f in snap["focus_strategies"]:
+        f["changed_today"] = False
+
+    eb["f5_live_signal"] = {
+        "id": "F5_DYN_DEFENSE",
+        "current_weights": [
+            {"symbol": "USZJ159263", "code": "159263", "name": "价值100", "weight": 0.5},
+            {"symbol": "USHJ511010", "code": "511010", "name": "国债ETF", "weight": 0.5},
+        ],
+        "previous_weights": [
+            {"symbol": "USZJ159263", "code": "159263", "name": "价值100", "weight": 1.0},
+        ],
+        "equity_weight": 0.5,
+        "equity_side": "V",
+        "vol20_held": 0.37,
+        "brake_tier": 1,
+        "bear_cap_active": False,
+        "signal_changed_today": True,
+        "last_switch_date": snap["meta"]["latest_trade_date"],
+        "state_summary": "风控50% · 价值10050% + 国债50%",
+        "small_cap_bond_note": "1万小资金国债511010单手超1万，实盘可用城投债511220替代",
+    }
+    eb["strategy_returns"]["F5_DYN_DEFENSE"] = {"d1": 0.004, "m1": 0.02, "m3": 0.05, "y1": 0.21, "all": 0.22}
+
+    sig = build_etf_signal(snap)
+    assert sig["has_trade_action"] is True
+    assert "F5 金纳债防守" in sig["summary_title"]
+    assert "511010" in sig["summary_markdown"]
+    assert "511220" in sig["summary_markdown"]
+    assert "F5" in sig["switched_ids"]
+
+    card_path = tmp_path / "etf-f5-card.png"
+    render_etf_daily_card(snap, card_path)
+    assert card_path.is_file() and card_path.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"

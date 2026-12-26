@@ -626,3 +626,102 @@ def test_align_cn_hfq_completeness_bridge_and_guards() -> None:
     assert ext2 == []
     assert str(aligned2["A"]["trade_date"].iloc[-1]) == "2026-12-21"
     assert str(aligned2["B"]["trade_date"].iloc[-1]) == "2026-12-21"
+
+
+def test_f5_and_f3_defense_causality_and_r3_invariance() -> None:
+    dates = pd.bdate_range("2024-01-02", periods=220).strftime("%Y-%m-%d").tolist()
+    n = len(dates)
+    rng = np.random.default_rng(7)
+    # Build synthetic rally -> crash-vol -> bear scenario to exercise both brakes
+    g_ret = np.full(n, 0.002)
+    g_ret[130:160] = rng.normal(-0.008, 0.036, 30)  # crash volatility > 48%
+    g_ret[160:] = -0.003
+    v_ret = np.full(n, 0.001)
+    v_ret[130:160] = rng.normal(-0.006, 0.032, 30)
+    v_ret[160:] = -0.0025
+
+    gc = 100.0 * np.cumprod(1.0 + g_ret)
+    vc = 100.0 * np.cumprod(1.0 + v_ret)
+    bc = 100.0 * np.cumprod(1.0 + np.full(n, 0.00015))
+    xc = 100.0 * np.cumprod(1.0 + np.full(n, 0.0008))
+    nc = 100.0 * np.cumprod(1.0 + np.full(n, 0.0010))
+
+    g_df = pd.DataFrame({"trade_date": dates, "open": gc, "close": gc})
+    v_df = pd.DataFrame({"trade_date": dates, "open": vc, "close": vc})
+    b_df = pd.DataFrame({"trade_date": dates, "open": bc, "close": bc})
+    x_df = pd.DataFrame({"trade_date": dates, "open": xc, "close": xc})
+    n_df = pd.DataFrame({"trade_date": dates, "open": nc, "close": nc})
+
+    base = run_gv100_basis(
+        g_df, v_df, basis_id="index_basis", g_code="480080", v_code="480081", g_label="成长100R", v_label="价值100R"
+    )
+    full = run_gv100_basis(
+        g_df,
+        v_df,
+        basis_id="index_basis",
+        g_code="480080",
+        v_code="480081",
+        g_label="成长100R",
+        v_label="价值100R",
+        bond_df=b_df,
+        gold_df=x_df,
+        ndx_df=n_df,
+    )
+
+    # R3 and A3 must remain bit-for-bit identical when defensive legs are attached
+    assert full["live_signal"] == base["live_signal"]
+    assert full["a3_live_signal"] == base["a3_live_signal"]
+    assert full["windows"]["full"]["metrics"]["R3_REGRESS_MOM"] == base["windows"]["full"]["metrics"]["R3_REGRESS_MOM"]
+    assert full["windows"]["full"]["metrics"]["A3_FAST_EXIT"] == base["windows"]["full"]["metrics"]["A3_FAST_EXIT"]
+
+    # F5 and F3 present, weights sum to 1.0, dual <MA120 bear cap active at end
+    for sig_key, m_key in (("f5_live_signal", "F5_DYN_DEFENSE"), ("f3_live_signal", "F3_CN_BG")):
+        sig = full[sig_key]
+        w_sum = sum(item["weight"] for item in sig["current_weights"])
+        assert abs(w_sum - 1.0) < 1e-3
+        assert sig["bear_cap_active"] is True
+        assert sig["equity_weight"] <= 0.50
+        assert m_key in full["windows"]["full"]["metrics"]
+
+    # Hard prefix-truncation causality check at bar 155
+    cut = 155
+    pref = run_gv100_basis(
+        g_df.iloc[:cut].reset_index(drop=True),
+        v_df.iloc[:cut].reset_index(drop=True),
+        basis_id="index_basis",
+        g_code="480080",
+        v_code="480081",
+        g_label="成长100R",
+        v_label="价值100R",
+        bond_df=b_df.iloc[:cut].reset_index(drop=True),
+        gold_df=x_df.iloc[:cut].reset_index(drop=True),
+        ndx_df=n_df.iloc[:cut].reset_index(drop=True),
+    )
+    pref_dt = dates[cut - 1]
+    full_map = {pt["d"]: pt for pt in full["windows"]["full"]["curve"]}
+    for pt in pref["windows"]["full"]["curve"]:
+        if pt["d"] <= pref_dt and pt["d"] in full_map:
+            assert abs(pt["F5"] - full_map[pt["d"]]["F5"]) < 1e-4
+            assert abs(pt["F3"] - full_map[pt["d"]]["F3"]) < 1e-4
+
+    # Pre-listing fallback: omit GOLD and NDX before end -> F3 falls back to 100% BOND (511010)
+    later_dt = dates[-5]
+    late_x = x_df[x_df["trade_date"] >= later_dt].reset_index(drop=True)
+    late_n = n_df[n_df["trade_date"] >= later_dt].reset_index(drop=True)
+    fb = run_gv100_basis(
+        g_df.iloc[:cut].reset_index(drop=True),
+        v_df.iloc[:cut].reset_index(drop=True),
+        basis_id="index_basis",
+        g_code="480080",
+        v_code="480081",
+        g_label="成长100R",
+        v_label="价值100R",
+        bond_df=b_df.iloc[:cut].reset_index(drop=True),
+        gold_df=late_x,
+        ndx_df=late_n,
+    )
+    f3_fb_codes = {w["code"]: w["weight"] for w in fb["f3_live_signal"]["current_weights"]}
+    assert "518880" not in f3_fb_codes
+    assert "513100" not in f3_fb_codes
+    if fb["f3_live_signal"]["equity_weight"] < 0.99:
+        assert f3_fb_codes.get("511010", 0.0) > 0.0

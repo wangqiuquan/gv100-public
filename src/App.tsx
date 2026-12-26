@@ -545,6 +545,7 @@ export function App() {
               pack={activePack}
               otherPack={otherPack}
               spotPrices={data.etf_spot_prices}
+              allSpotPrices={data.spot_prices}
               aligned={data.signal_alignment.aligned}
               onSwitchBasis={setBasis}
               onOpenPlanner={openPlanner}

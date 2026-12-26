@@ -11,15 +11,24 @@ const DIR_LABELS: Record<string, { text: string; cls: string }> = {
   V_TO_G: { text: '价值 → 成长', cls: 'g' },
   INIT_G: { text: '初始持有成长', cls: 'g' },
   INIT_V: { text: '初始持有价值', cls: 'v' },
+  TO_G: { text: '进攻 → 成长', cls: 'g' },
+  TO_V: { text: '切换 → 价值', cls: 'v' },
+  TO_DEF: { text: '触发风控 → 防守', cls: 'def' },
+  REBAL: { text: '仓位/袖套再平衡', cls: 'rebal' },
+  INIT: { text: '初始建仓', cls: 'v' },
 };
 
 export function SwitchTimeline({ pack }: Props) {
-  const [tab, setTab] = useState<'R3' | 'A3' | 'M50' | 'Q50'>('R3');
+  const [tab, setTab] = useState<'R3' | 'A3' | 'F5' | 'F3' | 'M50' | 'Q50'>('R3');
   const r3 = pack.switch_history.R3_REGRESS_MOM;
   const a3 = pack.switch_history.A3_FAST_EXIT ?? [];
+  const f5 = pack.switch_history.F5_DYN_DEFENSE ?? [];
+  const f3 = pack.switch_history.F3_CN_BG ?? [];
   const m50 = pack.switch_history.B_5050_M;
   const q50 = pack.switch_history.B_5050_Q;
-  const activeSwitchList = tab === 'A3' ? a3 : r3;
+  const activeSwitchList =
+    tab === 'A3' ? a3 : tab === 'F5' ? f5 : tab === 'F3' ? f3 : r3;
+  const isSwitchTab = tab === 'R3' || tab === 'A3' || tab === 'F5' || tab === 'F3';
 
   return (
     <section className="card" aria-label="历次切换与调仓流水">
@@ -39,6 +48,16 @@ export function SwitchTimeline({ pack }: Props) {
               A3 切换 ({a3.length})
             </button>
           )}
+          {f5.length > 0 && (
+            <button type="button" className={tab === 'F5' ? 'active' : ''} onClick={() => setTab('F5')}>
+              F5 调仓 ({f5.length})
+            </button>
+          )}
+          {f3.length > 0 && (
+            <button type="button" className={tab === 'F3' ? 'active' : ''} onClick={() => setTab('F3')}>
+              F3 调仓 ({f3.length})
+            </button>
+          )}
           <button type="button" className={tab === 'M50' ? 'active' : ''} onClick={() => setTab('M50')}>
             50/50 月度 ({m50.length})
           </button>
@@ -48,7 +67,7 @@ export function SwitchTimeline({ pack }: Props) {
         </div>
       </div>
 
-      {tab === 'R3' || tab === 'A3' ? (
+      {isSwitchTab ? (
         <div className="table-scroll-wrap">
           <table className="data-table">
             <thead>

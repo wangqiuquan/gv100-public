@@ -222,6 +222,10 @@ def _parse_switched_ids_from_signal_id(sig_id: str) -> set[str]:
             out.add("R3")
         elif p.startswith("A3:") and p.endswith(":1"):
             out.add("A3")
+        elif p.startswith("F5:") and p.endswith(":1"):
+            out.add("F5")
+        elif p.startswith("F3:") and p.endswith(":1"):
+            out.add("F3")
         elif p.startswith("M:"):
             if p.startswith("M:1"):
                 out.add("月50/50")
@@ -309,7 +313,18 @@ def build_etf_signal(
     a3_short = a3_label.replace(" ETF", "") if has_a3 else ""
     a3_changed = bool(a3_live.get("signal_changed_today")) if has_a3 else False
     a3_last_sw = str(a3_live.get("last_switch_date") or "") if has_a3 else ""
-    total_etf = 3 + (1 if has_a3 else 0) + len(focus_list)
+
+    f5_live = eb.get("f5_live_signal")
+    f5_ret = sret.get("F5_DYN_DEFENSE")
+    has_f5 = isinstance(f5_live, dict) and isinstance(f5_ret, dict)
+    f5_changed = bool(f5_live.get("signal_changed_today")) if has_f5 else False
+
+    f3_live = eb.get("f3_live_signal")
+    f3_ret = sret.get("F3_CN_BG")
+    has_f3 = isinstance(f3_live, dict) and isinstance(f3_ret, dict)
+    f3_changed = bool(f3_live.get("signal_changed_today")) if has_f3 else False
+
+    total_etf = 3 + (1 if has_a3 else 0) + (1 if has_f5 else 0) + (1 if has_f3 else 0) + len(focus_list)
 
     m50 = rebal["monthly_5050"]
     q50 = rebal["quarterly_5050"]
@@ -318,20 +333,26 @@ def build_etf_signal(
     rebal_due = m_rebal_due or q_rebal_due
 
     switched_focus = [f for f in focus_list if f.get("changed_today")]
-    has_trade_action = r3_changed or a3_changed or bool(switched_focus) or rebal_due
+    has_trade_action = r3_changed or a3_changed or f5_changed or f3_changed or bool(switched_focus) or rebal_due
 
     focus_sig = ";".join(
         f"{f.get('id')}:{int(bool(f.get('changed_today')))}:{_weights_signature(list(f.get('current_weights') or []))}"
         for f in focus_list
     )
     a3_sig_part = f"|A3:{a3_side}:{int(a3_changed)}" if has_a3 else ""
-    signal_id = f"{latest_date}|R3:{r3_side}:{int(r3_changed)}{a3_sig_part}|M:{int(m_rebal_due)}Q:{int(q_rebal_due)}|F:{focus_sig}"
+    f5_sig_part = f"|F5:{_weights_signature(list(f5_live.get('current_weights') or []))}:{int(f5_changed)}" if has_f5 else ""
+    f3_sig_part = f"|F3:{_weights_signature(list(f3_live.get('current_weights') or []))}:{int(f3_changed)}" if has_f3 else ""
+    signal_id = f"{latest_date}|R3:{r3_side}:{int(r3_changed)}{a3_sig_part}{f5_sig_part}{f3_sig_part}|M:{int(m_rebal_due)}Q:{int(q_rebal_due)}|F:{focus_sig}"
 
     changed_names: list[str] = []
     if r3_changed:
         changed_names.append("R3")
     if a3_changed:
         changed_names.append("A3")
+    if f5_changed:
+        changed_names.append("F5")
+    if f3_changed:
+        changed_names.append("F3")
     if m_rebal_due:
         changed_names.append("月50/50")
     if q_rebal_due:
@@ -349,6 +370,10 @@ def build_etf_signal(
             eb, a3_side, hist_key="A3_FAST_EXIT", curr_code_override=a3_code
         )
         summary_title = f"【ETF调仓】A3：卖{prev_name}{prev_code}→买{a3_short}{a3_code}（{latest_date}）"
+    elif len(changed_names) == 1 and f5_changed and has_f5:
+        summary_title = f"【ETF调仓】F5 金纳债防守：{f5_live.get('state_summary', '目标调整')}（{latest_date}）"
+    elif len(changed_names) == 1 and f3_changed and has_f3:
+        summary_title = f"【ETF调仓】F3 纯国内债金：{f3_live.get('state_summary', '目标调整')}（{latest_date}）"
     elif changed_names:
         summary_title = f"【ETF调仓】{latest_date} {len(changed_names)}套调仓 · {'/'.join(changed_names[:3])}"
     else:
@@ -391,6 +416,31 @@ def build_etf_signal(
             lines.append(f"> - **买入**：{a3_short} `{a3_code}`（`0% → 100%`）")
             lines.append(f"> - **什么时候调**：{_timing_hint('CN', latest_date)}")
             lines.append("> - **怎么调**：先卖旧仓释放资金，再整手（100股=1手）贴近盘口限价买入。")
+            lines.append("")
+
+        for def_title, def_live, def_chg in (
+            ("F5 双刹车·金纳债（综合防守升级版）", f5_live, f5_changed and has_f5),
+            ("F3 双刹车·纯国内债金（70债30金·零纳指）", f3_live, f3_changed and has_f3),
+        ):
+            if not def_chg or not isinstance(def_live, dict):
+                continue
+            diffs = _diff_weights(
+                list(def_live.get("previous_weights") or []),
+                list(def_live.get("current_weights") or []),
+            )
+            lines.append(f"**{def_title}**（纯 A股场内ETF）")
+            for d in diffs:
+                if d["kind"] == "保留":
+                    lines.append(f"> - **保留**：{d['name']} `{d['code']}`（维持 `{_fmt_w_pct(d['curr_weight'])}`）")
+                else:
+                    lines.append(
+                        f"> - **{d['kind']}**：{d['name']} `{d['code']}`"
+                        f"（`{_fmt_w_pct(d['prev_weight'])} → {_fmt_w_pct(d['curr_weight'])}`）"
+                    )
+            if def_live.get("small_cap_bond_note"):
+                lines.append(f"> - **小资金提示**：{def_live['small_cap_bond_note']}")
+            lines.append(f"> - **什么时候调**：{_timing_hint('CN', latest_date)}")
+            lines.append("> - **怎么调**：先卖旧仓/超配释放资金，再整手（100股=1手）贴近盘口限价买入。")
             lines.append("")
 
         for label, rb, due in (
@@ -461,6 +511,26 @@ def build_etf_signal(
                 )
             ]
             if has_a3 and isinstance(a3_ret, dict)
+            else []
+        ),
+        *(
+            [
+                (
+                    f"- **F5 双刹车·金纳债** · {_fmt_weights_compact(list(f5_live.get('current_weights') or []))}"
+                    f" ｜ 今日 `{_fmt_pct(f5_ret.get('d1'))}` · 1月 `{_fmt_pct(f5_ret.get('m1'))}` · 成立 `{_fmt_pct(f5_ret.get('all'))}`"
+                )
+            ]
+            if has_f5 and isinstance(f5_ret, dict) and isinstance(f5_live, dict)
+            else []
+        ),
+        *(
+            [
+                (
+                    f"- **F3 双刹车·纯国内债金** · {_fmt_weights_compact(list(f3_live.get('current_weights') or []))}"
+                    f" ｜ 今日 `{_fmt_pct(f3_ret.get('d1'))}` · 1月 `{_fmt_pct(f3_ret.get('m1'))}` · 成立 `{_fmt_pct(f3_ret.get('all'))}`"
+                )
+            ]
+            if has_f3 and isinstance(f3_ret, dict) and isinstance(f3_live, dict)
             else []
         ),
         (

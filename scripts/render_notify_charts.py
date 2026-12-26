@@ -362,6 +362,27 @@ def _extract_etf_action_items(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
             }
         )
 
+    for did, dkey, dtitle in (
+        ("F5", "f5_live_signal", "F5 双刹车·金纳债（防守）"),
+        ("F3", "f3_live_signal", "F3 双刹车·纯国内债金"),
+    ):
+        dlive = eb.get(dkey)
+        if isinstance(dlive, dict) and dlive.get("signal_changed_today"):
+            diffs = _diff_weights(
+                list(dlive.get("previous_weights") or []),
+                list(dlive.get("current_weights") or []),
+            )
+            active_legs = [d for d in diffs if d["kind"] != "持"]
+            kept_legs = [d for d in diffs if d["kind"] == "持"]
+            items.append(
+                {
+                    "id": did,
+                    "title": dtitle,
+                    "market": "A股 CN",
+                    "legs": active_legs + kept_legs[:1],
+                }
+            )
+
     for rid, title, rb in (
         ("月50/50", "50/50 月度再平衡", rebal.get("monthly_5050") or {}),
         ("季50/50", "50/50 季度再平衡", rebal.get("quarterly_5050") or {}),
@@ -910,10 +931,16 @@ def render_etf_daily_card(
         badge_text = "全员持有 · 无换仓"
         badge_bg, badge_bd, badge_fg = PILL_OK_BG, PILL_OK_BD, PILL_OK_TX
 
-    # Collect 10 or 11 strategies (including formal A3_FAST_EXIT when present)
+    # Collect 10 to 13 strategies (including formal A3 and upgraded F5 / F3 when present)
     a3_live = eb.get("a3_live_signal")
     a3_ret = sret.get("A3_FAST_EXIT")
     has_a3 = isinstance(a3_live, dict) and isinstance(a3_ret, dict)
+    f5_live = eb.get("f5_live_signal")
+    f5_ret = sret.get("F5_DYN_DEFENSE")
+    has_f5 = isinstance(f5_live, dict) and isinstance(f5_ret, dict)
+    f3_live = eb.get("f3_live_signal")
+    f3_ret = sret.get("F3_CN_BG")
+    has_f3 = isinstance(f3_live, dict) and isinstance(f3_ret, dict)
     rows: list[tuple[str, float, str, bool]] = [
         ("GV100 · R3 轮动", float(sret["R3_REGRESS_MOM"]["d1"]) * 100.0, r3_label, r3_changed),
         *(
@@ -926,6 +953,30 @@ def render_etf_daily_card(
                 )
             ]
             if has_a3 and isinstance(a3_live, dict) and isinstance(a3_ret, dict)
+            else []
+        ),
+        *(
+            [
+                (
+                    "GV100 · F5 金纳债防守",
+                    float(f5_ret["d1"]) * 100.0,
+                    _short_holding_label(list(f5_live.get("current_weights") or [])),
+                    bool(f5_live.get("signal_changed_today")),
+                )
+            ]
+            if has_f5 and isinstance(f5_live, dict) and isinstance(f5_ret, dict)
+            else []
+        ),
+        *(
+            [
+                (
+                    "GV100 · F3 纯国内债金",
+                    float(f3_ret["d1"]) * 100.0,
+                    _short_holding_label(list(f3_live.get("current_weights") or [])),
+                    bool(f3_live.get("signal_changed_today")),
+                )
+            ]
+            if has_f3 and isinstance(f3_live, dict) and isinstance(f3_ret, dict)
             else []
         ),
         ("GV100 · 50/50 月度", float(sret["B_5050_M"]["d1"]) * 100.0, "成长 · 价值", m_next == latest_date),
@@ -946,7 +997,7 @@ def render_etf_daily_card(
     gap = 0.16
     h_action = _calc_action_card_height(action_items)
     h_kpi = 0.96
-    h_ledger = 4.24 if has_a3 else 3.92
+    h_ledger = 0.92 + len(rows) * 0.30
     h_curve = 3.00
     h_m3 = 1.18 if has_m3 else 0.0
     h_footer = 0.42

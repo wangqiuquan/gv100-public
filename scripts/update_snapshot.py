@@ -922,6 +922,9 @@ def run_gv100_basis(
     cost_bps: float = 8.0,
     release_date: str = "2026-12-20",
     trading_days: list[str] | None = None,
+    bond_df: pd.DataFrame | None = None,
+    gold_df: pd.DataFrame | None = None,
+    ndx_df: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
     panel = (
         g_df[["trade_date", "open", "close"]]
@@ -1120,7 +1123,367 @@ def run_gv100_basis(
     both_neg = bool(live_gs and live_vs and live_gs.score <= 0.0 and live_vs.score <= 0.0)
     last_sw = r3_switches[-1]["date"] if r3_switches else dates[0]
 
-    _event_dates = {str(e["date"]) for e in (list(r3_switches) + list(a3_switches) + list(ev_m) + list(ev_q)) if e.get("date")}
+    # Optional 6-asset causal defensive strategies: F5_DYN_DEFENSE & F3_CN_BG
+    # Uses left join onto panel["trade_date"] so R3/A3/50-50 dates & values stay bit-for-bit unchanged.
+    has_def = (
+        bond_df is not None and not bond_df.empty
+        and gold_df is not None and not gold_df.empty
+        and ndx_df is not None and not ndx_df.empty
+    )
+    nav_f5: pd.Series | None = None
+    nav_f3: pd.Series | None = None
+    ev_f5_raw: list[dict[str, Any]] = []
+    ev_f3_raw: list[dict[str, Any]] = []
+    f5_switches: list[dict[str, Any]] = []
+    f3_switches: list[dict[str, Any]] = []
+    f5_live_signal: dict[str, Any] | None = None
+    f3_live_signal: dict[str, Any] | None = None
+
+    if has_def and bond_df is not None and gold_df is not None and ndx_df is not None:
+        dp = panel[["trade_date"]].copy()
+        for prefix, src_df in (("B", bond_df), ("X", gold_df), ("N", ndx_df)):
+            dp = dp.merge(
+                src_df[["trade_date", "open", "close"]].rename(
+                    columns={"open": f"{prefix}o", "close": f"{prefix}c"}
+                ),
+                on="trade_date",
+                how="left",
+            )
+            av = np.isfinite(dp[f"{prefix}c"].to_numpy(dtype=float)) & (dp[f"{prefix}c"].to_numpy(dtype=float) > 0.0)
+            first_v = dp[f"{prefix}c"].first_valid_index()
+            if first_v is not None:
+                dp.loc[first_v:, f"{prefix}o"] = dp.loc[first_v:, f"{prefix}o"].ffill()
+                dp.loc[first_v:, f"{prefix}c"] = dp.loc[first_v:, f"{prefix}c"].ffill()
+                av[first_v:] = True
+            dp[f"{prefix}_avail"] = av
+            dp[f"{prefix}o"] = dp[f"{prefix}o"].fillna(1.0)
+            dp[f"{prefix}c"] = dp[f"{prefix}c"].fillna(1.0)
+
+        bo = dp["Bo"].to_numpy(dtype=float)
+        bc = dp["Bc"].to_numpy(dtype=float)
+        xo = dp["Xo"].to_numpy(dtype=float)
+        xc = dp["Xc"].to_numpy(dtype=float)
+        no = dp["No"].to_numpy(dtype=float)
+        nc = dp["Nc"].to_numpy(dtype=float)
+        b_av = dp["B_avail"].to_numpy(dtype=bool)
+        x_av = dp["X_avail"].to_numpy(dtype=bool)
+        n_av = dp["N_avail"].to_numpy(dtype=bool)
+
+        def _r2_arr(arr: np.ndarray, av: np.ndarray | None = None) -> np.ndarray:
+            sc = np.full(n, np.nan, dtype=float)
+            for idx_k in range(24, n):
+                if av is not None and not bool(np.all(av[idx_k - 24 : idx_k + 1])):
+                    continue
+                st = regression_r2_stats(arr[: idx_k + 1], window=25, time_weighted=False)
+                if st is not None:
+                    sc[idx_k] = st.score
+            return sc
+
+        s25_g_a = _r2_arr(gc)
+        s25_v_a = _r2_arr(vc)
+        s25_b_a = _r2_arr(bc, b_av)
+        s25_x_a = _r2_arr(xc, x_av)
+        s25_n_a = _r2_arr(nc, n_av)
+
+        vol20_g = (pd.Series(gc).pct_change().rolling(20, min_periods=20).std(ddof=1) * math.sqrt(252.0)).to_numpy(dtype=float)
+        vol20_v = (pd.Series(vc).pct_change().rolling(20, min_periods=20).std(ddof=1) * math.sqrt(252.0)).to_numpy(dtype=float)
+        ma120_g = pd.Series(gc).rolling(120, min_periods=120).mean().to_numpy(dtype=float)
+        ma120_v = pd.Series(vc).rolling(120, min_periods=120).mean().to_numpy(dtype=float)
+
+        # Core M1A: daily R^2 entry with +0.20 hysteresis, daily exit on <= 0 or < value
+        m1a_targets = np.zeros((n, 6), dtype=float)
+        m1a_rebal = np.zeros(n, dtype=bool)
+        m1a_cur = 1  # 0=G, 1=V
+        m1a_init = False
+        for i in range(n):
+            if i < 24:
+                m1a_targets[i, 0] = 0.5
+                m1a_targets[i, 1] = 0.5
+                continue
+            gs_v, vs_v = s25_g_a[i], s25_v_a[i]
+            if np.isfinite(gs_v) and np.isfinite(vs_v):
+                want_g_enter = (gs_v > 0.0) and (gs_v > vs_v + 0.20)
+                want_g_exit = (gs_v <= 0.0) or (gs_v < vs_v)
+                if not m1a_init:
+                    m1a_init = True
+                    m1a_cur = 0 if want_g_enter else 1
+                    m1a_rebal[i] = True
+                elif m1a_cur == 1 and want_g_enter:
+                    m1a_cur = 0
+                    m1a_rebal[i] = True
+                elif m1a_cur == 0 and want_g_exit:
+                    m1a_cur = 1
+                    m1a_rebal[i] = True
+            m1a_targets[i, m1a_cur] = 1.0
+
+        def _def_vec_6(mode: str, i_bar: int) -> np.ndarray:
+            bk = bool(b_av[i_bar])
+            xk = bool(x_av[i_bar])
+            nk = bool(n_av[i_bar])
+            w6 = np.zeros(6, dtype=float)
+            if mode == "BG70_30":
+                w6[2] = 0.70
+                w6[3] = 0.30
+            else:  # DYN_GXN_TOP2
+                sb_v = float(s25_b_a[i_bar]) if np.isfinite(s25_b_a[i_bar]) else 0.0
+                sx_v = s25_x_a[i_bar]
+                sn_v = s25_n_a[i_bar]
+                pos: list[tuple[float, int]] = []
+                if xk and np.isfinite(sx_v) and sx_v > 0.0 and sx_v > sb_v:
+                    pos.append((float(sx_v), 3))
+                if nk and np.isfinite(sn_v) and sn_v > 0.0 and sn_v > sb_v:
+                    pos.append((float(sn_v), 4))
+                pos.sort(key=lambda pair: pair[0], reverse=True)
+                if not pos:
+                    w6[2] = 1.0
+                elif len(pos) >= 2:
+                    w6[3] = 0.50
+                    w6[4] = 0.50
+                else:
+                    w6[pos[0][1]] = 0.60
+                    w6[2] = 0.40
+            # Strictly causal pre-listing fallback: GOLD/NDX -> BOND; BOND -> CASH
+            if not xk and w6[3] > 0.0:
+                w6[2] += w6[3]
+                w6[3] = 0.0
+            if not nk and w6[4] > 0.0:
+                w6[2] += w6[4]
+                w6[4] = 0.0
+            if not bk and w6[2] > 0.0:
+                w6[5] += w6[2]
+                w6[2] = 0.0
+            sm = float(np.sum(w6))
+            if sm > 0.0:
+                w6 /= sm
+            else:
+                w6[5] = 1.0
+            return w6
+
+        def _build_def_strategy(def_mode: str) -> tuple[np.ndarray, np.ndarray, list[int], list[bool], list[float]]:
+            tgts = np.zeros((n, 6), dtype=float)
+            reb = np.zeros(n, dtype=bool)
+            tiers: list[int] = []
+            bears: list[bool] = []
+            eq_ws: list[float] = []
+            bt = 0
+            last_weq = 1.0
+            last_dv = np.zeros(6, dtype=float)
+            for i in range(n):
+                base_w = m1a_targets[i]
+                held_g = base_w[0] >= base_w[1]
+                h_vol = vol20_g[i] if held_g else vol20_v[i]
+                if np.isfinite(h_vol):
+                    if bt == 0:
+                        if h_vol > 0.48:
+                            bt = 2
+                        elif h_vol > 0.35:
+                            bt = 1
+                    elif bt == 1:
+                        if h_vol > 0.48:
+                            bt = 2
+                        elif h_vol < 0.30:
+                            bt = 0
+                    else:
+                        if h_vol < 0.30:
+                            bt = 0
+                        elif h_vol < 0.43:
+                            bt = 1
+                w_eq = 1.0 if bt == 0 else (0.50 if bt == 1 else 0.0)
+                bear_on = bool(
+                    np.isfinite(ma120_g[i]) and np.isfinite(ma120_v[i])
+                    and gc[i] < ma120_g[i] and vc[i] < ma120_v[i]
+                )
+                if bear_on:
+                    w_eq = min(w_eq, 0.50)
+
+                if w_eq < 0.9999:
+                    dv = _def_vec_6(def_mode, i)
+                    tgts[i] = w_eq * base_w + (1.0 - w_eq) * dv
+                    dv_chg = float(np.max(np.abs(dv - last_dv))) > 1e-6
+                    last_dv = dv
+                else:
+                    tgts[i] = base_w
+                    dv_chg = False
+
+                if m1a_rebal[i] or abs(w_eq - last_weq) > 1e-6 or (w_eq < 0.9999 and dv_chg):
+                    reb[i] = True
+                last_weq = w_eq
+                tiers.append(bt)
+                bears.append(bear_on)
+                eq_ws.append(w_eq)
+            return tgts, reb, tiers, bears, eq_ws
+
+        op6 = np.column_stack([go, vo, bo, xo, no, np.ones(n, dtype=float)])
+        cl6 = np.column_stack([gc, vc, bc, xc, nc, np.ones(n, dtype=float)])
+
+        def _sim6(tgts: np.ndarray, reb_mask: np.ndarray) -> tuple[pd.Series, list[dict[str, Any]]]:
+            cost = cost_bps / 10000.0
+            eq = 1.0
+            w = tgts[0].copy()
+            eq *= 1.0 - float(np.sum(np.abs(w))) * cost
+            id_gf = cl6[0] / op6[0]
+            eq *= float(np.dot(w, id_gf))
+            w = (w * id_gf) / float(np.dot(w, id_gf))
+            nav_list = [eq]
+            evs: list[dict[str, Any]] = []
+            pend_idx = -1
+            pend_tgt: np.ndarray | None = None
+            for i in range(1, n):
+                if pend_idx == i and pend_tgt is not None:
+                    ov_gf = op6[i] / cl6[i - 1]
+                    eq *= float(np.dot(w, ov_gf))
+                    pre_w = (w * ov_gf) / float(np.dot(w, ov_gf))
+                    to = float(np.sum(np.abs(pend_tgt - pre_w)))
+                    if to > 1e-6:
+                        eq *= 1.0 - to * cost
+                        evs.append(
+                            {
+                                "date": dates[i],
+                                "signal_date": dates[i - 1],
+                                "pre_w": pre_w.copy(),
+                                "tgt_w": pend_tgt.copy(),
+                                "turnover": round(to, 4),
+                                "nav": round(eq, 4),
+                            }
+                        )
+                    w = pend_tgt.copy()
+                    id_gf = cl6[i] / op6[i]
+                    eq *= float(np.dot(w, id_gf))
+                    w = (w * id_gf) / float(np.dot(w, id_gf))
+                    pend_idx = -1
+                    pend_tgt = None
+                else:
+                    gf = cl6[i] / cl6[i - 1]
+                    eq *= float(np.dot(w, gf))
+                    w = (w * gf) / float(np.dot(w, gf))
+                nav_list.append(eq)
+                if reb_mask[i] and i + 1 < n:
+                    pend_idx = i + 1
+                    pend_tgt = tgts[i].copy()
+            return pd.Series(nav_list, index=dates), evs
+
+        g_sym = "USZJ159259" if basis_id == "etf_basis" else "480080"
+        v_sym = "USZJ159263" if basis_id == "etf_basis" else "480081"
+        asset_meta6 = [
+            (g_sym, g_code, g_label.replace(" ETF", "")),
+            (v_sym, v_code, v_label.replace(" ETF", "")),
+            ("USHJ511010", "511010", "国债ETF"),
+            ("USHJ518880", "518880", "黄金ETF"),
+            ("USHJ513100", "513100", "纳指ETF国泰"),
+            ("CASH", "CASH", "现金"),
+        ]
+
+        def _vec_to_items(vec: np.ndarray) -> list[dict[str, Any]]:
+            items: list[dict[str, Any]] = []
+            for k in range(6):
+                wk = float(vec[k])
+                if wk >= 0.005:
+                    sym_k, code_k, name_k = asset_meta6[k]
+                    items.append({"symbol": sym_k, "code": code_k, "name": name_k, "weight": round(wk, 4)})
+            return items
+
+        def _compact_basket(vec: np.ndarray) -> tuple[str, str]:
+            parts: list[str] = []
+            codes: list[str] = []
+            for k in range(6):
+                wk = float(vec[k])
+                if wk >= 0.005:
+                    _, code_k, name_k = asset_meta6[k]
+                    short_n = name_k.replace("ETF", "").replace("国泰", "").replace("指数", "").strip()
+                    pct = round(wk * 100.0)
+                    parts.append(f"{short_n}{pct}%" if pct < 100 else short_n)
+                    codes.append(code_k)
+            return " + ".join(parts) if parts else "现金", "/".join(codes) if codes else "CASH"
+
+        def _enrich_6(evs: list[dict[str, Any]], nav_s: pd.Series) -> list[dict[str, Any]]:
+            out_sw: list[dict[str, Any]] = []
+            for k, ev in enumerate(evs):
+                prev_nav = evs[k - 1]["nav"] if k > 0 else 1.0
+                next_date = evs[k + 1]["date"] if k + 1 < len(evs) else dates[-1]
+                next_nav = evs[k + 1]["nav"] if k + 1 < len(evs) else float(nav_s.iloc[-1])
+                hd = (date.fromisoformat(next_date) - date.fromisoformat(ev["date"])).days
+                seg_ret = next_nav / ev["nav"] - 1.0 if ev["nav"] > 0 else 0.0
+                pw, tw = ev["pre_w"], ev["tgt_w"]
+                eq_p = float(pw[0] + pw[1])
+                eq_t = float(tw[0] + tw[1])
+                if eq_t < eq_p - 0.10:
+                    direction = "TO_DEF"
+                elif tw[0] > 0.45 and pw[0] < 0.25:
+                    direction = "TO_G"
+                elif tw[1] > 0.45 and pw[1] < 0.25:
+                    direction = "TO_V"
+                else:
+                    direction = "REBAL"
+                tgt_txt, tgt_code = _compact_basket(tw)
+                out_sw.append(
+                    {
+                        "date": ev["date"],
+                        "signal_date": ev["signal_date"],
+                        "direction": direction,
+                        "target": tgt_txt,
+                        "target_code": tgt_code,
+                        "holding_days": hd,
+                        "segment_return": round(seg_ret, 5),
+                        "prior_nav": round(prev_nav, 4),
+                        "nav": ev["nav"],
+                    }
+                )
+            return out_sw
+
+        def _build_live_sig(
+            sid_lbl: str,
+            tgts: np.ndarray,
+            reb_mask: np.ndarray,
+            tiers: list[int],
+            bears: list[bool],
+            eq_ws: list[float],
+            sw_list: list[dict[str, Any]],
+            evs: list[dict[str, Any]],
+        ) -> dict[str, Any]:
+            w_now = tgts[-1]
+            prev_w = evs[-1]["pre_w"] if evs else w_now
+            held_g = bool(m1a_targets[-1, 0] >= m1a_targets[-1, 1])
+            hv = vol20_g[-1] if held_g else vol20_v[-1]
+            weq = eq_ws[-1]
+            bt_now = tiers[-1]
+            br_now = bears[-1]
+            b_txt, _ = _compact_basket(w_now)
+            if weq >= 0.999:
+                state_sum = f"满仓{b_txt}"
+            elif weq <= 0.001:
+                state_sum = f"避险清仓 · {b_txt}"
+            else:
+                state_sum = f"风控{round(weq * 100)}% · {b_txt}"
+            has_bond = bool(w_now[2] >= 0.005)
+            return {
+                "id": sid_lbl,
+                "current_weights": _vec_to_items(w_now),
+                "previous_weights": _vec_to_items(prev_w),
+                "equity_weight": round(float(weq), 4),
+                "equity_side": "G" if held_g else "V",
+                "vol20_held": round(float(hv), 4) if np.isfinite(hv) else None,
+                "brake_tier": int(bt_now),
+                "bear_cap_active": bool(br_now),
+                "signal_changed_today": bool(reb_mask[-1]) if n > 0 else False,
+                "last_switch_date": sw_list[-1]["date"] if sw_list else dates[0],
+                "state_summary": state_sum,
+                "small_cap_bond_note": "1万小资金国债511010单手超1万，实盘可用城投债511220替代" if has_bond else None,
+            }
+
+        t_f5, r_f5, tiers_f5, bears_f5, eqw_f5 = _build_def_strategy("DYN_GXN_TOP2")
+        t_f3, r_f3, tiers_f3, bears_f3, eqw_f3 = _build_def_strategy("BG70_30")
+        nav_f5, ev_f5_raw = _sim6(t_f5, r_f5)
+        nav_f3, ev_f3_raw = _sim6(t_f3, r_f3)
+        f5_switches = _enrich_6(ev_f5_raw, nav_f5)
+        f3_switches = _enrich_6(ev_f3_raw, nav_f3)
+        f5_live_signal = _build_live_sig("F5_DYN_DEFENSE", t_f5, r_f5, tiers_f5, bears_f5, eqw_f5, f5_switches, ev_f5_raw)
+        f3_live_signal = _build_live_sig("F3_CN_BG", t_f3, r_f3, tiers_f3, bears_f3, eqw_f3, f3_switches, ev_f3_raw)
+
+    _event_dates = {
+        str(e["date"])
+        for e in (list(r3_switches) + list(a3_switches) + list(f5_switches) + list(f3_switches) + list(ev_m) + list(ev_q))
+        if e.get("date")
+    }
 
     # Build period windows
     def _window_pack(start_dt: str | None, max_pts: int = 360) -> dict[str, Any]:
@@ -1138,6 +1501,19 @@ def run_gv100_basis(
             "GRW": _reb(nav_g),
             "VAL": _reb(nav_v),
         }
+        metrics_d: dict[str, Any] = {
+            "R3_REGRESS_MOM": _metrics_from_nav(pd.Series(arrs["R3"], index=idx_dates)),
+            "A3_FAST_EXIT": _metrics_from_nav(pd.Series(arrs["A3"], index=idx_dates)),
+            "B_5050_M": _metrics_from_nav(pd.Series(arrs["M50"], index=idx_dates)),
+            "B_5050_Q": _metrics_from_nav(pd.Series(arrs["Q50"], index=idx_dates)),
+            "B_GRW": _metrics_from_nav(pd.Series(arrs["GRW"], index=idx_dates)),
+            "B_VAL": _metrics_from_nav(pd.Series(arrs["VAL"], index=idx_dates)),
+        }
+        if nav_f5 is not None and nav_f3 is not None:
+            arrs["F5"] = _reb(nav_f5)
+            arrs["F3"] = _reb(nav_f3)
+            metrics_d["F5_DYN_DEFENSE"] = _metrics_from_nav(pd.Series(arrs["F5"], index=idx_dates))
+            metrics_d["F3_CN_BG"] = _metrics_from_nav(pd.Series(arrs["F3"], index=idx_dates))
         return {
             "start_date": idx_dates[0],
             "end_date": idx_dates[-1],
@@ -1148,17 +1524,10 @@ def run_gv100_basis(
                 dense_tail_points=260,
                 keep_dates=(({release_date} if release_date else set()) | _event_dates),
             ),
-            "metrics": {
-                "R3_REGRESS_MOM": _metrics_from_nav(pd.Series(arrs["R3"], index=idx_dates)),
-                "A3_FAST_EXIT": _metrics_from_nav(pd.Series(arrs["A3"], index=idx_dates)),
-                "B_5050_M": _metrics_from_nav(pd.Series(arrs["M50"], index=idx_dates)),
-                "B_5050_Q": _metrics_from_nav(pd.Series(arrs["Q50"], index=idx_dates)),
-                "B_GRW": _metrics_from_nav(pd.Series(arrs["GRW"], index=idx_dates)),
-                "B_VAL": _metrics_from_nav(pd.Series(arrs["VAL"], index=idx_dates)),
-            },
+            "metrics": metrics_d,
         }
 
-    strategy_returns = {
+    strategy_returns: dict[str, Any] = {
         "R3_REGRESS_MOM": _compute_period_returns(dates, nav_r3.to_numpy(dtype=float)),
         "A3_FAST_EXIT": _compute_period_returns(dates, nav_a3.to_numpy(dtype=float)),
         "B_5050_M": _compute_period_returns(dates, nav_m.to_numpy(dtype=float)),
@@ -1166,6 +1535,9 @@ def run_gv100_basis(
         "B_GRW": _compute_period_returns(dates, nav_g.to_numpy(dtype=float)),
         "B_VAL": _compute_period_returns(dates, nav_v.to_numpy(dtype=float)),
     }
+    if nav_f5 is not None and nav_f3 is not None:
+        strategy_returns["F5_DYN_DEFENSE"] = _compute_period_returns(dates, nav_f5.to_numpy(dtype=float))
+        strategy_returns["F3_CN_BG"] = _compute_period_returns(dates, nav_f3.to_numpy(dtype=float))
 
     windows: dict[str, Any] = {"full": _window_pack(None)}
     if basis_id == "index_basis":
@@ -1212,6 +1584,14 @@ def run_gv100_basis(
             "last_switch_date": a3_switches[-1]["date"] if a3_switches else dates[0],
             "fast_exit_active": bool(a3_cur_hold == "V" and cur_hold == "G"),
         },
+        **(
+            {
+                "f5_live_signal": f5_live_signal,
+                "f3_live_signal": f3_live_signal,
+            }
+            if f5_live_signal is not None and f3_live_signal is not None
+            else {}
+        ),
         "rebalance_assistant": {
             "monthly_5050": {
                 **_drift(month_ends),
@@ -1227,6 +1607,14 @@ def run_gv100_basis(
         "switch_history": {
             "R3_REGRESS_MOM": list(reversed(r3_switches[-40:])),
             "A3_FAST_EXIT": list(reversed(a3_switches[-40:])),
+            **(
+                {
+                    "F5_DYN_DEFENSE": list(reversed(f5_switches[-40:])),
+                    "F3_CN_BG": list(reversed(f3_switches[-40:])),
+                }
+                if f5_live_signal is not None and f3_live_signal is not None
+                else {}
+            ),
             "B_5050_M": list(reversed(ev_m[-24:])),
             "B_5050_Q": list(reversed(ev_q[-24:])),
         },
@@ -1773,12 +2161,26 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
             print(f"[update_snapshot] WARN: Hithink 513100 NAV fallback ({type(exc).__name__})", flush=True)
 
     for sym, secid in FOCUS_CN_SECIDS.items():
-        beg = "20250101" if sym in {"USZJ159259", "USZJ159263"} else "20180101"
+        if sym in {"USZJ159259", "USZJ159263"}:
+            beg = "20250101"
+        elif sym in {"USHJ511010", "USHJ518880", "USHJ513100"}:
+            beg = "20130101"
+        else:
+            beg = "20180101"
         tdf = ths_cn_dfs.get(sym)
         if tdf is not None and not tdf.empty:
             tdf = _filter_closed_bars(tdf, "CN")
             # For newer ETFs (159259/159263), THS already covers 100% of listing history.
-            if sym in {"USZJ159259", "USZJ159263"} or str(tdf["trade_date"].iloc[0]) <= "2020-01-10":
+            # For defensive legs (511010/518880/513100), require history back to 2013 for 14y index_basis.
+            full_enough = (
+                sym in {"USZJ159259", "USZJ159263"}
+                or (
+                    str(tdf["trade_date"].iloc[0]) <= "2013-08-01"
+                    if sym in {"USHJ511010", "USHJ518880", "USHJ513100"}
+                    else str(tdf["trade_date"].iloc[0]) <= "2020-01-10"
+                )
+            )
+            if full_enough:
                 cn_dfs[sym] = tdf
             else:
                 try:
@@ -1919,6 +2321,9 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
         v_label="价值100 ETF",
         cost_bps=8.0,
         trading_days=trading_days,
+        bond_df=cn_dfs["USHJ511010"],
+        gold_df=cn_dfs["USHJ518880"],
+        ndx_df=cn_dfs["USHJ513100"],
     )
     index_basis = run_gv100_basis(
         idx_g_tr,
@@ -1930,6 +2335,9 @@ def build_snapshot(client: httpx.Client) -> dict[str, Any]:
         v_label="价值100R 指数",
         cost_bps=8.0,
         trading_days=trading_days,
+        bond_df=cn_dfs["USHJ511010"],
+        gold_df=cn_dfs["USHJ518880"],
+        ndx_df=cn_dfs["USHJ513100"],
     )
 
     # 5. Market regime & tracking diagnostics

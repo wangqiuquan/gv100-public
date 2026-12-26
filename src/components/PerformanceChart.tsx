@@ -16,7 +16,7 @@ interface Props {
   indexPack: GvBasisPack;
 }
 
-type GvSeriesKey = 'R3' | 'A3' | 'M50' | 'Q50' | 'GRW' | 'VAL';
+type GvSeriesKey = 'R3' | 'A3' | 'F5' | 'F3' | 'M50' | 'Q50' | 'GRW' | 'VAL';
 
 const SERIES_META: Array<{
   key: GvSeriesKey;
@@ -27,6 +27,8 @@ const SERIES_META: Array<{
 }> = [
   { key: 'R3', stratKey: 'R3_REGRESS_MOM', label: 'R3 25日回归动量', color: '#B83A2D' },
   { key: 'A3', stratKey: 'A3_FAST_EXIT', label: 'A3 成长快退', color: '#1F6A6E' },
+  { key: 'F5', stratKey: 'F5_DYN_DEFENSE', label: 'F5 双刹车·金纳债', color: '#5B4B8A' },
+  { key: 'F3', stratKey: 'F3_CN_BG', label: 'F3 双刹车·纯国内债金', color: '#8F5B1E' },
   { key: 'M50', stratKey: 'B_5050_M', label: '50/50 月度', color: '#C96442' },
   { key: 'Q50', stratKey: 'B_5050_Q', label: '50/50 季度', color: '#2D6A4F', dash: '5 3' },
   { key: 'GRW', stratKey: 'B_GRW', label: '单买成长100', color: '#495878', dash: '2 2' },
@@ -81,6 +83,8 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
     const out: Record<GvSeriesKey, Map<string, number | null>> = {
       R3: new Map(),
       A3: new Map(),
+      F5: new Map(),
+      F3: new Map(),
       M50: new Map(),
       Q50: new Map(),
       GRW: new Map(),
@@ -119,16 +123,22 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
   const chartPoints = useMemo(() => {
     if (!basePoint) return [];
     const baseA3 = basePoint.A3 ?? basePoint.R3;
+    const baseF5 = basePoint.F5 ?? basePoint.R3;
+    const baseF3 = basePoint.F3 ?? basePoint.R3;
     return slicedCurve.map((pt) => ({
       d: pt.d,
       R3: calcIntervalReturn(pt.R3, basePoint.R3),
       A3: calcIntervalReturn(pt.A3 ?? pt.R3, baseA3),
+      F5: calcIntervalReturn(pt.F5 ?? pt.R3, baseF5),
+      F3: calcIntervalReturn(pt.F3 ?? pt.R3, baseF3),
       M50: calcIntervalReturn(pt.M50, basePoint.M50),
       Q50: calcIntervalReturn(pt.Q50, basePoint.Q50),
       GRW: calcIntervalReturn(pt.GRW, basePoint.GRW),
       VAL: calcIntervalReturn(pt.VAL, basePoint.VAL),
       normR3: basePoint.R3 > 0 ? pt.R3 / basePoint.R3 : 1,
       normA3: baseA3 > 0 ? (pt.A3 ?? pt.R3) / baseA3 : 1,
+      normF5: baseF5 > 0 ? (pt.F5 ?? pt.R3) / baseF5 : 1,
+      normF3: baseF3 > 0 ? (pt.F3 ?? pt.R3) / baseF3 : 1,
       normM50: basePoint.M50 > 0 ? pt.M50 / basePoint.M50 : 1,
       normQ50: basePoint.Q50 > 0 ? pt.Q50 / basePoint.Q50 : 1,
       normGRW: basePoint.GRW > 0 ? pt.GRW / basePoint.GRW : 1,
@@ -181,10 +191,10 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
     setHidden((prev) => ({ ...prev, [k]: !prev[k] }));
   };
 
-  // Switch (R3 / A3) and rebalance (50/50 monthly / quarterly) markers snapped onto visible chart points
+  // Switch (R3 / A3 / F5 / F3) and rebalance (50/50 monthly / quarterly) markers snapped onto visible chart points
   const eventMarks = useMemo(() => {
     const dates = chartPoints.map((p) => p.d);
-    const out: Array<{ idx: number; key: 'R3' | 'A3' | 'M50' | 'Q50'; date: string; text: string; color: string }> = [];
+    const out: Array<{ idx: number; key: 'R3' | 'A3' | 'F5' | 'F3' | 'M50' | 'Q50'; date: string; text: string; color: string }> = [];
     for (const ev of basisPack.switch_history.R3_REGRESS_MOM) {
       if (ev.direction !== 'G_TO_V' && ev.direction !== 'V_TO_G') continue;
       const idx = snapEventIndex(dates, ev.date);
@@ -210,6 +220,23 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
         text: `A3 切换 → ${toG ? '成长100' : '价值100'}（持有 ${ev.holding_days} 天，上段 ${fmtPct(ev.segment_return, 2, true)}）`,
         color: '#1F6A6E',
       });
+    }
+    for (const [key, label, color, list] of [
+      ['F5', 'F5 金纳债防守', '#5B4B8A', basisPack.switch_history.F5_DYN_DEFENSE ?? []],
+      ['F3', 'F3 纯国内债金', '#8F5B1E', basisPack.switch_history.F3_CN_BG ?? []],
+    ] as const) {
+      for (const ev of list) {
+        if (ev.direction !== 'TO_DEF' && ev.direction !== 'TO_G' && ev.direction !== 'TO_V') continue;
+        const idx = snapEventIndex(dates, ev.date);
+        if (idx === null) continue;
+        out.push({
+          idx,
+          key,
+          date: ev.date,
+          text: `${label} → ${ev.target}（持有 ${ev.holding_days} 天，上段 ${fmtPct(ev.segment_return, 2, true)}）`,
+          color,
+        });
+      }
     }
     for (const [key, label, list] of [
       ['M50', '50/50 月度再平衡', basisPack.switch_history.B_5050_M],
@@ -401,7 +428,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
                 d={dAttr}
                 fill="none"
                 stroke={s.color}
-                strokeWidth={s.key === 'R3' ? 2.4 : s.key === 'A3' ? 2.0 : 1.75}
+                strokeWidth={s.key === 'R3' || s.key === 'F5' ? 2.25 : s.key === 'A3' || s.key === 'F3' ? 2.0 : 1.7}
                 strokeDasharray={s.dash}
                 strokeLinejoin="round"
               />

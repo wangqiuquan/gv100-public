@@ -1,4 +1,4 @@
-import type { BasisKey, GvBasisPack, SnapshotData, StrategyKey } from '../types';
+import type { BasisKey, GvBasisPack, GvDefenseLiveSignal, SnapshotData, StrategyKey } from '../types';
 import { daysUntil, fmtNum, fmtPct, retTone } from '../format';
 import { resolvePeriodReturns } from '../curveUtils';
 
@@ -7,6 +7,7 @@ interface Props {
   pack: GvBasisPack;
   otherPack: GvBasisPack;
   spotPrices?: SnapshotData['etf_spot_prices'];
+  allSpotPrices?: SnapshotData['spot_prices'];
   aligned: boolean;
   onSwitchBasis: (basis: BasisKey) => void;
   onOpenPlanner?: (strategyId: string) => void;
@@ -17,12 +18,15 @@ export function HeroSignalCard({
   pack,
   otherPack,
   spotPrices,
+  allSpotPrices,
   aligned,
   onSwitchBasis,
   onOpenPlanner,
 }: Props) {
   const sig = pack.live_signal;
   const a3Sig = pack.a3_live_signal;
+  const f5Sig = pack.f5_live_signal;
+  const f3Sig = pack.f3_live_signal;
   const isGrowth = sig.current_side === 'G';
   const gScore = sig.growth_25d.score;
   const vScore = sig.value_25d.score;
@@ -35,7 +39,7 @@ export function HeroSignalCard({
   const fullCurve = pack.windows.full?.curve || [];
   const fullMetrics = pack.windows.full?.metrics;
 
-  const getPeriod = (stratKey: StrategyKey, curveKey: 'R3' | 'A3' | 'M50' | 'Q50') =>
+  const getPeriod = (stratKey: StrategyKey, curveKey: 'R3' | 'A3' | 'F5' | 'F3' | 'M50' | 'Q50') =>
     resolvePeriodReturns(
       pack.strategy_returns?.[stratKey],
       fullCurve.map((pt) => ({ d: pt.d, nav: pt[curveKey] ?? 1 })),
@@ -43,16 +47,31 @@ export function HeroSignalCard({
 
   const r3Period = getPeriod('R3_REGRESS_MOM', 'R3');
   const a3Period = a3Sig && fullMetrics?.A3_FAST_EXIT ? getPeriod('A3_FAST_EXIT', 'A3') : null;
+  const f5Period = f5Sig && fullMetrics?.F5_DYN_DEFENSE ? getPeriod('F5_DYN_DEFENSE', 'F5') : null;
+  const f3Period = f3Sig && fullMetrics?.F3_CN_BG ? getPeriod('F3_CN_BG', 'F3') : null;
   const m50Period = getPeriod('B_5050_M', 'M50');
   const q50Period = getPeriod('B_5050_Q', 'Q50');
 
   const r3LatestSw = pack.switch_history.R3_REGRESS_MOM?.[0];
   const a3LatestSw = pack.switch_history.A3_FAST_EXIT?.[0];
+  const f5LatestSw = pack.switch_history.F5_DYN_DEFENSE?.[0];
+  const f3LatestSw = pack.switch_history.F3_CN_BG?.[0];
 
   const spotOf = (side: 'G' | 'V', code: string) => {
     if (!isEtfView || !spotPrices) return null;
     const item = spotPrices[code as '159259' | '159263'] ?? spotPrices[side === 'G' ? '159259' : '159263'];
     return item && Number.isFinite(item.close) && item.close > 0 ? item.close : null;
+  };
+
+  const spotOfSymbol = (sym: string, code: string): number | null => {
+    if (!isEtfView) return null;
+    const byMap = allSpotPrices?.[sym]?.close;
+    if (byMap && Number.isFinite(byMap) && byMap > 0) return byMap;
+    if (code === '159259' || code === '159263') {
+      const sp = spotPrices?.[code]?.close;
+      if (sp && Number.isFinite(sp) && sp > 0) return sp;
+    }
+    return null;
   };
 
   const r3Spot = spotOf(sig.current_side, sig.current_code);
@@ -61,12 +80,125 @@ export function HeroSignalCard({
   const dailyStripItems: Array<{ label: string; stratKey: StrategyKey; d1: number | null }> = [
     { label: 'R3 25日回归动量', stratKey: 'R3_REGRESS_MOM', d1: r3Period.d1 },
     ...(a3Period ? [{ label: 'A3 成长快退', stratKey: 'A3_FAST_EXIT' as StrategyKey, d1: a3Period.d1 }] : []),
+    ...(f5Period ? [{ label: 'F5 金纳债防守', stratKey: 'F5_DYN_DEFENSE' as StrategyKey, d1: f5Period.d1 }] : []),
+    ...(f3Period ? [{ label: 'F3 纯国内债金', stratKey: 'F3_CN_BG' as StrategyKey, d1: f3Period.d1 }] : []),
     { label: '50/50 月度', stratKey: 'B_5050_M', d1: m50Period.d1 },
     { label: '50/50 季度', stratKey: 'B_5050_Q', d1: q50Period.d1 },
   ];
 
   const r3Metrics = fullMetrics?.R3_REGRESS_MOM;
   const a3Metrics = fullMetrics?.A3_FAST_EXIT;
+  const f5Metrics = fullMetrics?.F5_DYN_DEFENSE;
+  const f3Metrics = fullMetrics?.F3_CN_BG;
+
+  const renderDefenseCard = (
+    variant: 'f5' | 'f3',
+    dSig: GvDefenseLiveSignal,
+    dPeriod: ReturnType<typeof getPeriod> | null,
+    dMetrics: typeof r3Metrics,
+    dLatestSw: typeof r3LatestSw | undefined,
+  ) => {
+    const isF5 = variant === 'f5';
+    const badge = isF5 ? 'F5 双刹车·金纳债 · 综合防守' : 'F3 双刹车·纯国内 · 70债30金';
+    const cadence = isF5 ? 'M1A日频滞后 · 黄金518880/纳指513100/国债511010' : 'M1A日频滞后 · 零纳指·无QDII溢价';
+    const plannerId = isF5 ? 'GV100_F5' : 'GV100_F3';
+    const brakeLabel = dSig.brake_tier === 2 ? '二档清仓(>48%)' : dSig.brake_tier === 1 ? '一档半仓(>35%)' : '正常';
+    const bearLabel = dSig.bear_cap_active ? '封顶50%' : '正常';
+    const volText = dSig.vol20_held !== null && Number.isFinite(dSig.vol20_held) ? `${(dSig.vol20_held * 100).toFixed(1)}%` : '预热中';
+    return (
+      <article className={`holding-deck-card is-${variant}`}>
+        <div className="holding-deck-head">
+          <div className="holding-deck-eyebrow">
+            <span className={`holding-deck-badge is-${variant}`}>{badge}</span>
+            <span className="holding-deck-cadence">{cadence}</span>
+          </div>
+          {onOpenPlanner && (
+            <button
+              type="button"
+              className={`holding-deck-cta is-${variant}`}
+              onClick={() => onOpenPlanner(plannerId)}
+            >
+              去加仓/算手数 →
+            </button>
+          )}
+        </div>
+
+        <div className="holding-basket-list">
+          {dSig.current_weights.map((wt) => {
+            const spot = spotOfSymbol(wt.symbol, wt.code);
+            return (
+              <span key={`${variant}-${wt.code}`} className="holding-basket-chip tabular">
+                <strong>{Math.round(wt.weight * 100)}%</strong>
+                <span>{wt.name}</span>
+                <span className="code-chip">{wt.code}</span>
+                {spot !== null && <span style={{ color: 'var(--ink-secondary)' }}>¥{spot.toFixed(3)}</span>}
+              </span>
+            );
+          })}
+        </div>
+
+        <div className="holding-brake-strip tabular">
+          <span className={`holding-brake-item ${dSig.equity_weight < 0.99 ? 'is-warn' : ''}`}>
+            权益仓位 <strong>{Math.round(dSig.equity_weight * 100)}%</strong>
+          </span>
+          <span className={`holding-brake-item ${dSig.brake_tier > 0 ? 'is-warn' : ''}`}>
+            20日波动 {volText} · <strong>{brakeLabel}</strong>
+          </span>
+          <span className={`holding-brake-item ${dSig.bear_cap_active ? 'is-warn' : ''}`}>
+            双破MA120 · <strong>{bearLabel}</strong>
+          </span>
+        </div>
+
+        <div className={`holding-deck-action ${dSig.signal_changed_today || dSig.equity_weight < 0.99 ? 'is-alert' : 'is-hold'}`}>
+          {dSig.signal_changed_today ? (
+            <span>
+              <strong>今日触发调仓</strong> · {dSig.state_summary}（下一交易日开盘执行）
+            </span>
+          ) : (
+            <span>
+              继续持有 · <strong>{dSig.state_summary}</strong>（日频风控监控）
+            </span>
+          )}
+        </div>
+
+        {dSig.small_cap_bond_note && (
+          <div className="holding-deck-note">
+            ⓘ {dSig.small_cap_bond_note}
+          </div>
+        )}
+
+        <div className="holding-deck-ledger tabular">
+          <div className="holding-deck-cell">
+            <small>上次调仓</small>
+            <strong>{dSig.last_switch_date}</strong>
+          </div>
+          <div className="holding-deck-cell">
+            <small>本段已持 / 区间收益</small>
+            <strong>
+              {dLatestSw ? `${dLatestSw.holding_days}天 · ` : '— · '}
+              <span className={dLatestSw ? retTone(dLatestSw.segment_return) : ''}>
+                {dLatestSw ? fmtPct(dLatestSw.segment_return, 2, true) : '—'}
+              </span>
+            </strong>
+          </div>
+          <div className="holding-deck-cell">
+            <small>今日涨跌</small>
+            <strong className={retTone(dPeriod?.d1 ?? null)}>{fmtPct(dPeriod?.d1 ?? null, 2, true)}</strong>
+          </div>
+          <div className="holding-deck-cell">
+            <small>全期年化 / 最大回撤</small>
+            <strong>
+              <span className={dMetrics ? retTone(dMetrics.cagr) : ''}>
+                {dMetrics ? fmtPct(dMetrics.cagr, 1, true) : '—'}
+              </span>
+              {' / '}
+              <span className="tone-down">{dMetrics ? fmtPct(dMetrics.mdd, 1) : '—'}</span>
+            </strong>
+          </div>
+        </div>
+      </article>
+    );
+  };
 
   return (
     <section className={`card hero-card ${isGrowth ? 'is-growth' : ''}`} aria-label="R3与A3正式策略持仓与信号">
@@ -90,7 +222,11 @@ export function HeroSignalCard({
         </div>
       </div>
 
-      {/* Dual Formal Holdings Deck: R3 & A3 side by side */}
+      {/* Group 1: Pure rotation formal strategies (100% G/V) */}
+      <div className="holding-deck-group-label">
+        <span>现行纯轮动正式策略 · 100% 满仓成长 / 价值（不含债金纳）</span>
+        <span className="holding-deck-group-tag">R3 周检 · A3 周进日退</span>
+      </div>
       <div className="dual-holdings-grid" aria-label="R3与A3正式策略持仓明细">
         {/* R3 Formal Card */}
         <article className="holding-deck-card is-r3">
@@ -242,6 +378,20 @@ export function HeroSignalCard({
           </article>
         )}
       </div>
+
+      {/* Group 2: Dual-Brake Defensive Upgrade Strategies (F5 & F3) */}
+      {(f5Sig || f3Sig) && (
+        <>
+          <div className="holding-deck-group-label">
+            <span>双刹车防守升级版 · 波动 &gt;35%/48% 刹车 + 双破 MA120 封顶 50%</span>
+            <span className="holding-deck-group-tag">F5 动态金纳债 · F3 纯国内70债30金（零纳指）</span>
+          </div>
+          <div className="dual-holdings-grid" aria-label="F5与F3双刹车防守升级版持仓明细">
+            {f5Sig && renderDefenseCard('f5', f5Sig, f5Period, f5Metrics, f5LatestSw)}
+            {f3Sig && renderDefenseCard('f3', f3Sig, f3Period, f3Metrics, f3LatestSw)}
+          </div>
+        </>
+      )}
 
       {/* Shared 25d Score Comparison */}
       <div className="score-grid">

@@ -1,6 +1,6 @@
 export type BasisKey = 'etf_basis' | 'index_basis';
 export type GvWindowKey = 'full' | 'post_revision' | 'etf_live';
-export type StrategyKey = 'R3_REGRESS_MOM' | 'A3_FAST_EXIT' | 'B_5050_M' | 'B_5050_Q' | 'B_GRW' | 'B_VAL';
+export type StrategyKey = 'R3_REGRESS_MOM' | 'A3_FAST_EXIT' | 'F5_DYN_DEFENSE' | 'F3_CN_BG' | 'B_5050_M' | 'B_5050_Q' | 'B_GRW' | 'B_VAL';
 
 export interface PeriodReturns {
   d1: number | null;
@@ -40,6 +40,21 @@ export interface A3LiveSignal {
   fast_exit_active?: boolean;
 }
 
+export interface GvDefenseLiveSignal {
+  id: string;
+  current_weights: WeightItem[];
+  previous_weights: WeightItem[];
+  equity_weight: number;
+  equity_side: 'G' | 'V';
+  vol20_held: number | null;
+  brake_tier: 0 | 1 | 2;
+  bear_cap_active: boolean;
+  signal_changed_today: boolean;
+  last_switch_date: string;
+  state_summary: string;
+  small_cap_bond_note?: string | null;
+}
+
 export interface DriftState {
   last_rebal_date: string;
   drifted_growth_weight: number;
@@ -66,6 +81,8 @@ export interface GvCurvePoint {
   d: string;
   R3: number;
   A3?: number;
+  F5?: number;
+  F3?: number;
   M50: number;
   Q50: number;
   GRW: number;
@@ -79,6 +96,8 @@ export interface GvWindowPack {
   metrics: {
     R3_REGRESS_MOM: StrategyMetrics;
     A3_FAST_EXIT?: StrategyMetrics;
+    F5_DYN_DEFENSE?: StrategyMetrics;
+    F3_CN_BG?: StrategyMetrics;
     B_5050_M: StrategyMetrics;
     B_5050_Q: StrategyMetrics;
     B_GRW: StrategyMetrics;
@@ -89,7 +108,7 @@ export interface GvWindowPack {
 export interface R3SwitchEvent {
   date: string;
   signal_date: string;
-  direction: 'G_TO_V' | 'V_TO_G' | 'INIT_G' | 'INIT_V';
+  direction: string;
   target: string;
   target_code: string;
   holding_days: number;
@@ -121,6 +140,8 @@ export interface GvBasisPack {
   strategy_returns?: Partial<Record<StrategyKey, PeriodReturns>>;
   live_signal: LiveSignal;
   a3_live_signal?: A3LiveSignal;
+  f5_live_signal?: GvDefenseLiveSignal;
+  f3_live_signal?: GvDefenseLiveSignal;
   rebalance_assistant: {
     monthly_5050: DriftState;
     quarterly_5050: DriftState;
@@ -129,6 +150,8 @@ export interface GvBasisPack {
   switch_history: {
     R3_REGRESS_MOM: R3SwitchEvent[];
     A3_FAST_EXIT?: R3SwitchEvent[];
+    F5_DYN_DEFENSE?: R3SwitchEvent[];
+    F3_CN_BG?: R3SwitchEvent[];
     B_5050_M: RebalEvent[];
     B_5050_Q: RebalEvent[];
   };
