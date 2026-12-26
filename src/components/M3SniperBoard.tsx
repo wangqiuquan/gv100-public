@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { M3KlineMap, M3SnapshotData, M3StrategyView } from '../m3Types';
 import { StockKlineChart, type KlineTradeMarker } from './StockKlineChart';
+import { InteractiveEquityChart } from './InteractiveEquityChart';
 import {
-  calcIntervalReturn,
-  computeDailyChanges,
   resolvePeriodReturns,
-  sliceCurveByRange,
   type CurveRangeKey,
 } from '../curveUtils';
 import { fmtPct as fmtRatioPct, retTone } from '../format';
@@ -93,7 +91,6 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
   const [groupId, setGroupId] = useState<string>(matchedInitial.group.id);
   const [stratId, setStratId] = useState<string>(matchedInitial.stratId);
   const [rangeKey, setRangeKey] = useState<(typeof RANGE_OPTIONS)[number]['id']>('all');
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [capitalInput, setCapitalInput] = useState<string>(String(matchedInitial.group.default_capital));
   const [copied, setCopied] = useState(false);
   const [viewMode, setViewMode] = useState<'live' | 'history'>(() =>
@@ -112,7 +109,6 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
     setStratId(initialStrategyId);
     setSelectedKlineKey('');
     setSelectedCampaignId('all');
-    setHoverIdx(null);
     setViewMode(data.strategies[initialStrategyId].held_stocks.length > 0 ? 'live' : 'history');
   }, [initialStrategyId, data.strategies, groups]);
 
@@ -147,119 +143,8 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
     setCapitalInput(String(nextGrp.default_capital));
     setSelectedKlineKey('');
     setSelectedCampaignId('all');
-    setHoverIdx(null);
     setViewMode(data.strategies[nextGrp.default_strategy_id]?.held_stocks.length > 0 ? 'live' : 'history');
   };
-
-  // Full-history day-over-day returns so hovering bar 0 of a sliced range still displays true daily %
-  const fullDailyMap = useMemo(() => {
-    const map = new Map<string, number | null>();
-    const main = strat.curve || [];
-    const chgs = computeDailyChanges(main.map((p) => p[1]));
-    for (let i = 0; i < main.length; i++) {
-      map.set(main[i][0], chgs[i]);
-    }
-    return map;
-  }, [strat.curve]);
-
-  // Compute filtered interval-return (%) curves starting at 0.00%
-  const chartData = useMemo(() => {
-    const mainObjs = (strat.curve || []).map(([d, v]) => ({ d, v }));
-    if (mainObjs.length < 2) return null;
-    const slicedMain = sliceCurveByRange(mainObjs, rangeKey);
-    if (slicedMain.length < 2) return null;
-
-    const baseNav = slicedMain[0].v;
-    const cashMap = new Map(cashCurveSource.map((p) => [p[0], p[1]]));
-    const benchMap = new Map((bench?.curve || []).map((p) => [p[0], p[1]]));
-    const cashBase = cashMap.get(slicedMain[0].d) || baseNav;
-    const benchBase = benchMap.get(slicedMain[0].d) || baseNav;
-
-    const ptsMain = slicedMain.map((pt) => [pt.d, calcIntervalReturn(pt.v, baseNav)] as [string, number]);
-    let lastCash = cashBase;
-    const ptsCash = slicedMain.map((pt) => {
-      const hit = cashMap.get(pt.d);
-      if (hit !== undefined && hit > 0) lastCash = hit;
-      return [pt.d, calcIntervalReturn(lastCash, cashBase)] as [string, number];
-    });
-    let lastBench = benchBase;
-    const ptsBench = bench
-      ? slicedMain.map((pt) => {
-          const hit = benchMap.get(pt.d);
-          if (hit !== undefined && hit > 0) lastBench = hit;
-          return [pt.d, calcIntervalReturn(lastBench, benchBase)] as [string, number];
-        })
-      : null;
-
-    let minY = 0;
-    let maxY = 0;
-    for (const arr of [ptsMain, ptsCash, ptsBench]) {
-      if (!arr) continue;
-      for (const [, v] of arr) {
-        if (v < minY) minY = v;
-        if (v > maxY) maxY = v;
-      }
-    }
-    const span = Math.max(maxY - minY, 0.02);
-    minY -= span * 0.08;
-    maxY += span * 0.1;
-    const yTickDigits = maxY - minY >= 1 ? 0 : maxY - minY >= 0.15 ? 1 : 2;
-
-    const w = 860;
-    const h = 255;
-    const padL = 62;
-    const padR = 18;
-    const padT = 22;
-    const padB = 30;
-    const pw = w - padL - padR;
-    const ph = h - padT - padB;
-    const xAt = (i: number) => padL + (i / (ptsMain.length - 1)) * pw;
-    const yAt = (v: number) => padT + ((maxY - v) / (maxY - minY)) * ph;
-
-    const toPath = (arr: Array<[string, number]>) =>
-      arr.map(([, v], idx) => `${idx === 0 ? 'M' : 'L'}${xAt(idx).toFixed(1)},${yAt(v).toFixed(1)}`).join(' ');
-
-    const rawRelIdx = ptsMain.findIndex(([d]) => d >= releaseDate);
-    const relAfterEnd = rawRelIdx < 0 && releaseDate > ptsMain[ptsMain.length - 1][0];
-    const relIdx = relAfterEnd ? ptsMain.length - 1 : rawRelIdx;
-    const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => minY + (maxY - minY) * t);
-
-    return {
-      w,
-      h,
-      padL,
-      padR,
-      padT,
-      padB,
-      ph,
-      pw,
-      xAt,
-      yAt,
-      minY,
-      maxY,
-      yTickDigits,
-      ptsMain,
-      ptsCash,
-      ptsBench,
-      mainPath: toPath(ptsMain),
-      cashPath: toPath(ptsCash),
-      benchPath: ptsBench ? toPath(ptsBench) : null,
-      relIdx,
-      relAfterEnd,
-      yTicks,
-    };
-  }, [strat, bench, cashCurveSource, rangeKey, releaseDate]);
-
-  const activeHover =
-    chartData && hoverIdx !== null && chartData.ptsMain[hoverIdx]
-      ? {
-          d: chartData.ptsMain[hoverIdx][0],
-          mainRet: chartData.ptsMain[hoverIdx][1],
-          cashRet: chartData.ptsCash[hoverIdx][1],
-          benchRet: chartData.ptsBench ? chartData.ptsBench[hoverIdx][1] : null,
-          dailyRet: fullDailyMap.get(chartData.ptsMain[hoverIdx][0]) ?? null,
-        }
-      : null;
 
   // Compute filtered trades list
   const visibleTrades = useMemo(() => {
@@ -519,7 +404,6 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
               onClick={() => {
                 setStratId(sid);
                 setSelectedKlineKey('');
-                setHoverIdx(null);
               }}
             >
               <div className="m3-strat-head">
@@ -569,8 +453,7 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
           <div>
             <h3>{strat.title} · 区间收益率曲线</h3>
             <div className="card-desc">
-              {chartData ? `${chartData.ptsMain[0][0]} 至 ${chartData.ptsMain[chartData.ptsMain.length - 1][0]}` : `2018-01-02 至 ${data.meta.latest_trade_date}`}
-              {' '}· 起点归零（0.00%）· 含虚线标注「发布日 {releaseDate}」，之后为真实云端前向
+              起点归零（0.00%）· 悬停或点击曲线任意位置锁定查看当日涨跌与累计收益 · 发布日 {releaseDate}
             </div>
           </div>
           <div className="segmented compact">
@@ -579,10 +462,7 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
                 key={opt.id}
                 type="button"
                 className={rangeKey === opt.id ? 'active' : ''}
-                onClick={() => {
-                  setRangeKey(opt.id);
-                  setHoverIdx(null);
-                }}
+                onClick={() => setRangeKey(opt.id)}
               >
                 {opt.label}
               </button>
@@ -590,187 +470,22 @@ export function M3SniperBoard({ data, klines, initialStrategyId }: Props) {
           </div>
         </div>
 
-        {chartData && (
-          <div className="m3-chart-wrap">
-            <div
-              className="svg-wrap"
-              onPointerMove={(e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                const relX = ((e.clientX - rect.left) / rect.width) * chartData.w;
-                const t = Math.max(0, Math.min(1, (relX - chartData.padL) / chartData.pw));
-                setHoverIdx(Math.round(t * Math.max(0, chartData.ptsMain.length - 1)));
-              }}
-              onPointerLeave={() => setHoverIdx(null)}
-            >
-              <svg viewBox={`0 0 ${chartData.w} ${chartData.h}`} className="m3-line-svg" role="img" aria-label="M3 区间收益率曲线">
-                {chartData.yTicks.map((val, idx) => {
-                  const y = chartData.yAt(val);
-                  return (
-                    <g key={idx}>
-                      <line x1={chartData.padL} x2={chartData.w - chartData.padR} y1={y} y2={y} stroke="#ECE7DB" strokeDasharray="3,3" />
-                      <text x={chartData.padL - 6} y={y + 4} textAnchor="end" fontSize="10" fill="#86847C" className="tabular">
-                        {fmtRatioPct(val, chartData.yTickDigits, true)}
-                      </text>
-                    </g>
-                  );
-                })}
-
-                {/* 0% dashed baseline */}
-                {chartData.minY <= 0 && chartData.maxY >= 0 && (
-                  <line
-                    x1={chartData.padL}
-                    x2={chartData.w - chartData.padR}
-                    y1={chartData.yAt(0)}
-                    y2={chartData.yAt(0)}
-                    stroke="#B5AE9E"
-                    strokeDasharray="4,3"
-                    strokeWidth="1.15"
-                  />
-                )}
-
-                {/* Release day vertical dashed marker */}
-                {chartData.relIdx >= 0 &&
-                  (() => {
-                    const rx = chartData.xAt(chartData.relIdx);
-                    return (
-                      <g>
-                        {!chartData.relAfterEnd && (
-                          <rect
-                            x={rx}
-                            y={chartData.padT}
-                            width={Math.max(0, chartData.w - chartData.padR - rx)}
-                            height={chartData.ph}
-                            fill="rgba(201, 100, 66, 0.065)"
-                          />
-                        )}
-                        <line
-                          x1={rx}
-                          x2={rx}
-                          y1={chartData.padT}
-                          y2={chartData.padT + chartData.ph}
-                          stroke="#A85B26"
-                          strokeWidth="1.4"
-                          strokeDasharray="4,3"
-                        />
-                        <text
-                          x={chartData.relAfterEnd ? rx - 2 : Math.min(rx, chartData.w - chartData.padR - 4)}
-                          y={chartData.padT - 6}
-                          textAnchor={rx > chartData.w - 130 ? 'end' : 'start'}
-                          fontSize="10"
-                          fontWeight="700"
-                          fill="#A85B26"
-                        >
-                          发布日 {releaseDate}
-                        </text>
-                      </g>
-                    );
-                  })()}
-
-                {chartData.benchPath && (
-                  <path d={chartData.benchPath} fill="none" stroke="#9C9588" strokeWidth="1.4" strokeDasharray="4,3" />
-                )}
-                <path d={chartData.cashPath} fill="none" stroke="#2D6A4F" strokeWidth="1.45" opacity="0.78" />
-                <path d={chartData.mainPath} fill="none" stroke="#C96442" strokeWidth="2.25" />
-
-                {hoverIdx !== null && chartData.ptsMain[hoverIdx] && (
-                  <line
-                    x1={chartData.xAt(hoverIdx)}
-                    x2={chartData.xAt(hoverIdx)}
-                    y1={chartData.padT}
-                    y2={chartData.padT + chartData.ph}
-                    stroke="#3D3929"
-                    strokeWidth="1"
-                    strokeOpacity="0.35"
-                  />
-                )}
-
-                {[0, 0.25, 0.5, 0.75, 1].map((t) => {
-                  const idx = Math.round(t * (chartData.ptsMain.length - 1));
-                  return (
-                    <text
-                      key={t}
-                      x={chartData.xAt(idx)}
-                      y={chartData.h - 8}
-                      textAnchor={t === 0 ? 'start' : t === 1 ? 'end' : 'middle'}
-                      fontSize="10"
-                      fill="#86847C"
-                      className="tabular"
-                    >
-                      {rangeKey === '1m' || rangeKey === '3m'
-                        ? chartData.ptsMain[idx][0].slice(5)
-                        : chartData.ptsMain[idx][0].slice(0, 7)}
-                    </text>
-                  );
-                })}
-              </svg>
-
-              {activeHover && (
-                <div className="chart-tooltip tabular">
-                  <div style={{ fontWeight: 700, marginBottom: 4 }}>
-                    {activeHover.d}
-                    <span
-                      style={{
-                        fontWeight: 500,
-                        fontSize: 10.5,
-                        color: activeHover.d > releaseDate ? '#E8AE82' : '#B5AE9E',
-                        marginLeft: 6,
-                      }}
-                    >
-                      {activeHover.d > releaseDate ? '发布后前向' : '历史回测'}
-                    </span>
-                  </div>
-                  <div className="chart-tooltip-row">
-                    <span style={{ color: '#cbd5e1' }}>
-                      <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: '#b45309', marginRight: 5 }} />
-                      {strat.title}
-                    </span>
-                    <strong style={{ color: activeHover.mainRet > 0 ? '#fca5a5' : activeHover.mainRet < 0 ? '#6ee7b7' : '#fff' }}>
-                      {fmtRatioPct(activeHover.mainRet, 2, true)}
-                    </strong>
-                  </div>
-                  <div className="chart-tooltip-row">
-                    <span style={{ color: '#94a3b8' }}>当日涨跌</span>
-                    <strong
-                      style={{
-                        color:
-                          (activeHover.dailyRet ?? 0) > 0
-                            ? '#fca5a5'
-                            : (activeHover.dailyRet ?? 0) < 0
-                              ? '#6ee7b7'
-                              : '#fff',
-                      }}
-                    >
-                      {fmtRatioPct(activeHover.dailyRet, 2, true)}
-                    </strong>
-                  </div>
-                  <div className="chart-tooltip-row">
-                    <span style={{ color: '#cbd5e1' }}>
-                      <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: '#0d9488', marginRight: 5 }} />
-                      现金基线
-                    </span>
-                    <strong>{fmtRatioPct(activeHover.cashRet, 2, true)}</strong>
-                  </div>
-                  {activeHover.benchRet !== null && (
-                    <div className="chart-tooltip-row">
-                      <span style={{ color: '#cbd5e1' }}>
-                        <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: '#94a3b8', marginRight: 5 }} />
-                        防守基准
-                      </span>
-                      <strong>{fmtRatioPct(activeHover.benchRet, 2, true)}</strong>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div className="m3-kline-legend">
-              <span><i style={{ background: '#C96442' }} /> {strat.title}</span>
-              <span><i style={{ background: '#2D6A4F' }} /> {cashBaselineLabel}</span>
-              {bench && <span><i style={{ background: '#9C9588' }} /> 纯防守底仓基准</span>}
-              <span><i style={{ background: '#A85B26' }} /> 发布日实盘前向起点</span>
-            </div>
-          </div>
-        )}
+        <InteractiveEquityChart
+          title={strat.title}
+          curve={strat.curve}
+          cashCurve={strat.cash_baseline_id !== strat.id ? cashCurveSource : undefined}
+          cashLabel={cashBaselineLabel}
+          benchCurve={bench?.curve}
+          benchLabel="纯防守底仓基准"
+          releaseDate={releaseDate}
+          rangeKey={rangeKey}
+          accentColor="#C96442"
+          cashColor="#2D6A4F"
+          benchColor="#9C9588"
+          forwardFill="rgba(201, 100, 66, 0.065)"
+          ariaLabel="M3 区间收益率曲线"
+          resetKey={strat.id}
+        />
 
         {/* Yearly returns strip */}
         <div className="m3-yearly-strip tabular">

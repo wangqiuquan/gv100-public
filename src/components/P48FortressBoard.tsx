@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { M3KlineMap, P48SnapshotData, P48StrategyView } from '../p48Types';
 import { StockKlineChart, type KlineTradeMarker } from './StockKlineChart';
+import { InteractiveEquityChart } from './InteractiveEquityChart';
 import {
-  calcIntervalReturn,
-  computeDailyChanges,
   resolvePeriodReturns,
-  sliceCurveByRange,
   type CurveRangeKey,
 } from '../curveUtils';
 import { fmtPct as fmtRatioPct, retTone } from '../format';
@@ -82,7 +80,7 @@ export function P48FortressBoard({ data, klines, initialStrategyId }: Props) {
   const [groupId, setGroupId] = useState<string>(matchedInitial.group.id);
   const [stratId, setStratId] = useState<string>(matchedInitial.stratId);
   const [rangeKey, setRangeKey] = useState<(typeof RANGE_OPTIONS)[number]['id']>('all');
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [breadthHoverIdx, setBreadthHoverIdx] = useState<number | null>(null);
   const [capitalInput, setCapitalInput] = useState<string>(String(matchedInitial.group.default_capital));
   const [copied, setCopied] = useState(false);
   const [viewMode, setViewMode] = useState<'live' | 'history'>(() =>
@@ -101,7 +99,6 @@ export function P48FortressBoard({ data, klines, initialStrategyId }: Props) {
     setStratId(initialStrategyId);
     setSelectedKlineKey('');
     setSelectedCampaignId('all');
-    setHoverIdx(null);
     setViewMode(data.strategies[initialStrategyId].held_stocks.length > 0 ? 'live' : 'history');
   }, [initialStrategyId, data.strategies, groups]);
 
@@ -128,115 +125,8 @@ export function P48FortressBoard({ data, klines, initialStrategyId }: Props) {
     setCapitalInput(String(nextGrp.default_capital));
     setSelectedKlineKey('');
     setSelectedCampaignId('all');
-    setHoverIdx(null);
     setViewMode(data.strategies[nextGrp.default_strategy_id]?.held_stocks.length > 0 ? 'live' : 'history');
   };
-
-  const fullDailyMap = useMemo(() => {
-    const map = new Map<string, number | null>();
-    const main = strat.curve || [];
-    const chgs = computeDailyChanges(main.map((p) => p[1]));
-    for (let i = 0; i < main.length; i++) {
-      map.set(main[i][0], chgs[i]);
-    }
-    return map;
-  }, [strat.curve]);
-
-  const chartData = useMemo(() => {
-    const mainObjs = (strat.curve || []).map(([d, v]) => ({ d, v }));
-    if (mainObjs.length < 2) return null;
-    const slicedMain = sliceCurveByRange(mainObjs, rangeKey);
-    if (slicedMain.length < 2) return null;
-
-    const baseNav = slicedMain[0].v;
-    const cashMap = new Map(cashCurveSource.map((p) => [p[0], p[1]]));
-    const benchMap = new Map((bench?.curve || []).map((p) => [p[0], p[1]]));
-    const cashBase = cashMap.get(slicedMain[0].d) || baseNav;
-    const benchBase = benchMap.get(slicedMain[0].d) || baseNav;
-
-    const ptsMain = slicedMain.map((pt) => [pt.d, calcIntervalReturn(pt.v, baseNav)] as [string, number]);
-    let lastCash = cashBase;
-    const ptsCash = slicedMain.map((pt) => {
-      const hit = cashMap.get(pt.d);
-      if (hit !== undefined && hit > 0) lastCash = hit;
-      return [pt.d, calcIntervalReturn(lastCash, cashBase)] as [string, number];
-    });
-    let lastBench = benchBase;
-    const ptsBench = bench
-      ? slicedMain.map((pt) => {
-          const hit = benchMap.get(pt.d);
-          if (hit !== undefined && hit > 0) lastBench = hit;
-          return [pt.d, calcIntervalReturn(lastBench, benchBase)] as [string, number];
-        })
-      : null;
-
-    let minY = 0;
-    let maxY = 0;
-    for (const arr of [ptsMain, ptsCash, ptsBench]) {
-      if (!arr) continue;
-      for (const [, v] of arr) {
-        if (v < minY) minY = v;
-        if (v > maxY) maxY = v;
-      }
-    }
-    const span = Math.max(maxY - minY, 0.02);
-    minY -= span * 0.08;
-    maxY += span * 0.1;
-    const yTickDigits = maxY - minY >= 1 ? 0 : maxY - minY >= 0.15 ? 1 : 2;
-
-    const w = 860;
-    const h = 255;
-    const padL = 62;
-    const padR = 18;
-    const padT = 22;
-    const padB = 30;
-    const pw = w - padL - padR;
-    const ph = h - padT - padB;
-    const xAt = (i: number) => padL + (i / (ptsMain.length - 1)) * pw;
-    const yAt = (v: number) => padT + ((maxY - v) / (maxY - minY)) * ph;
-
-    const toPath = (arr: Array<[string, number]>) =>
-      arr.map(([, v], idx) => `${idx === 0 ? 'M' : 'L'}${xAt(idx).toFixed(1)},${yAt(v).toFixed(1)}`).join(' ');
-
-    const rawRelIdx = ptsMain.findIndex(([d]) => d >= releaseDate);
-    const relAfterEnd = rawRelIdx < 0 && releaseDate > ptsMain[ptsMain.length - 1][0];
-    const relIdx = relAfterEnd ? ptsMain.length - 1 : rawRelIdx;
-    const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => minY + (maxY - minY) * t);
-
-    return {
-      w,
-      h,
-      padL,
-      padR,
-      padT,
-      padB,
-      ph,
-      pw,
-      xAt,
-      yAt,
-      yTickDigits,
-      ptsMain,
-      ptsCash,
-      ptsBench,
-      mainPath: toPath(ptsMain),
-      cashPath: toPath(ptsCash),
-      benchPath: ptsBench ? toPath(ptsBench) : null,
-      relIdx,
-      relAfterEnd,
-      yTicks,
-    };
-  }, [strat, bench, cashCurveSource, rangeKey, releaseDate]);
-
-  const activeHover =
-    chartData && hoverIdx !== null && chartData.ptsMain[hoverIdx]
-      ? {
-          d: chartData.ptsMain[hoverIdx][0],
-          mainRet: chartData.ptsMain[hoverIdx][1],
-          cashRet: chartData.ptsCash[hoverIdx][1],
-          benchRet: chartData.ptsBench ? chartData.ptsBench[hoverIdx][1] : null,
-          dailyRet: fullDailyMap.get(chartData.ptsMain[hoverIdx][0]) ?? null,
-        }
-      : null;
 
   const macroChartData = useMemo(() => {
     const hist = (macro.history || []).slice(-120);
@@ -567,7 +457,6 @@ export function P48FortressBoard({ data, klines, initialStrategyId }: Props) {
                   setStratId(sid);
                   setSelectedKlineKey('');
                   setSelectedCampaignId('all');
-                  setHoverIdx(null);
                   setViewMode(s.held_stocks.length > 0 ? 'live' : 'history');
                 }}
               >
@@ -601,9 +490,7 @@ export function P48FortressBoard({ data, klines, initialStrategyId }: Props) {
           <div>
             <h3>区间累计收益曲线与基准对照</h3>
             <div className="card-desc">
-              {activeHover
-                ? `${activeHover.d} ｜ 策略 ${fmtRatioPct(activeHover.mainRet, 2, true)}（当日 ${fmtRatioPct(activeHover.dailyRet, 2, true)}）｜ ${cashBaselineLabel} ${fmtRatioPct(activeHover.cashRet, 2, true)}${bench && activeHover.benchRet !== null ? ` ｜ 纯ETF基准 ${fmtRatioPct(activeHover.benchRet, 2, true)}` : ''}`
-                : '悬停查看每日收益；虚线标记策略正式上线前向边界（2026-12-25）'}
+              起点归零（0.00%）· 悬停或点击曲线任意位置锁定查看当日涨跌与累计收益
             </div>
           </div>
           <div className="segmented compact">
@@ -612,10 +499,7 @@ export function P48FortressBoard({ data, klines, initialStrategyId }: Props) {
                 key={opt.id}
                 type="button"
                 className={rangeKey === opt.id ? 'active' : ''}
-                onClick={() => {
-                  setRangeKey(opt.id);
-                  setHoverIdx(null);
-                }}
+                onClick={() => setRangeKey(opt.id)}
               >
                 {opt.label}
               </button>
@@ -623,139 +507,128 @@ export function P48FortressBoard({ data, klines, initialStrategyId }: Props) {
           </div>
         </div>
 
-        {chartData && (
-          <div className="chart-wrap">
-            <svg
-              viewBox={`0 0 ${chartData.w} ${chartData.h}`}
-              className="perf-svg"
-              onMouseLeave={() => setHoverIdx(null)}
-              onMouseMove={(e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                const relX = ((e.clientX - rect.left) / rect.width) * chartData.w;
-                const clamped = Math.max(chartData.padL, Math.min(chartData.w - chartData.padR, relX));
-                const idx = Math.round(((clamped - chartData.padL) / chartData.pw) * (chartData.ptsMain.length - 1));
-                setHoverIdx(Math.max(0, Math.min(chartData.ptsMain.length - 1, idx)));
-              }}
-            >
-              {chartData.yTicks.map((yt) => (
-                <g key={yt}>
-                  <line
-                    x1={chartData.padL}
-                    x2={chartData.w - chartData.padR}
-                    y1={chartData.yAt(yt)}
-                    y2={chartData.yAt(yt)}
-                    stroke="rgba(45,106,79,0.10)"
-                    strokeDasharray="3,4"
-                  />
-                  <text
-                    x={chartData.padL - 8}
-                    y={chartData.yAt(yt) + 4}
-                    textAnchor="end"
-                    fontSize="11"
-                    fill="#767063"
-                  >
-                    {`${(yt * 100).toFixed(chartData.yTickDigits)}%`}
-                  </text>
-                </g>
-              ))}
-              {chartData.relIdx >= 0 && (
-                <g>
-                  <line
-                    x1={chartData.xAt(chartData.relIdx)}
-                    x2={chartData.xAt(chartData.relIdx)}
-                    y1={chartData.padT}
-                    y2={chartData.h - chartData.padB}
-                    stroke="#2D6A4F"
-                    strokeDasharray="4,3"
-                    strokeOpacity="0.65"
-                  />
-                  <text
-                    x={Math.min(chartData.w - 86, chartData.xAt(chartData.relIdx) + 4)}
-                    y={chartData.padT + 10}
-                    fontSize="10"
-                    fill="#2D6A4F"
-                  >
-                    上线边界 {releaseDate}
-                  </text>
-                </g>
-              )}
-              {chartData.benchPath && (
-                <path d={chartData.benchPath} fill="none" stroke="#9A9385" strokeWidth="1.4" strokeDasharray="4,3" />
-              )}
-              <path d={chartData.cashPath} fill="none" stroke="#C96442" strokeWidth="1.4" strokeOpacity="0.72" />
-              <path d={chartData.mainPath} fill="none" stroke="#2D6A4F" strokeWidth="2.3" />
-              {hoverIdx !== null && chartData.ptsMain[hoverIdx] && (
-                <>
-                  <line
-                    x1={chartData.xAt(hoverIdx)}
-                    x2={chartData.xAt(hoverIdx)}
-                    y1={chartData.padT}
-                    y2={chartData.h - chartData.padB}
-                    stroke="#2D6A4F"
-                    strokeOpacity="0.35"
-                  />
-                  <circle
-                    cx={chartData.xAt(hoverIdx)}
-                    cy={chartData.yAt(chartData.ptsMain[hoverIdx][1])}
-                    r="4"
-                    fill="#2D6A4F"
-                    stroke="#FCFBF8"
-                    strokeWidth="1.5"
-                  />
-                </>
-              )}
-              <text x={chartData.padL} y={chartData.h - 8} fontSize="11" fill="#767063">
-                {chartData.ptsMain[0][0]}
-              </text>
-              <text x={chartData.w - chartData.padR} y={chartData.h - 8} textAnchor="end" fontSize="11" fill="#767063">
-                {chartData.ptsMain[chartData.ptsMain.length - 1][0]}
-              </text>
-            </svg>
-            <div className="p48-chart-legend">
-              <span><i style={{ background: '#2D6A4F' }} />{strat.title}</span>
-              <span><i style={{ background: '#C96442' }} />{cashBaselineLabel}</span>
-              {bench && <span><i style={{ background: '#9A9385' }} />纯ETF基准（{bench.description}）</span>}
-            </div>
-          </div>
-        )}
+        <InteractiveEquityChart
+          title={strat.title}
+          curve={strat.curve}
+          cashCurve={strat.cash_baseline_id !== strat.id ? cashCurveSource : undefined}
+          cashLabel={cashBaselineLabel}
+          benchCurve={bench?.curve}
+          benchLabel={bench ? `纯ETF基准（${bench.description}）` : undefined}
+          releaseDate={releaseDate}
+          rangeKey={rangeKey}
+          accentColor="#2D6A4F"
+          cashColor="#C96442"
+          benchColor="#9C9588"
+          forwardFill="rgba(45, 106, 79, 0.06)"
+          ariaLabel={`${strat.title} 区间收益率曲线`}
+          resetKey={strat.id}
+        />
 
         {macroChartData && (
           <div style={{ marginTop: 18 }}>
             <div className="card-desc" style={{ marginBottom: 6 }}>
-              近 120 交易日宽度监控：<strong>深绿 = 站上 MA60（≤40% 中冷区）</strong>，<strong>赤陶 = 站上 MA20（&gt;15% 非冰点）</strong>
+              近 120 交易日宽度监控：<strong>深绿 = 站上 MA60（≤40% 中冷区）</strong>，<strong>赤陶 = 站上 MA20（&gt;15% 非冰点）</strong>（悬停查看每日数值）
             </div>
-            <svg viewBox={`0 0 ${macroChartData.w} ${macroChartData.h}`} className="perf-svg">
-              <rect
-                x={macroChartData.padL}
-                y={macroChartData.yAt(0.4)}
-                width={macroChartData.pw}
-                height={macroChartData.yAt(0) - macroChartData.yAt(0.4)}
-                fill="rgba(45,106,79,0.08)"
-              />
-              {[0, 0.12, 0.4, 0.72, 1].map((v) => (
-                <g key={v}>
-                  <line
-                    x1={macroChartData.padL}
-                    x2={macroChartData.w - macroChartData.padR}
-                    y1={macroChartData.yAt(v)}
-                    y2={macroChartData.yAt(v)}
-                    stroke={v === 0.4 ? '#2D6A4F' : v === 0.12 ? '#B83A2D' : 'rgba(0,0,0,0.07)'}
-                    strokeDasharray={v === 0.4 || v === 0.12 ? '4,3' : '2,4'}
-                  />
-                  <text x={macroChartData.padL - 6} y={macroChartData.yAt(v) + 4} textAnchor="end" fontSize="10" fill="#767063">
-                    {Math.round(v * 100)}%
-                  </text>
-                </g>
-              ))}
-              <path d={macroChartData.b20Path} fill="none" stroke="#C96442" strokeWidth="1.4" strokeOpacity="0.82" />
-              <path d={macroChartData.b60Path} fill="none" stroke="#2D6A4F" strokeWidth="2.1" />
-              <text x={macroChartData.padL} y={macroChartData.h - 6} fontSize="10" fill="#767063">
-                {macroChartData.hist[0][0]}
-              </text>
-              <text x={macroChartData.w - macroChartData.padR} y={macroChartData.h - 6} textAnchor="end" fontSize="10" fill="#767063">
-                {macroChartData.hist[macroChartData.hist.length - 1][0]}
-              </text>
-            </svg>
+            <div className="svg-wrap" onPointerLeave={() => setBreadthHoverIdx(null)}>
+              <svg
+                viewBox={`0 0 ${macroChartData.w} ${macroChartData.h}`}
+                className="eq-line-svg"
+                onPointerMove={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const relX = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * macroChartData.w;
+                  const t = Math.max(0, Math.min(1, (relX - macroChartData.padL) / macroChartData.pw));
+                  setBreadthHoverIdx(Math.round(t * (macroChartData.hist.length - 1)));
+                }}
+              >
+                <rect
+                  x={macroChartData.padL}
+                  y={macroChartData.yAt(0.4)}
+                  width={macroChartData.pw}
+                  height={macroChartData.yAt(0) - macroChartData.yAt(0.4)}
+                  fill="rgba(45,106,79,0.08)"
+                />
+                {[0, 0.12, 0.4, 0.72, 1].map((v) => (
+                  <g key={v}>
+                    <line
+                      x1={macroChartData.padL}
+                      x2={macroChartData.w - macroChartData.padR}
+                      y1={macroChartData.yAt(v)}
+                      y2={macroChartData.yAt(v)}
+                      stroke={v === 0.4 ? '#2D6A4F' : v === 0.12 ? '#B83A2D' : 'rgba(0,0,0,0.07)'}
+                      strokeDasharray={v === 0.4 || v === 0.12 ? '4,3' : '2,4'}
+                    />
+                    <text x={macroChartData.padL - 6} y={macroChartData.yAt(v) + 4} textAnchor="end" fontSize="10" fill="#767063">
+                      {Math.round(v * 100)}%
+                    </text>
+                  </g>
+                ))}
+                <path d={macroChartData.b20Path} fill="none" stroke="#C96442" strokeWidth="1.4" strokeOpacity="0.82" />
+                <path d={macroChartData.b60Path} fill="none" stroke="#2D6A4F" strokeWidth="2.1" />
+                {breadthHoverIdx !== null && macroChartData.hist[breadthHoverIdx] && (
+                  <g>
+                    <line
+                      x1={macroChartData.xAt(breadthHoverIdx)}
+                      x2={macroChartData.xAt(breadthHoverIdx)}
+                      y1={macroChartData.padT}
+                      y2={macroChartData.padT + macroChartData.ph}
+                      stroke="#2D6A4F"
+                      strokeDasharray="3,3"
+                      strokeOpacity="0.45"
+                    />
+                    <circle
+                      cx={macroChartData.xAt(breadthHoverIdx)}
+                      cy={macroChartData.yAt(macroChartData.hist[breadthHoverIdx][1] ?? 0)}
+                      r="3.4"
+                      fill="#C96442"
+                      stroke="#FCFBF8"
+                      strokeWidth="1.3"
+                    />
+                    <circle
+                      cx={macroChartData.xAt(breadthHoverIdx)}
+                      cy={macroChartData.yAt(macroChartData.hist[breadthHoverIdx][3] ?? 0)}
+                      r="4"
+                      fill="#2D6A4F"
+                      stroke="#FCFBF8"
+                      strokeWidth="1.5"
+                    />
+                  </g>
+                )}
+                <text x={macroChartData.padL} y={macroChartData.h - 6} fontSize="10" fill="#767063">
+                  {macroChartData.hist[0][0]}
+                </text>
+                <text x={macroChartData.w - macroChartData.padR} y={macroChartData.h - 6} textAnchor="end" fontSize="10" fill="#767063">
+                  {macroChartData.hist[macroChartData.hist.length - 1][0]}
+                </text>
+                <rect x={0} y={0} width={macroChartData.w} height={macroChartData.h} fill="transparent" style={{ cursor: 'crosshair' }} />
+              </svg>
+              {breadthHoverIdx !== null && macroChartData.hist[breadthHoverIdx] && (() => {
+                const row = macroChartData.hist[breadthHoverIdx];
+                const b20 = row[1] ?? 0;
+                const b60 = row[3] ?? 0;
+                const dockLeft = breadthHoverIdx > macroChartData.hist.length * 0.55;
+                return (
+                  <div className={`chart-tooltip tabular ${dockLeft ? 'dock-left' : ''}`}>
+                    <div style={{ fontWeight: 700, marginBottom: 3 }}>{row[0]}</div>
+                    <div className="chart-tooltip-row">
+                      <span>站上 MA60</span>
+                      <strong style={{ color: b60 <= 0.4 ? '#9ED8BA' : '#FFF' }}>{(b60 * 100).toFixed(1)}%</strong>
+                    </div>
+                    <div className="chart-tooltip-row">
+                      <span>站上 MA20</span>
+                      <strong>{(b20 * 100).toFixed(1)}%</strong>
+                    </div>
+                    <div className="chart-tooltip-row">
+                      <span>近20日最低</span>
+                      <strong>{((row[2] ?? 0) * 100).toFixed(1)}%</strong>
+                    </div>
+                    <div className="chart-tooltip-row">
+                      <span>中冷区间</span>
+                      <strong>{b20 > 0.15 && (row[2] ?? 0) > 0.12 && b60 <= 0.4 ? '满足 ✓' : '未满足'}</strong>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
           </div>
         )}
       </section>
@@ -879,7 +752,7 @@ export function P48FortressBoard({ data, klines, initialStrategyId }: Props) {
           <StockKlineChart
             bars={klines?.[activeKlineKey] || []}
             marker={activeMarker}
-            stopPctLabel={16}
+            stopPctLabel={activeMarker.statusLabel.includes('S14') ? 20 : 16}
           />
         )}
 

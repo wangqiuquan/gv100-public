@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { BasisKey, SnapshotData } from './types';
 import { fmtDateTime } from './format';
 import { HeroSignalCard } from './components/HeroSignalCard';
@@ -10,17 +10,19 @@ import { FocusMonitorBoard } from './components/FocusMonitorBoard';
 import { CashInflowPlanner } from './components/CashInflowPlanner';
 import { M3SniperBoard } from './components/M3SniperBoard';
 import { P48FortressBoard } from './components/P48FortressBoard';
+import { P59SchmittBoard } from './components/P59SchmittBoard';
 import { DailyOverviewBoard } from './components/DailyOverviewBoard';
 import { DisclaimerFooter } from './components/DisclaimerFooter';
 import type { M3KlineMap, M3SnapshotData } from './m3Types';
 import type { P48SnapshotData } from './p48Types';
+import type { P59SnapshotData } from './p59Types';
 
-type MainTab = 'overview' | 'gv100' | 'focus' | 'm3' | 'p48' | 'planner';
+type MainTab = 'overview' | 'gv100' | 'focus' | 'm3' | 'p48' | 'p59' | 'planner';
 
 function readTabFromHash(): MainTab {
   if (typeof window === 'undefined') return 'gv100';
   const h = window.location.hash.replace(/^#/, '');
-  if (h === 'overview' || h === 'focus' || h === 'planner' || h === 'gv100' || h === 'm3' || h === 'p48') return h;
+  if (h === 'overview' || h === 'focus' || h === 'planner' || h === 'gv100' || h === 'm3' || h === 'p48' || h === 'p59') return h;
   return 'gv100';
 }
 
@@ -32,6 +34,9 @@ export function App() {
   const [p48Data, setP48Data] = useState<P48SnapshotData | null>(null);
   const [p48Klines, setP48Klines] = useState<M3KlineMap | null>(null);
   const [p48Error, setP48Error] = useState<string>('');
+  const [p59Data, setP59Data] = useState<P59SnapshotData | null>(null);
+  const [p59Klines, setP59Klines] = useState<M3KlineMap | null>(null);
+  const [p59Error, setP59Error] = useState<string>('');
   const [error, setError] = useState<string>('');
   const [mainTab, setMainTab] = useState<MainTab>(() => readTabFromHash());
   const [basis, setBasis] = useState<BasisKey>('etf_basis');
@@ -39,6 +44,13 @@ export function App() {
   const [focusStrategyId, setFocusStrategyId] = useState<string>('');
   const [m3StrategyId, setM3StrategyId] = useState<string>('');
   const [p48StrategyId, setP48StrategyId] = useState<string>('');
+  const [p59StrategyId, setP59StrategyId] = useState<string>('');
+  const navRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const activeBtn = navRef.current?.querySelector('.nav-tab.active') as HTMLElement | null;
+    activeBtn?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }, [mainTab]);
 
   const selectMainTab = (tab: MainTab) => {
     setMainTab(tab);
@@ -53,13 +65,15 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const jumpToStrategy = (tab: 'gv100' | 'focus' | 'm3' | 'p48', strategyId: string) => {
+  const jumpToStrategy = (tab: 'gv100' | 'focus' | 'm3' | 'p48' | 'p59', strategyId: string) => {
     if (tab === 'focus') {
       setFocusStrategyId(strategyId);
     } else if (tab === 'm3') {
       setM3StrategyId(strategyId);
     } else if (tab === 'p48') {
       setP48StrategyId(strategyId);
+    } else if (tab === 'p59') {
+      setP59StrategyId(strategyId);
     }
     selectMainTab(tab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -186,6 +200,53 @@ export function App() {
     };
   }, [mainTab, p48Klines]);
 
+  const needsP59Snapshot = mainTab === 'overview' || mainTab === 'p59';
+
+  useEffect(() => {
+    if (!needsP59Snapshot || p59Data) return;
+    let cancelled = false;
+    setP59Error('');
+    fetch('./data/p59-snapshot.json', { cache: 'no-store' })
+      .then((r) => {
+        if (!r.ok) throw new Error(`P59 snapshot HTTP ${r.status}`);
+        return r.json() as Promise<P59SnapshotData>;
+      })
+      .then((snap) => {
+        if (!cancelled) {
+          setP59Data(snap);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setP59Error(err instanceof Error ? err.message : 'P59 数据加载失败');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsP59Snapshot, p59Data]);
+
+  useEffect(() => {
+    if (mainTab !== 'p59' || p59Klines) return;
+    let cancelled = false;
+    fetch('./data/p59-klines.json', { cache: 'no-store' })
+      .then((r) => {
+        if (!r.ok) throw new Error(`P59 klines HTTP ${r.status}`);
+        return r.json() as Promise<M3KlineMap>;
+      })
+      .then((kl) => {
+        if (!cancelled) {
+          setP59Klines(kl);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          console.warn('P59 klines fetch failed:', err);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mainTab, p59Klines]);
+
   if (error) {
     return (
       <div className="page-shell">
@@ -217,7 +278,7 @@ export function App() {
             </div>
           </div>
 
-          <nav className="nav-tabs" aria-label="主视图切换">
+          <nav ref={navRef} className="nav-tabs" aria-label="主视图切换">
             <button
               type="button"
               className={`nav-tab ${mainTab === 'overview' ? 'active' : ''}`}
@@ -255,6 +316,13 @@ export function App() {
             </button>
             <button
               type="button"
+              className={`nav-tab ${mainTab === 'p59' ? 'active' : ''}`}
+              onClick={() => selectMainTab('p59')}
+            >
+              施密特<span className="hide-mobile">（P59）</span>
+            </button>
+            <button
+              type="button"
               className={`nav-tab ${mainTab === 'planner' ? 'active' : ''}`}
               onClick={() => selectMainTab('planner')}
             >
@@ -277,6 +345,8 @@ export function App() {
             m3Error={m3Error}
             p48Data={p48Data}
             p48Error={p48Error}
+            p59Data={p59Data}
+            p59Error={p59Error}
             activeBasis={basis}
             onSwitchBasis={setBasis}
             onJumpToStrategy={jumpToStrategy}
@@ -352,6 +422,14 @@ export function App() {
             <P48FortressBoard data={p48Data} klines={p48Klines} initialStrategyId={p48StrategyId} />
           ) : (
             <div className="loading-box">正在加载独立 P48_1 低波股息堡垒策略与个股 K 线…</div>
+          )
+        ) : mainTab === 'p59' ? (
+          p59Error ? (
+            <div className="loading-box">P59 施密特轮动快照读取失败：{p59Error}</div>
+          ) : p59Data ? (
+            <P59SchmittBoard data={p59Data} klines={p59Klines} initialStrategyId={p59StrategyId} />
+          ) : (
+            <div className="loading-box">正在加载 Phase 59 施密特无相位轮动策略与个股 K 线…</div>
           )
         ) : (
           <CashInflowPlanner

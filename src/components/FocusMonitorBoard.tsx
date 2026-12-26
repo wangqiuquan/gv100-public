@@ -41,6 +41,7 @@ export function FocusMonitorBoard({
   });
   const [rangeId, setRangeId] = useState<(typeof RANGE_OPTIONS)[number]['id']>('1y');
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [pinnedIdx, setPinnedIdx] = useState<number | null>(null);
   const [showMarks, setShowMarks] = useState(true);
   const detailRef = useRef<HTMLElement | null>(null);
 
@@ -48,12 +49,14 @@ export function FocusMonitorBoard({
     if (initialStrategyId && strategies.some((s) => s.id === initialStrategyId)) {
       setSelectedId(initialStrategyId);
       setHoverIdx(null);
+      setPinnedIdx(null);
     }
   }, [initialStrategyId, strategies]);
 
   const handleSelectCard = (id: string) => {
     setSelectedId(id);
     setHoverIdx(null);
+    setPinnedIdx(null);
     if (typeof window !== 'undefined' && window.innerWidth <= 768 && detailRef.current) {
       window.setTimeout(() => {
         detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -115,7 +118,9 @@ export function FocusMonitorBoard({
   const xOf = (i: number) => padL + (plotCurve.length <= 1 ? 0 : (i / (plotCurve.length - 1)) * (w - padL - padR));
   const yOf = (v: number) => padT + (1 - (v - minY) / Math.max(maxY - minY, 1e-6)) * (h - padT - padB);
   const pathD = plotCurve.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(p.ret).toFixed(1)}`).join(' ');
-  const activePt = hoverIdx !== null && plotCurve[hoverIdx] ? plotCurve[hoverIdx] : null;
+  const activeIdx = pinnedIdx !== null && pinnedIdx < plotCurve.length ? pinnedIdx : hoverIdx;
+  const activePt = activeIdx !== null && plotCurve[activeIdx] ? plotCurve[activeIdx] : null;
+  const dockLeft = activeIdx !== null && plotCurve.length > 1 && activeIdx / (plotCurve.length - 1) > 0.55;
 
   // Switch / rebalance markers snapped onto visible curve points
   const fmtWeights = (ws: Array<{ name: string; weight: number }>) =>
@@ -131,7 +136,7 @@ export function FocusMonitorBoard({
     }
     return out;
   }, [selected, plotCurve]);
-  const hoverSwitches = hoverIdx !== null ? switchMarks.filter((m) => m.idx === hoverIdx) : [];
+  const hoverSwitches = activeIdx !== null ? switchMarks.filter((m) => m.idx === activeIdx) : [];
   const releaseMarker = useMemo(
     () => findReleaseMarkerX(plotCurve.map((p) => p.d), selected?.release_date, xOf, { padL, w, padR }),
     [plotCurve, selected?.release_date],
@@ -276,6 +281,7 @@ export function FocusMonitorBoard({
                     onClick={() => {
                       setRangeId(r.id);
                       setHoverIdx(null);
+                      setPinnedIdx(null);
                     }}
                   >
                     {r.label}
@@ -331,10 +337,18 @@ export function FocusMonitorBoard({
           <div
             className="svg-wrap"
             onPointerMove={(e) => {
+              if (pinnedIdx !== null) return;
               const rect = e.currentTarget.getBoundingClientRect();
-              const relX = ((e.clientX - rect.left) / rect.width) * w;
+              const relX = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * w;
               const t = Math.max(0, Math.min(1, (relX - padL) / (w - padL - padR)));
               setHoverIdx(Math.round(t * Math.max(0, plotCurve.length - 1)));
+            }}
+            onClick={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const relX = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * w;
+              const t = Math.max(0, Math.min(1, (relX - padL) / (w - padL - padR)));
+              const idx = Math.round(t * Math.max(0, plotCurve.length - 1));
+              setPinnedIdx((prev) => (prev === idx ? null : idx));
             }}
             onPointerLeave={() => setHoverIdx(null)}
           >
@@ -434,20 +448,32 @@ export function FocusMonitorBoard({
                     </text>
                   );
                 })}
-              {hoverIdx !== null && plotCurve[hoverIdx] && (
-                <line
-                  x1={xOf(hoverIdx)}
-                  x2={xOf(hoverIdx)}
-                  y1={padT}
-                  y2={h - padB}
-                  stroke="#3D3929"
-                  strokeWidth={1}
-                  strokeOpacity={0.32}
-                />
+              {activeIdx !== null && plotCurve[activeIdx] && (
+                <g>
+                  <line
+                    x1={xOf(activeIdx)}
+                    x2={xOf(activeIdx)}
+                    y1={padT}
+                    y2={h - padB}
+                    stroke="#3D3929"
+                    strokeWidth={1}
+                    strokeDasharray={pinnedIdx !== null ? 'none' : '3 3'}
+                    strokeOpacity={pinnedIdx !== null ? 0.55 : 0.34}
+                  />
+                  <circle
+                    cx={xOf(activeIdx)}
+                    cy={yOf(plotCurve[activeIdx].ret)}
+                    r={4.6}
+                    fill="#C96442"
+                    stroke="#FCFBF8"
+                    strokeWidth={1.6}
+                  />
+                </g>
               )}
+              <rect x={0} y={0} width={w} height={h} fill="transparent" style={{ cursor: 'crosshair' }} />
             </svg>
             {activePt && (
-              <div className="chart-tooltip tabular">
+              <div className={`chart-tooltip tabular ${dockLeft ? 'dock-left' : ''}`}>
                 {showMarks &&
                   hoverSwitches.map((m, i) => (
                     <div key={`tip-${i}`} style={{ marginBottom: 5, fontSize: 11, color: '#F0D9CC', maxWidth: 260, lineHeight: 1.45 }}>

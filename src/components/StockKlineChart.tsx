@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { M3KlineBar } from '../m3Types';
 
 export interface KlineTradeMarker {
@@ -24,13 +24,23 @@ interface Props {
 
 const REASON_LABELS: Record<string, string> = {
   BREADTH_NORM: '宽度修复止盈',
+  VAL_TARGET_22: '估值修复+22%止盈',
+  B60_WARM_18: '宽度回暖+18%止盈',
+  RANK_ROTATE: '排名轮出',
+  REGIME_EXIT: '大盘关门避险',
   THESIS_INVALID: '基本面/ST证伪',
-  MAX_HOLD: '到期收割(35日)',
+  MAX_HOLD: '到期退出',
   DELIST: '退市清算',
 };
 
 export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [pinnedIdx, setPinnedIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    setHoverIdx(null);
+    setPinnedIdx(null);
+  }, [marker.symbol, marker.entryDate, marker.exitDate, bars]);
   const reasonLabel = (r: string) =>
     r === 'CATASTROPHIC_STOP' ? `极端-${stopPctLabel}%熔断` : (REASON_LABELS[r] || r);
 
@@ -123,20 +133,32 @@ export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
     return <div className="m3-empty-kline">暂无该笔交易的 K 线缓存数据</div>;
   }
 
-  const activeIdx = hoverIdx != null && hoverIdx >= 0 && hoverIdx < bars.length ? hoverIdx : bars.length - 1;
+  const chosenIdx = pinnedIdx != null ? pinnedIdx : hoverIdx;
+  const activeIdx = chosenIdx != null && chosenIdx >= 0 && chosenIdx < bars.length ? chosenIdx : bars.length - 1;
   const activeBar = bars[activeIdx];
   const prevClose = activeIdx > 0 ? bars[activeIdx - 1][4] : activeBar[1];
   const barChgPct = prevClose > 0 ? ((activeBar[4] / prevClose - 1) * 100) : 0;
 
   const isWin = marker.netRetPct != null && marker.netRetPct >= 0;
 
-  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const relX = ((e.clientX - rect.left) / rect.width) * layout.width;
+  const idxFromClientX = (svg: SVGSVGElement, clientX: number): number | null => {
+    const rect = svg.getBoundingClientRect();
+    const relX = ((clientX - rect.left) / Math.max(rect.width, 1)) * layout.width;
     const idx = Math.floor((relX - layout.padL) / layout.step);
-    if (idx >= 0 && idx < bars.length) {
-      setHoverIdx(idx);
-    }
+    if (idx >= 0 && idx < bars.length) return idx;
+    return null;
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (pinnedIdx != null) return;
+    const idx = idxFromClientX(e.currentTarget, e.clientX);
+    if (idx != null) setHoverIdx(idx);
+  };
+
+  const handleClick = (e: React.MouseEvent<SVGSVGElement>) => {
+    const idx = idxFromClientX(e.currentTarget, e.clientX);
+    if (idx == null) return;
+    setPinnedIdx((prev) => (prev === idx ? null : idx));
   };
 
   return (
@@ -190,6 +212,7 @@ export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
           viewBox={`0 0 ${layout.width} ${layout.height}`}
           className="m3-kline-svg"
           onPointerMove={handlePointerMove}
+          onClick={handleClick}
           onPointerLeave={() => setHoverIdx(null)}
           role="img"
           aria-label={`${marker.name} K线与买卖点图`}
@@ -317,15 +340,15 @@ export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
           })()}
 
           {/* Crosshair */}
-          {hoverIdx != null && (
+          {(pinnedIdx != null || hoverIdx != null) && (
             <line
-              x1={layout.xAt(hoverIdx)}
-              x2={layout.xAt(hoverIdx)}
+              x1={layout.xAt(activeIdx)}
+              x2={layout.xAt(activeIdx)}
               y1={layout.padT}
               y2={layout.volTop + layout.volH}
-              stroke="#86847C"
-              strokeWidth="0.9"
-              strokeDasharray="3,3"
+              stroke={pinnedIdx != null ? '#3D3929' : '#86847C'}
+              strokeWidth={pinnedIdx != null ? '1.1' : '0.9'}
+              strokeDasharray={pinnedIdx != null ? 'none' : '3,3'}
             />
           )}
 
@@ -343,6 +366,7 @@ export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
               {bars[idx][0].slice(2)}
             </text>
           ))}
+          <rect x={0} y={0} width={layout.width} height={layout.height} fill="transparent" style={{ cursor: 'crosshair' }} />
         </svg>
       </div>
       <div className="m3-kline-legend">

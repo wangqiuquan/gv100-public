@@ -759,8 +759,8 @@ body {
 
 .chart-tooltip {
   position: absolute;
-  top: 8px;
-  right: 12px;
+  top: 10px;
+  right: 14px;
   background: rgba(29, 27, 23, 0.94);
   color: #faf9f5;
   padding: 9px 13px;
@@ -771,8 +771,62 @@ body {
   font-feature-settings: "lnum" 1, "tnum" 1;
   font-size: 11.5px;
   pointer-events: none;
-  min-width: 156px;
+  min-width: 176px;
+  max-width: 280px;
   box-shadow: 0 12px 28px rgba(25, 24, 21, 0.24);
+  z-index: 4;
+  transition: opacity 0.12s ease;
+}
+
+.chart-tooltip.dock-left {
+  right: auto;
+  left: 82px;
+}
+
+.chart-tooltip-row > span:first-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 150px;
+}
+
+.eq-chart-wrap {
+  width: 100%;
+}
+
+.eq-line-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.eq-chart-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 8px;
+}
+
+.chart-pin-hint {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.pin-clear-btn {
+  border: 1px solid var(--border-strong);
+  background: var(--surface-pure);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.pin-clear-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .chart-tooltip-row {
@@ -2134,6 +2188,241 @@ body {
    Standalone P48_1 Low-Vol Dividend Fortress Board (#p48)
    Pine editorial accent distinguishing P48 from M3 terracotta
    ============================================================ */
+.overview-grp-badge.p48 {
+  background: #E4F0E9;
+  color: #255B43;
+}
+
+.overview-grp-badge.p59 {
+  background: #EDF1F8;
+  color: #3B5284;
+}
+
+/* ============================================================
+   Standalone Phase 59 Schmitt Hysteresis Rotation Board (#p59)
+   Deep Indigo editorial accent distinguishing P59 from M3 & P48
+   ============================================================ */
+.p59-board {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.p59-hero {
+  border-top: 3px solid #3B5284;
+}
+
+.p59-hero-enter_p59_basket,
+.p59-hero-rotate_p59_basket {
+  background: linear-gradient(180deg, #F6F8FC 0%, #FCFBF8 100%);
+  border-color: #BCC8E0;
+}
+
+.p59-identity-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  margin-bottom: 14px;
+  background: #EDF1F8;
+  border: 1px solid #CED8EA;
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+.p59-identity-pill {
+  background: #3B5284;
+  color: #FCFBF8;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  letter-spacing: 0.02em;
+}
+
+.p59-corr-note {
+  color: #2E426D;
+  font-weight: 600;
+}
+
+.p59-status-text {
+  color: var(--ink-muted);
+  margin-left: auto;
+}
+
+.p59-hero-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(110px, 1fr));
+  gap: 10px;
+  min-width: 240px;
+}
+
+.p59-sum-item {
+  background: #F6F8FC;
+  border: 1px solid #DDE3EF;
+  border-radius: 10px;
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.p59-sum-item small {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.p59-sum-item strong {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.p59-gate-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.p59-gate-card {
+  border-radius: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  background: #F8F6F0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.p59-gate-card.is-ok {
+  background: #EDF1F8;
+  border-color: #BCC8E0;
+}
+
+.p59-gate-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.p59-gate-card.is-ok .p59-gate-head {
+  color: #3B5284;
+}
+
+.p59-gate-dot {
+  font-weight: 700;
+}
+
+.p59-gate-val {
+  font-family: var(--font-serif);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.p59-gate-rule {
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+
+.p59-variant-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.p59-variant-card {
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.p59-variant-card:hover {
+  border-color: #3B5284;
+  transform: translateY(-1px);
+}
+
+.p59-variant-card.active {
+  border-color: #3B5284;
+  background: #F0F4FA;
+  box-shadow: 0 0 0 1px #3B5284 inset;
+}
+
+.p59-variant-top {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.p59-variant-top strong {
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.p59-variant-badge {
+  align-self: flex-start;
+  font-size: 11px;
+  color: #2E426D;
+  background: #E2E9F5;
+  padding: 1px 7px;
+  border-radius: 6px;
+  font-weight: 600;
+}
+
+.p59-variant-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.p59-variant-sub {
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+
+.p59-leg-tag {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.p59-leg-tag.buy {
+  background: #FCECE9;
+  color: #A63226;
+}
+
+.p59-leg-tag.hold {
+  background: #EDF1F8;
+  color: #3B5284;
+}
+
+@media (max-width: 900px) {
+  .p59-gate-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .p59-variant-grid {
+    grid-template-columns: 1fr;
+  }
+  .p59-status-text {
+    margin-left: 0;
+  }
+}
+
 .p48-board {
   display: flex;
   flex-direction: column;
@@ -2582,21 +2871,30 @@ body {
   }
 
   .nav-tabs {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    display: flex;
     width: 100%;
-    overflow-x: hidden;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
     gap: 2px;
-    padding: 3px;
+    padding: 3px 0;
+  }
+
+  .nav-tabs::-webkit-scrollbar {
+    display: none;
   }
 
   .nav-tab {
-    padding: 6px 2px;
-    font-size: 11px;
-    letter-spacing: -0.02em;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    flex: 0 0 auto;
+    padding: 7px 11px;
+    font-size: 12.5px;
+    letter-spacing: 0;
+    white-space: nowrap;
     text-align: center;
+  }
+
+  .chart-tooltip.dock-left {
+    left: 10px;
   }
 
   .freshness-pill {

@@ -1,0 +1,107 @@
+{
+  "signal_id": "P59:2026-12-25:idle",
+  "latest_trade_date": "2026-12-25",
+  "urgency": "idle",
+  "has_trade_action": false,
+  "summary_title": "【P59施密特·观察】2026-12-25 H1:关/H5:关（小盘宽度 16.7%）",
+  "summary_short": "P59 2026-12-25 H1:关/H5:关 b20=16.7%",
+  "summary_markdown": "![P59施密特轮动日报](https://wangqiuquan.github.io/gv100-public/data/charts/p59-daily-card.png?v=20261225)\n\n> **2026-12-25** ｜ 小盘站上MA20 `16.7%` ｜ 近20日最低 `15.0%` ｜ 趋势 `MA20 < MA60` ｜ 门控 H1:`关` / H5:`关`\n\n**P59_3 1万·2槽（9/9全正平滑版）**（净值 `7.8917`）\n- 空窗期底仓：511220城投债ETF 6手 / 518880黄金ETF 4手\n\n**P59_1 1万·2槽（施密特高复利）**（净值 `8.0181`）\n- 空窗期底仓：511220城投债ETF 6手 / 518880黄金ETF 4手\n\n**P59_1 5千·1槽（城投+黄金）**（净值 `6.3546`）\n- 空窗期底仓：511220城投债ETF 3手 / 518880黄金ETF 2手\n\n**P59_1 标准8槽（国债+黄金）**（净值 `8.6804`）\n- 空窗期底仓：511010国债ETF 9手 / 518880黄金ETF 81手\n\n直连看板（免VPN）：https://wangqiuquan.github.io/gv100-public/#p59  ｜  备用：https://gv100-public.wangqiuquan.workers.dev/#p59",
+  "gate_h1_open": false,
+  "gate_h5_open": false,
+  "small_10k_p59_3": {
+    "ref_id": "P59_3_10K_CB70_G30",
+    "capital": 10000.0,
+    "max_slots": 2,
+    "action_code": "HOLD_DEFENSIVE",
+    "latest_nav": 7.8917,
+    "queued_buys": [],
+    "queued_sells": [],
+    "held_summary": [],
+    "idle_etf_lots": [
+      {
+        "code": "511220",
+        "name": "城投债ETF",
+        "weight_pct": 70.0,
+        "lots": 6
+      },
+      {
+        "code": "518880",
+        "name": "黄金ETF",
+        "weight_pct": 30.0,
+        "lots": 4
+      }
+    ]
+  },
+  "small_10k_p59_1": {
+    "ref_id": "P59_1_10K_CB70_G30",
+    "capital": 10000.0,
+    "max_slots": 2,
+    "action_code": "HOLD_DEFENSIVE",
+    "latest_nav": 8.0181,
+    "queued_buys": [],
+    "queued_sells": [],
+    "held_summary": [],
+    "idle_etf_lots": [
+      {
+        "code": "511220",
+        "name": "城投债ETF",
+        "weight_pct": 70.0,
+        "lots": 6
+      },
+      {
+        "code": "518880",
+        "name": "黄金ETF",
+        "weight_pct": 30.0,
+        "lots": 4
+      }
+    ]
+  },
+  "small_5k_p59_1": {
+    "ref_id": "P59_1_5K_CB70_G30",
+    "capital": 5000.0,
+    "max_slots": 1,
+    "action_code": "HOLD_DEFENSIVE",
+    "latest_nav": 6.3546,
+    "queued_buys": [],
+    "queued_sells": [],
+    "held_summary": [],
+    "idle_etf_lots": [
+      {
+        "code": "511220",
+        "name": "城投债ETF",
+        "weight_pct": 70.0,
+        "lots": 3
+      },
+      {
+        "code": "518880",
+        "name": "黄金ETF",
+        "weight_pct": 30.0,
+        "lots": 2
+      }
+    ]
+  },
+  "standard_8s_p59_1": {
+    "ref_id": "P59_1_STD_B70_G30",
+    "capital": 200000.0,
+    "max_slots": 8,
+    "action_code": "HOLD_DEFENSIVE",
+    "latest_nav": 8.6804,
+    "queued_buys": [],
+    "queued_sells": [],
+    "held_summary": [],
+    "idle_etf_lots": [
+      {
+        "code": "511010",
+        "name": "国债ETF",
+        "weight_pct": 70.0,
+        "lots": 9
+      },
+      {
+        "code": "518880",
+        "name": "黄金ETF",
+        "weight_pct": 30.0,
+        "lots": 81
+      }
+    ]
+  }
+}

@@ -34,11 +34,13 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
   const [rangeKey, setRangeKey] = useState<CurveRangeKey>('all');
   const [hidden, setHidden] = useState<Record<string, boolean>>({});
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [pinnedIdx, setPinnedIdx] = useState<number | null>(null);
   const [showMarks, setShowMarks] = useState(true);
 
   useEffect(() => {
     setRangeKey('all');
     setHoverIdx(null);
+    setPinnedIdx(null);
   }, [activeBasis]);
 
   // Strictly follow activeBasis — never silently switch between ETF and Index packs!
@@ -154,7 +156,9 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
 
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => minY + (maxY - minY) * t);
   const yTickDigits = maxY - minY >= 1 ? 0 : maxY - minY >= 0.15 ? 1 : 2;
-  const activePt = hoverIdx !== null && chartPoints[hoverIdx] ? chartPoints[hoverIdx] : null;
+  const activeIdx = pinnedIdx !== null && pinnedIdx < chartPoints.length ? pinnedIdx : hoverIdx;
+  const activePt = activeIdx !== null && chartPoints[activeIdx] ? chartPoints[activeIdx] : null;
+  const dockLeft = activeIdx !== null && chartPoints.length > 1 && activeIdx / (chartPoints.length - 1) > 0.55;
   const sampleYears = Object.keys(metricsPack.metrics.R3_REGRESS_MOM.yearly_returns || {}).sort();
   const releaseDate = basisPack.release_date;
   const releaseMarker = useMemo(
@@ -201,7 +205,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
     }
     return out;
   }, [chartPoints, basisPack]);
-  const hoverMarks = hoverIdx !== null ? eventMarks.filter((m) => m.idx === hoverIdx && !hidden[m.key]) : [];
+  const hoverMarks = activeIdx !== null ? eventMarks.filter((m) => m.idx === activeIdx && !hidden[m.key]) : [];
 
   const rangeStart = chartPoints[0]?.d ?? fullPack.start_date;
   const rangeEnd = chartPoints[chartPoints.length - 1]?.d ?? fullPack.end_date;
@@ -225,6 +229,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
               onClick={() => {
                 setRangeKey(opt.id);
                 setHoverIdx(null);
+                setPinnedIdx(null);
               }}
             >
               {opt.label}
@@ -269,10 +274,18 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
       <div
         className="svg-wrap"
         onPointerMove={(e) => {
+          if (pinnedIdx !== null) return;
           const rect = e.currentTarget.getBoundingClientRect();
-          const relX = ((e.clientX - rect.left) / rect.width) * w;
+          const relX = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * w;
           const t = Math.max(0, Math.min(1, (relX - padL) / (w - padL - padR)));
           setHoverIdx(Math.round(t * Math.max(0, chartPoints.length - 1)));
+        }}
+        onClick={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          const relX = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * w;
+          const t = Math.max(0, Math.min(1, (relX - padL) / (w - padL - padR)));
+          const idx = Math.round(t * Math.max(0, chartPoints.length - 1));
+          setPinnedIdx((prev) => (prev === idx ? null : idx));
         }}
         onPointerLeave={() => setHoverIdx(null)}
       >
@@ -401,21 +414,36 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
                   />
                 );
               })}
-          {hoverIdx !== null && chartPoints[hoverIdx] && (
-            <line
-              x1={xOf(hoverIdx)}
-              x2={xOf(hoverIdx)}
-              y1={padT}
-              y2={h - padB}
-              stroke="#3D3929"
-              strokeWidth={1}
-              strokeOpacity={0.32}
-            />
+          {activeIdx !== null && chartPoints[activeIdx] && (
+            <g>
+              <line
+                x1={xOf(activeIdx)}
+                x2={xOf(activeIdx)}
+                y1={padT}
+                y2={h - padB}
+                stroke="#3D3929"
+                strokeWidth={1}
+                strokeDasharray={pinnedIdx !== null ? 'none' : '3 3'}
+                strokeOpacity={pinnedIdx !== null ? 0.55 : 0.34}
+              />
+              {visibleSeries.map((s) => (
+                <circle
+                  key={`dot-${s.key}`}
+                  cx={xOf(activeIdx)}
+                  cy={yOf(chartPoints[activeIdx][s.key])}
+                  r={s.key === 'R3' ? 4.6 : 3.6}
+                  fill={s.color}
+                  stroke="#FCFBF8"
+                  strokeWidth={1.5}
+                />
+              ))}
+            </g>
           )}
+          <rect x={0} y={0} width={w} height={h} fill="transparent" style={{ cursor: 'crosshair' }} />
         </svg>
 
         {activePt && (
-          <div className="chart-tooltip tabular">
+          <div className={`chart-tooltip tabular ${dockLeft ? 'dock-left' : ''}`}>
             <div style={{ fontWeight: 700, marginBottom: 4 }}>
               {activePt.d}
               {releaseDate && (
