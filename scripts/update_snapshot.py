@@ -955,27 +955,44 @@ def run_gv100_basis(
     last_v_stats: SeriesStats | None = None
     warmup_done = False
 
+    # A3 asymmetric fast G->V exit (strictly causal, zero new indicators)
+    a3_targets = np.zeros((n, 2), dtype=float)
+    a3_rebal = np.zeros(n, dtype=bool)
+    a3_cur_hold = "V"
+    a3_warmup_done = False
+
     for i in range(n):
         if i >= 24:
             gs = regression_r2_stats(gc[: i + 1], window=25, time_weighted=False)
             vs = regression_r2_stats(vc[: i + 1], window=25, time_weighted=False)
             last_g_stats, last_v_stats = gs, vs
-            should_eval = (not warmup_done) or (i in week_ends)
-            if should_eval and gs is not None and vs is not None:
-                warmup_done = True
-                if gs.score <= 0.0 and vs.score <= 0.0:
-                    nxt = "V"
-                elif gs.score >= vs.score:
-                    nxt = "G"
-                else:
-                    nxt = "V"
-                if i == 24 or nxt != cur_hold:
-                    cur_hold = nxt
-                    r3_rebal[i] = True
+            if gs is not None and vs is not None:
+                want_g = (gs.score > 0.0) and (gs.score >= vs.score)
+                desired = "G" if want_g else "V"
+
+                should_eval = (not warmup_done) or (i in week_ends)
+                if should_eval:
+                    warmup_done = True
+                    if i == 24 or desired != cur_hold:
+                        cur_hold = desired
+                        r3_rebal[i] = True
+
+                a3_eval = (not a3_warmup_done) or (i in week_ends)
+                if a3_eval:
+                    a3_warmup_done = True
+                    if i == 24 or desired != a3_cur_hold:
+                        a3_cur_hold = desired
+                        a3_rebal[i] = True
+                elif a3_cur_hold == "G" and not want_g:
+                    a3_cur_hold = "V"
+                    a3_rebal[i] = True
+
             r3_targets[i] = [1.0, 0.0] if cur_hold == "G" else [0.0, 1.0]
+            a3_targets[i] = [1.0, 0.0] if a3_cur_hold == "G" else [0.0, 1.0]
             r3_hold_hist.append(cur_hold)
         else:
             r3_targets[i] = [0.5, 0.5]
+            a3_targets[i] = [0.5, 0.5]
             r3_hold_hist.append("MIX")
 
     def _sim(targets: np.ndarray, rebal_mask: np.ndarray, start_date: str | None = None) -> tuple[pd.Series, list[dict[str, Any]]]:
@@ -1041,33 +1058,45 @@ def run_gv100_basis(
     no_mask = np.zeros(n, dtype=bool)
 
     nav_r3, ev_r3 = _sim(r3_targets, r3_rebal)
+    nav_a3, ev_a3 = _sim(a3_targets, a3_rebal)
     nav_m, ev_m = _sim(eq_5050, m_mask)
     nav_q, ev_q = _sim(eq_5050, q_mask)
     nav_g, _ = _sim(grw_t, no_mask)
     nav_v, _ = _sim(val_t, no_mask)
 
-    # Enrich R3 switch history with holding days & period return
-    r3_switches = []
-    for k, ev in enumerate(ev_r3):
-        prev_nav = ev_r3[k - 1]["nav"] if k > 0 else 1.0
-        next_date = ev_r3[k + 1]["date"] if k + 1 < len(ev_r3) else dates[-1]
-        next_nav = ev_r3[k + 1]["nav"] if k + 1 < len(ev_r3) else float(nav_r3.iloc[-1])
-        hd = (date.fromisoformat(next_date) - date.fromisoformat(ev["date"])).days
-        seg_ret = next_nav / ev["nav"] - 1.0 if ev["nav"] > 0 else 0.0
-        direction = "G_TO_V" if ev["target_v"] > 0.5 and ev["pre_g"] > 0.5 else "V_TO_G" if ev["target_g"] > 0.5 and ev["pre_g"] < 0.5 else ("INIT_G" if ev["target_g"] > 0.5 else "INIT_V")
-        r3_switches.append(
-            {
-                "date": ev["date"],
-                "signal_date": ev["signal_date"],
-                "direction": direction,
-                "target": g_label if ev["target_g"] > 0.5 else v_label,
-                "target_code": g_code if ev["target_g"] > 0.5 else v_code,
-                "holding_days": hd,
-                "segment_return": round(seg_ret, 5),
-                "prior_nav": round(prev_nav, 4),
-                "nav": ev["nav"],
-            }
-        )
+    # Enrich switch history with holding days & period return
+    def _enrich_switches(ev_list: list[dict[str, Any]], nav_s: pd.Series) -> list[dict[str, Any]]:
+        out_sw: list[dict[str, Any]] = []
+        for k, ev in enumerate(ev_list):
+            prev_nav = ev_list[k - 1]["nav"] if k > 0 else 1.0
+            next_date = ev_list[k + 1]["date"] if k + 1 < len(ev_list) else dates[-1]
+            next_nav = ev_list[k + 1]["nav"] if k + 1 < len(ev_list) else float(nav_s.iloc[-1])
+            hd = (date.fromisoformat(next_date) - date.fromisoformat(ev["date"])).days
+            seg_ret = next_nav / ev["nav"] - 1.0 if ev["nav"] > 0 else 0.0
+            direction = (
+                "G_TO_V"
+                if ev["target_v"] > 0.5 and ev["pre_g"] > 0.5
+                else "V_TO_G"
+                if ev["target_g"] > 0.5 and ev["pre_g"] < 0.5
+                else ("INIT_G" if ev["target_g"] > 0.5 else "INIT_V")
+            )
+            out_sw.append(
+                {
+                    "date": ev["date"],
+                    "signal_date": ev["signal_date"],
+                    "direction": direction,
+                    "target": g_label if ev["target_g"] > 0.5 else v_label,
+                    "target_code": g_code if ev["target_g"] > 0.5 else v_code,
+                    "holding_days": hd,
+                    "segment_return": round(seg_ret, 5),
+                    "prior_nav": round(prev_nav, 4),
+                    "nav": ev["nav"],
+                }
+            )
+        return out_sw
+
+    r3_switches = _enrich_switches(ev_r3, nav_r3)
+    a3_switches = _enrich_switches(ev_a3, nav_a3)
 
     # Drift calculator for 50/50 monthly & quarterly
     def _drift(end_set: set[int]) -> dict[str, Any]:
@@ -1091,7 +1120,7 @@ def run_gv100_basis(
     both_neg = bool(live_gs and live_vs and live_gs.score <= 0.0 and live_vs.score <= 0.0)
     last_sw = r3_switches[-1]["date"] if r3_switches else dates[0]
 
-    _event_dates = {str(e["date"]) for e in (list(r3_switches) + list(ev_m) + list(ev_q)) if e.get("date")}
+    _event_dates = {str(e["date"]) for e in (list(r3_switches) + list(a3_switches) + list(ev_m) + list(ev_q)) if e.get("date")}
 
     # Build period windows
     def _window_pack(start_dt: str | None, max_pts: int = 360) -> dict[str, Any]:
@@ -1103,6 +1132,7 @@ def run_gv100_basis(
             return sub / sub[0]
         arrs = {
             "R3": _reb(nav_r3),
+            "A3": _reb(nav_a3),
             "M50": _reb(nav_m),
             "Q50": _reb(nav_q),
             "GRW": _reb(nav_g),
@@ -1120,6 +1150,7 @@ def run_gv100_basis(
             ),
             "metrics": {
                 "R3_REGRESS_MOM": _metrics_from_nav(pd.Series(arrs["R3"], index=idx_dates)),
+                "A3_FAST_EXIT": _metrics_from_nav(pd.Series(arrs["A3"], index=idx_dates)),
                 "B_5050_M": _metrics_from_nav(pd.Series(arrs["M50"], index=idx_dates)),
                 "B_5050_Q": _metrics_from_nav(pd.Series(arrs["Q50"], index=idx_dates)),
                 "B_GRW": _metrics_from_nav(pd.Series(arrs["GRW"], index=idx_dates)),
@@ -1129,6 +1160,7 @@ def run_gv100_basis(
 
     strategy_returns = {
         "R3_REGRESS_MOM": _compute_period_returns(dates, nav_r3.to_numpy(dtype=float)),
+        "A3_FAST_EXIT": _compute_period_returns(dates, nav_a3.to_numpy(dtype=float)),
         "B_5050_M": _compute_period_returns(dates, nav_m.to_numpy(dtype=float)),
         "B_5050_Q": _compute_period_returns(dates, nav_q.to_numpy(dtype=float)),
         "B_GRW": _compute_period_returns(dates, nav_g.to_numpy(dtype=float)),
@@ -1172,6 +1204,14 @@ def run_gv100_basis(
             },
             "score_gap": round((live_gs.score - live_vs.score), 5) if (live_gs and live_vs) else 0.0,
         },
+        "a3_live_signal": {
+            "current_side": "G" if a3_cur_hold == "G" else "V",
+            "current_code": g_code if a3_cur_hold == "G" else v_code,
+            "current_label": g_label if a3_cur_hold == "G" else v_label,
+            "signal_changed_today": bool(a3_rebal[-1]) if n > 0 else False,
+            "last_switch_date": a3_switches[-1]["date"] if a3_switches else dates[0],
+            "fast_exit_active": bool(a3_cur_hold == "V" and cur_hold == "G"),
+        },
         "rebalance_assistant": {
             "monthly_5050": {
                 **_drift(month_ends),
@@ -1186,6 +1226,7 @@ def run_gv100_basis(
         "strategy_returns": strategy_returns,
         "switch_history": {
             "R3_REGRESS_MOM": list(reversed(r3_switches[-40:])),
+            "A3_FAST_EXIT": list(reversed(a3_switches[-40:])),
             "B_5050_M": list(reversed(ev_m[-24:])),
             "B_5050_Q": list(reversed(ev_q[-24:])),
         },

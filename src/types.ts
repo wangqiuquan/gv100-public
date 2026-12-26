@@ -1,6 +1,6 @@
 export type BasisKey = 'etf_basis' | 'index_basis';
 export type GvWindowKey = 'full' | 'post_revision' | 'etf_live';
-export type StrategyKey = 'R3_REGRESS_MOM' | 'B_5050_M' | 'B_5050_Q' | 'B_GRW' | 'B_VAL';
+export type StrategyKey = 'R3_REGRESS_MOM' | 'A3_FAST_EXIT' | 'B_5050_M' | 'B_5050_Q' | 'B_GRW' | 'B_VAL';
 
 export interface PeriodReturns {
   d1: number | null;
@@ -31,6 +31,15 @@ export interface LiveSignal {
   score_gap: number;
 }
 
+export interface A3LiveSignal {
+  current_side: 'G' | 'V';
+  current_code: string;
+  current_label: string;
+  signal_changed_today?: boolean;
+  last_switch_date: string;
+  fast_exit_active?: boolean;
+}
+
 export interface DriftState {
   last_rebal_date: string;
   drifted_growth_weight: number;
@@ -56,6 +65,7 @@ export interface StrategyMetrics {
 export interface GvCurvePoint {
   d: string;
   R3: number;
+  A3?: number;
   M50: number;
   Q50: number;
   GRW: number;
@@ -66,7 +76,14 @@ export interface GvWindowPack {
   start_date: string;
   end_date: string;
   curve: GvCurvePoint[];
-  metrics: Record<StrategyKey, StrategyMetrics>;
+  metrics: {
+    R3_REGRESS_MOM: StrategyMetrics;
+    A3_FAST_EXIT?: StrategyMetrics;
+    B_5050_M: StrategyMetrics;
+    B_5050_Q: StrategyMetrics;
+    B_GRW: StrategyMetrics;
+    B_VAL: StrategyMetrics;
+  };
 }
 
 export interface R3SwitchEvent {
@@ -101,8 +118,9 @@ export interface GvBasisPack {
   start_date: string;
   release_date?: string;
   days: number;
-  strategy_returns?: Record<StrategyKey, PeriodReturns>;
+  strategy_returns?: Partial<Record<StrategyKey, PeriodReturns>>;
   live_signal: LiveSignal;
+  a3_live_signal?: A3LiveSignal;
   rebalance_assistant: {
     monthly_5050: DriftState;
     quarterly_5050: DriftState;
@@ -110,6 +128,7 @@ export interface GvBasisPack {
   windows: Partial<Record<GvWindowKey, GvWindowPack>>;
   switch_history: {
     R3_REGRESS_MOM: R3SwitchEvent[];
+    A3_FAST_EXIT?: R3SwitchEvent[];
     B_5050_M: RebalEvent[];
     B_5050_Q: RebalEvent[];
   };

@@ -16,14 +16,17 @@ interface Props {
   indexPack: GvBasisPack;
 }
 
+type GvSeriesKey = 'R3' | 'A3' | 'M50' | 'Q50' | 'GRW' | 'VAL';
+
 const SERIES_META: Array<{
-  key: 'R3' | 'M50' | 'Q50' | 'GRW' | 'VAL';
+  key: GvSeriesKey;
   stratKey: StrategyKey;
   label: string;
   color: string;
   dash?: string;
 }> = [
   { key: 'R3', stratKey: 'R3_REGRESS_MOM', label: 'R3 25日回归动量', color: '#B83A2D' },
+  { key: 'A3', stratKey: 'A3_FAST_EXIT', label: 'A3 成长快退（观察）', color: '#1F6A6E' },
   { key: 'M50', stratKey: 'B_5050_M', label: '50/50 月度', color: '#C96442' },
   { key: 'Q50', stratKey: 'B_5050_Q', label: '50/50 季度', color: '#2D6A4F', dash: '5 3' },
   { key: 'GRW', stratKey: 'B_GRW', label: '单买成长100', color: '#495878', dash: '2 2' },
@@ -47,6 +50,10 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
   const basisPack = activeBasis === 'etf_basis' ? etfPack : indexPack;
   const fullPack = basisPack.windows.full!;
   const fullCurve = fullPack.curve;
+  const activeSeriesMeta = useMemo(
+    () => SERIES_META.filter((s) => Boolean(fullPack.metrics[s.stratKey])),
+    [fullPack],
+  );
 
   const rangeOptions = useMemo<Array<{ id: CurveRangeKey; label: string }>>(() => {
     const opts: Array<{ id: CurveRangeKey; label: string }> = [
@@ -71,33 +78,34 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
 
   // Compute day-over-day returns from the FULL curve so bar 0 of a sliced range still has true 1D change
   const dailyChangeMaps = useMemo(() => {
-    const out: Record<'R3' | 'M50' | 'Q50' | 'GRW' | 'VAL', Map<string, number | null>> = {
+    const out: Record<GvSeriesKey, Map<string, number | null>> = {
       R3: new Map(),
+      A3: new Map(),
       M50: new Map(),
       Q50: new Map(),
       GRW: new Map(),
       VAL: new Map(),
     };
-    for (const s of SERIES_META) {
-      const chgs = computeDailyChanges(fullCurve.map((pt) => pt[s.key]));
+    for (const s of activeSeriesMeta) {
+      const chgs = computeDailyChanges(fullCurve.map((pt) => pt[s.key] ?? NaN));
       const m = out[s.key];
       for (let i = 0; i < fullCurve.length; i++) {
         m.set(fullCurve[i].d, chgs[i]);
       }
     }
     return out;
-  }, [fullCurve]);
+  }, [fullCurve, activeSeriesMeta]);
 
   const periodReturnsMap = useMemo(() => {
-    const out = {} as Record<StrategyKey, ReturnType<typeof resolvePeriodReturns>>;
-    for (const s of SERIES_META) {
+    const out = {} as Partial<Record<StrategyKey, ReturnType<typeof resolvePeriodReturns>>>;
+    for (const s of activeSeriesMeta) {
       out[s.stratKey] = resolvePeriodReturns(
         basisPack.strategy_returns?.[s.stratKey],
-        fullCurve.map((pt) => ({ d: pt.d, nav: pt[s.key] })),
+        fullCurve.map((pt) => ({ d: pt.d, nav: pt[s.key] ?? NaN })),
       );
     }
     return out;
-  }, [basisPack, fullCurve]);
+  }, [basisPack, fullCurve, activeSeriesMeta]);
 
   // Metrics pack for the metrics table (use post_revision pack when that slice is selected on index_basis)
   const metricsPack =
@@ -105,19 +113,22 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
       ? indexPack.windows.post_revision
       : fullPack;
 
-  const visibleSeries = SERIES_META.filter((s) => !hidden[s.key]);
+  const visibleSeries = activeSeriesMeta.filter((s) => !hidden[s.key]);
 
   const basePoint = slicedCurve[0];
   const chartPoints = useMemo(() => {
     if (!basePoint) return [];
+    const baseA3 = basePoint.A3 ?? basePoint.R3;
     return slicedCurve.map((pt) => ({
       d: pt.d,
       R3: calcIntervalReturn(pt.R3, basePoint.R3),
+      A3: calcIntervalReturn(pt.A3 ?? pt.R3, baseA3),
       M50: calcIntervalReturn(pt.M50, basePoint.M50),
       Q50: calcIntervalReturn(pt.Q50, basePoint.Q50),
       GRW: calcIntervalReturn(pt.GRW, basePoint.GRW),
       VAL: calcIntervalReturn(pt.VAL, basePoint.VAL),
       normR3: basePoint.R3 > 0 ? pt.R3 / basePoint.R3 : 1,
+      normA3: baseA3 > 0 ? (pt.A3 ?? pt.R3) / baseA3 : 1,
       normM50: basePoint.M50 > 0 ? pt.M50 / basePoint.M50 : 1,
       normQ50: basePoint.Q50 > 0 ? pt.Q50 / basePoint.Q50 : 1,
       normGRW: basePoint.GRW > 0 ? pt.GRW / basePoint.GRW : 1,
@@ -170,10 +181,10 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
     setHidden((prev) => ({ ...prev, [k]: !prev[k] }));
   };
 
-  // Switch (R3) and rebalance (50/50 monthly / quarterly) markers snapped onto visible chart points
+  // Switch (R3 / A3) and rebalance (50/50 monthly / quarterly) markers snapped onto visible chart points
   const eventMarks = useMemo(() => {
     const dates = chartPoints.map((p) => p.d);
-    const out: Array<{ idx: number; key: 'R3' | 'M50' | 'Q50'; date: string; text: string; color: string }> = [];
+    const out: Array<{ idx: number; key: 'R3' | 'A3' | 'M50' | 'Q50'; date: string; text: string; color: string }> = [];
     for (const ev of basisPack.switch_history.R3_REGRESS_MOM) {
       if (ev.direction !== 'G_TO_V' && ev.direction !== 'V_TO_G') continue;
       const idx = snapEventIndex(dates, ev.date);
@@ -185,6 +196,19 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
         date: ev.date,
         text: `R3 切换 → ${toG ? '成长100' : '价值100'}（持有 ${ev.holding_days} 天，上段 ${fmtPct(ev.segment_return, 2, true)}）`,
         color: toG ? '#495878' : '#9A642E',
+      });
+    }
+    for (const ev of basisPack.switch_history.A3_FAST_EXIT ?? []) {
+      if (ev.direction !== 'G_TO_V' && ev.direction !== 'V_TO_G') continue;
+      const idx = snapEventIndex(dates, ev.date);
+      if (idx === null) continue;
+      const toG = ev.direction === 'V_TO_G';
+      out.push({
+        idx,
+        key: 'A3',
+        date: ev.date,
+        text: `A3 快退 → ${toG ? '成长100' : '价值100'}（持有 ${ev.holding_days} 天，上段 ${fmtPct(ev.segment_return, 2, true)}）`,
+        color: '#1F6A6E',
       });
     }
     for (const [key, label, list] of [
@@ -239,7 +263,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
       </div>
 
       <div className="chart-legend">
-        {SERIES_META.map((s) => (
+        {activeSeriesMeta.map((s) => (
           <button
             key={s.key}
             type="button"
@@ -377,7 +401,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
                 d={dAttr}
                 fill="none"
                 stroke={s.color}
-                strokeWidth={s.key === 'R3' ? 2.4 : 1.75}
+                strokeWidth={s.key === 'R3' ? 2.4 : s.key === 'A3' ? 2.0 : 1.75}
                 strokeDasharray={s.dash}
                 strokeLinejoin="round"
               />
@@ -400,6 +424,17 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
                         strokeWidth={1.6}
                       />
                     </g>
+                  );
+                }
+                if (m.key === 'A3') {
+                  return (
+                    <path
+                      key={`ev-${m.key}-${m.date}-${i}`}
+                      d={`M${cx},${cy - 4.8} L${cx + 4.8},${cy} L${cx},${cy + 4.8} L${cx - 4.8},${cy} Z`}
+                      fill="#FFFFFF"
+                      stroke={m.color}
+                      strokeWidth={1.7}
+                    />
                   );
                 }
                 return (
@@ -518,9 +553,10 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
             </tr>
           </thead>
           <tbody>
-            {SERIES_META.map((s) => {
+            {activeSeriesMeta.map((s) => {
               const m = metricsPack.metrics[s.stratKey];
               const pr = periodReturnsMap[s.stratKey];
+              if (!m || !pr) return null;
               return (
                 <tr key={s.key}>
                   <td>
@@ -556,19 +592,23 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
               </tr>
             </thead>
             <tbody>
-              {SERIES_META.map((s) => (
-                <tr key={s.key}>
-                  <td><strong>{s.label}</strong></td>
-                  {sampleYears.map((yr) => {
-                    const val = metricsPack.metrics[s.stratKey].yearly_returns[yr];
-                    return (
-                      <td key={yr} className={`num ${retTone(val)}`}>
-                        {fmtPct(val, 1, true)}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
+              {activeSeriesMeta.map((s) => {
+                const sm = metricsPack.metrics[s.stratKey];
+                if (!sm) return null;
+                return (
+                  <tr key={s.key}>
+                    <td><strong>{s.label}</strong></td>
+                    {sampleYears.map((yr) => {
+                      const val = sm.yearly_returns[yr];
+                      return (
+                        <td key={yr} className={`num ${retTone(val)}`}>
+                          {fmtPct(val, 1, true)}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

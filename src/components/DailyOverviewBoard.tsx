@@ -49,11 +49,12 @@ interface OverviewRow {
 
 const GV_META: Array<{
   stratKey: StrategyKey;
-  curveKey: 'R3' | 'M50' | 'Q50';
+  curveKey: 'R3' | 'A3' | 'M50' | 'Q50';
   title: string;
   shortTag: string;
 }> = [
   { stratKey: 'R3_REGRESS_MOM', curveKey: 'R3', title: 'R3 25日回归动量', shortTag: '周检动量' },
+  { stratKey: 'A3_FAST_EXIT', curveKey: 'A3', title: 'A3 成长快退（并行观察）', shortTag: '周进日退' },
   { stratKey: 'B_5050_M', curveKey: 'M50', title: '50/50 月度再平衡', shortTag: '月度等权' },
   { stratKey: 'B_5050_Q', curveKey: 'Q50', title: '50/50 季度再平衡', shortTag: '季度等权' },
 ];
@@ -113,19 +114,29 @@ export function DailyOverviewBoard({
   const allRows = useMemo<OverviewRow[]>(() => {
     const rows: OverviewRow[] = [];
 
-    // 1. GV100 (3 strategies)
+    // 1. GV100 (3 or 4 strategies incl. optional A3 parallel curve)
     const gvCurve = gvPack.windows.full?.curve || [];
     for (const gm of GV_META) {
-      const seriesCurve = gvCurve.map((pt) => ({ d: pt.d, nav: pt[gm.curveKey] }));
+      if (gm.stratKey === 'A3_FAST_EXIT' && !gvPack.windows.full?.metrics?.A3_FAST_EXIT) continue;
+      const seriesCurve = gvCurve.map((pt) => ({ d: pt.d, nav: pt[gm.curveKey] ?? NaN }));
       const returns = resolvePeriodReturns(gvPack.strategy_returns?.[gm.stratKey], seriesCurve);
       const mdd = gvPack.windows.full?.metrics?.[gm.stratKey]?.mdd ?? null;
       let holdingChip = '';
       let changedToday = false;
       let actionLabel: string | undefined;
+      let actionTone: 'entry' | 'exit' = 'entry';
       if (gm.stratKey === 'R3_REGRESS_MOM') {
         holdingChip = `${gvPack.live_signal.current_label}(${gvPack.live_signal.current_code})`;
         changedToday = Boolean(gvPack.live_signal.signal_changed_today);
         if (changedToday) actionLabel = `切至 ${gvPack.live_signal.current_label}`;
+      } else if (gm.stratKey === 'A3_FAST_EXIT' && gvPack.a3_live_signal) {
+        const a3 = gvPack.a3_live_signal;
+        holdingChip = `${a3.current_label}(${a3.current_code})`;
+        changedToday = Boolean(a3.signal_changed_today);
+        if (changedToday) {
+          actionLabel = `切至 ${a3.current_label}`;
+          actionTone = a3.current_side === 'V' ? 'exit' : 'entry';
+        }
       } else if (gm.stratKey === 'B_5050_M') {
         holdingChip = `50/50 · 偏离 ${fmtPct(gvPack.rebalance_assistant.monthly_5050.drift_pct, 1)}`;
       } else {
@@ -145,7 +156,7 @@ export function DailyOverviewBoard({
         mdd,
         holdingChip,
         actionLabel,
-        actionTone: 'entry',
+        actionTone,
         changedToday,
       });
     }
@@ -519,13 +530,14 @@ export function DailyOverviewBoard({
     return m;
   }, [visibleRows]);
 
+  const gvCount = allRows.filter((r) => r.tab === 'gv100').length;
   const m3Count = m3Data ? allRows.filter((r) => r.tab === 'm3').length : 9;
   const p48Count = p48Data ? allRows.filter((r) => r.tab === 'p48').length : 6;
   const p59Count = p59Data ? allRows.filter((r) => r.tab === 'p59').length : 9;
   const p61Count = p61Data ? allRows.filter((r) => r.tab === 'p61').length : 9;
   const p63Count = p63Data ? allRows.filter((r) => r.tab === 'p63').length : 9;
   const sortArrow = (key: SortKey) => (sortKey === key ? (sortDir === 'desc' ? ' ↓' : ' ↑') : '');
-  const totalLabelCount = 3 + data.focus_strategies.length + m3Count + p48Count + p59Count + p61Count + p63Count;
+  const totalLabelCount = gvCount + data.focus_strategies.length + m3Count + p48Count + p59Count + p61Count + p63Count;
   const allLoaded = Boolean(m3Data && p48Data && p59Data && p61Data && p63Data);
 
   return (
@@ -535,7 +547,7 @@ export function DailyOverviewBoard({
           <div>
             <h2>全策略每日总览（{totalLabelCount} 套）</h2>
             <p className="card-desc">
-              汇总成长×价值（3）、实盘精选（{data.focus_strategies.length}）、迟滞P63（{p63Count}）、现金流P61（{p61Count}）、施密特P59（{p59Count}）、低波P48（{p48Count}）、冰点M3（{m3Count}），点击任意行直达详情
+              汇总成长×价值（{gvCount}）、实盘精选（{data.focus_strategies.length}）、迟滞P63（{p63Count}）、现金流P61（{p61Count}）、施密特P59（{p59Count}）、低波P48（{p48Count}）、冰点M3（{m3Count}），点击任意行直达详情
             </p>
           </div>
           <div className="segmented compact" role="group" aria-label="成长价值口径切换">
@@ -720,7 +732,7 @@ export function DailyOverviewBoard({
           <div className="quick-chips" role="tablist" aria-label="策略分组筛选">
             {([
               { id: 'all', label: `全部 ${totalLabelCount}` },
-              { id: 'gv100', label: '成长×价值 3' },
+              { id: 'gv100', label: `成长×价值 ${gvCount}` },
               { id: 'focus', label: `实盘精选 ${data.focus_strategies.length}` },
               { id: 'p63', label: `迟滞P63 ${p63Count}` },
               { id: 'p61', label: `现金流P61 ${p61Count}` },

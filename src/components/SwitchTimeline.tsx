@@ -14,10 +14,12 @@ const DIR_LABELS: Record<string, { text: string; cls: string }> = {
 };
 
 export function SwitchTimeline({ pack }: Props) {
-  const [tab, setTab] = useState<'R3' | 'M50' | 'Q50'>('R3');
+  const [tab, setTab] = useState<'R3' | 'A3' | 'M50' | 'Q50'>('R3');
   const r3 = pack.switch_history.R3_REGRESS_MOM;
+  const a3 = pack.switch_history.A3_FAST_EXIT ?? [];
   const m50 = pack.switch_history.B_5050_M;
   const q50 = pack.switch_history.B_5050_Q;
+  const activeSwitchList = tab === 'A3' ? a3 : r3;
 
   return (
     <section className="card" aria-label="历次切换与调仓流水">
@@ -32,6 +34,11 @@ export function SwitchTimeline({ pack }: Props) {
           <button type="button" className={tab === 'R3' ? 'active' : ''} onClick={() => setTab('R3')}>
             R3 切换 ({r3.length})
           </button>
+          {a3.length > 0 && (
+            <button type="button" className={tab === 'A3' ? 'active' : ''} onClick={() => setTab('A3')}>
+              A3 快退 ({a3.length})
+            </button>
+          )}
           <button type="button" className={tab === 'M50' ? 'active' : ''} onClick={() => setTab('M50')}>
             50/50 月度 ({m50.length})
           </button>
@@ -41,7 +48,7 @@ export function SwitchTimeline({ pack }: Props) {
         </div>
       </div>
 
-      {tab === 'R3' ? (
+      {tab === 'R3' || tab === 'A3' ? (
         <div className="table-scroll-wrap">
           <table className="data-table">
             <thead>
@@ -56,10 +63,10 @@ export function SwitchTimeline({ pack }: Props) {
               </tr>
             </thead>
             <tbody>
-              {r3.map((ev, i) => {
+              {activeSwitchList.map((ev, i) => {
                 const dm = DIR_LABELS[ev.direction] ?? { text: ev.direction, cls: 'v' };
                 return (
-                  <tr key={`${ev.date}-${i}`}>
+                  <tr key={`${tab}-${ev.date}-${i}`}>
                     <td className="tabular">{ev.date}</td>
                     <td className="tabular" style={{ color: 'var(--ink-muted)' }}>{ev.signal_date}</td>
                     <td><span className={`switch-badge ${dm.cls}`}>{dm.text}</span></td>
@@ -70,7 +77,7 @@ export function SwitchTimeline({ pack }: Props) {
                   </tr>
                 );
               })}
-              {!r3.length && (
+              {!activeSwitchList.length && (
                 <tr><td colSpan={7} style={{ textAlign: 'center', color: 'var(--ink-muted)' }}>暂无切换记录</td></tr>
               )}
             </tbody>

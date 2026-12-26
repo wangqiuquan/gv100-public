@@ -28,16 +28,20 @@ export function HeroSignalCard({
   const isEtfView = activeBasis === 'etf_basis';
   const signalChanged = Boolean(sig.signal_changed_today);
   const fullCurve = pack.windows.full?.curve || [];
+  const a3Sig = pack.a3_live_signal;
   const dailyStripItems: Array<{ label: string; stratKey: StrategyKey; d1: number | null }> = (
     [
       { label: 'R3 25日回归动量', stratKey: 'R3_REGRESS_MOM' as StrategyKey, curveKey: 'R3' as const },
+      ...(pack.windows.full?.metrics?.A3_FAST_EXIT
+        ? [{ label: 'A3 成长快退', stratKey: 'A3_FAST_EXIT' as StrategyKey, curveKey: 'A3' as const }]
+        : []),
       { label: '50/50 月度', stratKey: 'B_5050_M' as StrategyKey, curveKey: 'M50' as const },
       { label: '50/50 季度', stratKey: 'B_5050_Q' as StrategyKey, curveKey: 'Q50' as const },
     ]
   ).map((item) => {
     const resolved = resolvePeriodReturns(
       pack.strategy_returns?.[item.stratKey],
-      fullCurve.map((pt) => ({ d: pt.d, nav: pt[item.curveKey] })),
+      fullCurve.map((pt) => ({ d: pt.d, nav: pt[item.curveKey] ?? 1 })),
     );
     return { label: item.label, stratKey: item.stratKey, d1: resolved.d1 };
   });
@@ -161,6 +165,26 @@ export function HeroSignalCard({
           </div>
         ))}
       </div>
+
+      {a3Sig && (
+        <div
+          className={`ref-strip ${a3Sig.fast_exit_active ? 'diverged' : 'aligned'}`}
+          style={{ marginTop: 10, borderColor: 'rgba(31, 106, 110, 0.28)', background: '#eef6f6', color: '#154c4f' }}
+        >
+          <div>
+            <strong>A3 成长快退（并行前向观察 · 周五进 / 非周五破位快退）：</strong>
+            当前持有 <strong>{a3Sig.current_label}（{a3Sig.current_code}）</strong> · 上次切换{' '}
+            <span className="tabular">{a3Sig.last_switch_date}</span> ·{' '}
+            <strong>
+              {a3Sig.fast_exit_active
+                ? '已触发周中快退 → 价值100'
+                : a3Sig.signal_changed_today
+                  ? '今日触发切换'
+                  : '与 R3 同步'}
+            </strong>
+          </div>
+        </div>
+      )}
 
       <div className={`ref-strip ${aligned ? 'aligned' : 'diverged'}`}>
         <div>

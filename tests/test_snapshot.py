@@ -52,9 +52,13 @@ def test_snapshot_schema_and_all_10_strategies() -> None:
     for key in ("etf_basis", "index_basis"):
         pack = data["gv100"][key]
         assert pack["live_signal"]["current_side"] in {"G", "V"}
-        assert {"R3_REGRESS_MOM", "B_5050_M", "B_5050_Q", "B_GRW", "B_VAL"}.issubset(
+        assert {"R3_REGRESS_MOM", "A3_FAST_EXIT", "B_5050_M", "B_5050_Q", "B_GRW", "B_VAL"}.issubset(
             set(pack["windows"]["full"]["metrics"].keys())
         )
+        assert "A3_FAST_EXIT" in pack["strategy_returns"]
+        assert "A3_FAST_EXIT" in pack["switch_history"]
+        assert pack["a3_live_signal"]["current_side"] in {"G", "V"}
+        assert "A3" in pack["windows"]["full"]["curve"][-1]
         assert len(pack["windows"]["full"]["curve"]) >= 10
 
     focus_ids = {item["id"] for item in data["focus_strategies"]}
@@ -202,6 +206,65 @@ def test_r3_flips_immediately_on_final_friday_close() -> None:
     assert thu_res["live_signal"]["current_side"] == "G"
     assert fri_res["live_signal"]["value_25d"]["score"] > fri_res["live_signal"]["growth_25d"]["score"]
     assert fri_res["live_signal"]["current_side"] == "V"
+
+
+def test_a3_fast_exit_midweek_asymmetry_and_causality() -> None:
+    # End on Thursday 2026-12-17: sharp G drop mid-week makes score(V) > score(G).
+    # R3 must wait for Friday (stay G); A3 must exit G -> V immediately on Thursday.
+    dates = pd.bdate_range(end="2026-12-17", periods=59).strftime("%Y-%m-%d").tolist()
+    assert dates[-1] == "2026-12-17"
+    g_c = np.concatenate([np.linspace(1.0, 1.30, 55), np.linspace(1.30, 1.05, 4)])
+    v_c = np.concatenate([np.linspace(1.0, 1.02, 55), np.linspace(1.02, 1.35, 4)])
+    g_df = pd.DataFrame({"trade_date": dates, "open": g_c, "close": g_c})
+    v_df = pd.DataFrame({"trade_date": dates, "open": v_c, "close": v_c})
+
+    thu_res = run_gv100_basis(g_df, v_df, basis_id="etf_basis", g_code="159259", v_code="159263", g_label="G", v_label="V")
+    assert thu_res["live_signal"]["current_side"] == "G"
+    assert thu_res["a3_live_signal"]["current_side"] == "V"
+    assert thu_res["a3_live_signal"]["fast_exit_active"] is True
+    # Verify A3 exited mid-week (after prior Friday 2026-12-11, on or before Thursday 2026-12-17)
+    assert "2026-12-11" < thu_res["a3_live_signal"]["last_switch_date"] <= "2026-12-17"
+    # Verify signal_changed_today is True on the exact mid-week bar A3 first switched
+    sw_sig_date = thu_res["switch_history"]["A3_FAST_EXIT"][0]["signal_date"]
+    sw_idx = dates.index(sw_sig_date) + 1
+    exact_res = run_gv100_basis(
+        g_df.iloc[:sw_idx].reset_index(drop=True),
+        v_df.iloc[:sw_idx].reset_index(drop=True),
+        basis_id="etf_basis",
+        g_code="159259",
+        v_code="159263",
+        g_label="G",
+        v_label="V",
+    )
+    assert exact_res["live_signal"]["current_side"] == "G"
+    assert exact_res["a3_live_signal"]["current_side"] == "V"
+    assert exact_res["a3_live_signal"]["signal_changed_today"] is True
+
+    # Prefix-truncation causality check on A3_FAST_EXIT (600 deterministic bars)
+    rng = np.random.default_rng(7)
+    d2 = pd.bdate_range("2020-01-02", periods=600).strftime("%Y-%m-%d").tolist()
+    g2 = 1.0 * np.cumprod(1.0 + rng.normal(0.0005, 0.015, size=600))
+    v2 = 1.0 * np.cumprod(1.0 + rng.normal(0.0004, 0.010, size=600))
+    g2_df = pd.DataFrame({"trade_date": d2, "open": g2 * 0.999, "close": g2})
+    v2_df = pd.DataFrame({"trade_date": d2, "open": v2 * 0.999, "close": v2})
+    cutoff = d2[399]
+    full = run_gv100_basis(g2_df, v2_df, basis_id="etf_basis", g_code="159259", v_code="159263", g_label="G", v_label="V")
+    pref = run_gv100_basis(
+        g2_df.iloc[:400].reset_index(drop=True),
+        v2_df.iloc[:400].reset_index(drop=True),
+        basis_id="etf_basis",
+        g_code="159259",
+        v_code="159263",
+        g_label="G",
+        v_label="V",
+    )
+    full_sw = [s for s in reversed(full["switch_history"]["A3_FAST_EXIT"]) if s["date"] < cutoff]
+    pref_sw = [s for s in reversed(pref["switch_history"]["A3_FAST_EXIT"]) if s["date"] < cutoff]
+    assert len(full_sw) == len(pref_sw)
+    for a, b in zip(full_sw, pref_sw, strict=True):
+        assert a["date"] == b["date"]
+        assert a["direction"] == b["direction"]
+        assert abs(a["nav"] - b["nav"]) < 1e-4
 
 
 def test_pick_usdcny_prefers_weekday_not_sunday_bar() -> None:
