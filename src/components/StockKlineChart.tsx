@@ -229,7 +229,7 @@ export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
             const y = layout.yPrice(val);
             return (
               <g key={idx}>
-                <line x1={layout.padL} x2={layout.width - layout.padR} y1={y} y2={y} stroke="#ECE7DB" strokeDasharray="3,3" />
+                <line x1={layout.padL} x2={layout.width - layout.padR} y1={y} y2={y} stroke="#EAE5D9" strokeWidth="0.85" strokeDasharray="2,3" />
                 <text x={layout.padL - 6} y={y + 4} textAnchor="end" fontSize="10" fill="#86847C" className="tabular">
                   {val.toFixed(2)}
                 </text>
@@ -376,11 +376,11 @@ export function StockKlineChart({ bars, marker, stopPctLabel = 25 }: Props) {
           <rect x={0} y={0} width={layout.width} height={layout.height} fill="transparent" style={{ cursor: 'crosshair' }} />
         </svg>
       </div>
-      <div className="m3-kline-legend">
+      <div className="board-legend-row">
         <span><i style={{ background: '#B83A2D' }} /> 阳线 / B 买入点</span>
         <span><i style={{ background: '#2D6A4F' }} /> 阴线</span>
         <span><i style={{ background: '#3E5C76' }} /> MA20 均线 / S 卖出点</span>
-        <span><i style={{ background: 'rgba(201,100,66,0.22)' }} /> 持仓区间（按入场价同口径复权对齐）</span>
+        <span><i style={{ background: 'rgba(201,100,66,0.28)' }} /> 持仓区间（入场价同口径复权对齐）</span>
       </div>
     </div>
   );

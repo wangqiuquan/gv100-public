@@ -42,7 +42,7 @@ export function SwitchTimeline({ pack }: Props) {
       </div>
 
       {tab === 'R3' ? (
-        <div className="table-wrap">
+        <div className="table-scroll-wrap">
           <table className="data-table">
             <thead>
               <tr>
@@ -77,7 +77,7 @@ export function SwitchTimeline({ pack }: Props) {
           </table>
         </div>
       ) : (
-        <div className="table-wrap">
+        <div className="table-scroll-wrap">
           <table className="data-table">
             <thead>
               <tr>

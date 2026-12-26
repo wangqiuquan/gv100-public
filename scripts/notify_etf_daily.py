@@ -29,7 +29,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from notify_m3_signal import (  # noqa: E402
+from notify_m3_signal import (
     BEIJING_TZ,
     _env,
     _send_channel,

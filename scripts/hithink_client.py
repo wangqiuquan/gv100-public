@@ -57,12 +57,15 @@ def _date_to_ms_cst(d: date, *, end_of_day: bool = False) -> int:
     return int(dt.timestamp() * 1000)
 
 
-def _ms_to_date_str(ms: int | float) -> str:
+def _ms_to_date_str(ms: float) -> str:
     return datetime.fromtimestamp(float(ms) / 1000.0, tz=CST).strftime("%Y-%m-%d")
 
 
 def _chunked(seq: Sequence[str], size: int) -> list[list[str]]:
     return [list(seq[i : i + size]) for i in range(0, len(seq), size)]
+
+
+_TRANSIENT_HTTP_STATUSES = {500, 502, 503, 504}
 
 
 def _get_json(
@@ -77,7 +80,19 @@ def _get_json(
     url = f"{base_url.rstrip('/')}{path}"
     headers = {"X-api-key": api_key}
     for attempt in range(max_retries):
-        resp = client.get(url, params=params, headers=headers, timeout=25.0)
+        try:
+            resp = client.get(url, params=params, headers=headers, timeout=25.0)
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            if attempt + 1 < max_retries:
+                time.sleep(0.8 * (2**attempt))
+                continue
+            safe_exc = str(exc).replace(api_key, "***")
+            raise RuntimeError(f"hithink network error on {path}: {type(exc).__name__} {safe_exc}") from exc
+        if resp.status_code in _TRANSIENT_HTTP_STATUSES:
+            if attempt + 1 < max_retries:
+                time.sleep(0.8 * (2**attempt))
+                continue
+            raise RuntimeError(f"hithink server error on {path}: HTTP {resp.status_code}")
         try:
             body = resp.json()
         except ValueError:

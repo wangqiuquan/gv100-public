@@ -16,8 +16,8 @@ SCRIPTS_DIR = APP_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from notify_etf_daily import _diff_weights, build_etf_signal, dispatch_etf_notifications  # noqa: E402
-from render_notify_charts import render_etf_daily_card, render_m3_daily_card  # noqa: E402
+from notify_etf_daily import _diff_weights, build_etf_signal, dispatch_etf_notifications
+from render_notify_charts import render_etf_daily_card, render_m3_daily_card
 
 GV100_SNAPSHOT = APP_ROOT / "public" / "data" / "gv100-snapshot.json"
 M3_SNAPSHOT = APP_ROOT / "public" / "data" / "m3-snapshot.json"

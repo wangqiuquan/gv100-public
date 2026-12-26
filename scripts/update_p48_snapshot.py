@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import math
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from math import floor
 from pathlib import Path
 from typing import Any
@@ -26,9 +26,10 @@ from typing import Any
 import httpx
 import numpy as np
 import pandas as pd
-
 from hithink_client import (
     SOURCE_NAME as HITHINK_SOURCE_NAME,
+)
+from hithink_client import (
     get_api_key as hithink_get_api_key,
 )
 from update_m3_snapshot import (
@@ -1364,7 +1365,9 @@ def main() -> None:
         hkl_tmp.write_text(json.dumps(hist_klines, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         hkl_tmp.replace(hist_kl_path)
 
-    ext_df.to_parquet(ext_path, index=False, compression="zstd")
+    ext_tmp = ext_path.with_suffix(".parquet.tmp")
+    ext_df.to_parquet(ext_tmp, index=False, compression="zstd")
+    ext_tmp.replace(ext_path)
     state_tmp = state_path.with_suffix(".json.tmp")
     state_tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
     state_tmp.replace(state_path)

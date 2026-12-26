@@ -292,7 +292,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
         <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="策略区间收益率折线图">
           {yTicks.map((tv) => (
             <g key={tv}>
-              <line x1={padL} x2={w - padR} y1={yOf(tv)} y2={yOf(tv)} stroke="#ECE7DB" strokeWidth={1} />
+              <line x1={padL} x2={w - padR} y1={yOf(tv)} y2={yOf(tv)} stroke="#EAE5D9" strokeWidth={0.85} strokeDasharray="2 3" />
               <text x={padL - 8} y={yOf(tv) + 4} textAnchor="end" fontSize={11} fill="#86847C" className="tabular">
                 {fmtPct(tv, yTickDigits, true)}
               </text>
@@ -305,9 +305,9 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
               x2={w - padR}
               y1={yOf(0)}
               y2={yOf(0)}
-              stroke="#B5AE9E"
+              stroke="#B8B0A0"
               strokeDasharray="4 3"
-              strokeWidth={1.1}
+              strokeWidth={1}
             />
           )}
           {/* Post-release forward shading & vertical boundary line */}
@@ -500,7 +500,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
       </div>
 
       <div className="table-scroll-hint">← 左右滑动查看完整指标表 →</div>
-      <div className="table-wrap" style={{ marginTop: 14 }}>
+      <div className="table-scroll-wrap sticky-first" style={{ marginTop: 14 }}>
         <table className="data-table">
           <thead>
             <tr>
@@ -545,7 +545,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
       </div>
 
       {sampleYears.length >= 2 && (
-        <div className="table-wrap" style={{ marginTop: 14 }}>
+        <div className="table-scroll-wrap sticky-first" style={{ marginTop: 14 }}>
           <table className="data-table">
             <thead>
               <tr>

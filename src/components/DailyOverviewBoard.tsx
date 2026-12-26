@@ -26,6 +26,7 @@ interface Props {
 }
 
 type GroupFilter = 'all' | 'gv100' | 'focus' | 'm3' | 'p48' | 'p59' | 'p61' | 'p63';
+type TierFilter = 'all' | 'small' | 'standard';
 type SortKey = 'd1' | 'm1' | 'm3' | 'y1' | 'all' | 'mdd';
 
 interface OverviewRow {
@@ -34,12 +35,15 @@ interface OverviewRow {
   strategyId: string;
   groupLabel: string;
   groupBadgeClass: string;
+  tierKind: 'small' | 'standard' | 'etf';
   title: string;
   subtitle: string;
   latestDate: string;
   returns: PeriodReturns;
   mdd: number | null;
   holdingChip: string;
+  actionLabel?: string;
+  actionTone?: 'entry' | 'exit';
   changedToday: boolean;
 }
 
@@ -55,7 +59,7 @@ const GV_META: Array<{
 ];
 
 const SORT_OPTIONS: Array<{ key: SortKey; label: string }> = [
-  { key: 'd1', label: '今日涨跌' },
+  { key: 'd1', label: '今日' },
   { key: 'm1', label: '近1月' },
   { key: 'm3', label: '近3月' },
   { key: 'y1', label: '近1年' },
@@ -72,6 +76,13 @@ function shortM3GroupLabel(group?: string): string {
 function getSortValue(row: OverviewRow, key: SortKey): number | null {
   if (key === 'mdd') return row.mdd;
   return row.returns[key];
+}
+
+function fmtBreadthPct(val: number | null | undefined): string {
+  if (val == null || !Number.isFinite(val)) return '—';
+  // Values in snapshots may be 0..100 (e.g. 62.6) or 0..1 (e.g. 0.626)
+  const pct = val <= 1.2 && val >= 0 ? val * 100 : val;
+  return `${pct.toFixed(1)}%`;
 }
 
 export function DailyOverviewBoard({
@@ -93,6 +104,9 @@ export function DailyOverviewBoard({
   const [groupFilter, setGroupFilter] = useState<GroupFilter>('all');
   const [sortKey, setSortKey] = useState<SortKey>('d1');
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [onlyChanged, setOnlyChanged] = useState<boolean>(false);
+  const [tierFilter, setTierFilter] = useState<TierFilter>('all');
 
   const gvPack = activeBasis === 'etf_basis' ? data.gv100.etf_basis : data.gv100.index_basis;
 
@@ -107,9 +121,11 @@ export function DailyOverviewBoard({
       const mdd = gvPack.windows.full?.metrics?.[gm.stratKey]?.mdd ?? null;
       let holdingChip = '';
       let changedToday = false;
+      let actionLabel: string | undefined;
       if (gm.stratKey === 'R3_REGRESS_MOM') {
         holdingChip = `${gvPack.live_signal.current_label}(${gvPack.live_signal.current_code})`;
         changedToday = Boolean(gvPack.live_signal.signal_changed_today);
+        if (changedToday) actionLabel = `切至 ${gvPack.live_signal.current_label}`;
       } else if (gm.stratKey === 'B_5050_M') {
         holdingChip = `50/50 · 偏离 ${fmtPct(gvPack.rebalance_assistant.monthly_5050.drift_pct, 1)}`;
       } else {
@@ -121,12 +137,15 @@ export function DailyOverviewBoard({
         strategyId: gm.stratKey,
         groupLabel: '成长×价值',
         groupBadgeClass: 'gv',
+        tierKind: 'etf',
         title: gm.title,
         subtitle: `${activeBasis === 'etf_basis' ? 'ETF实盘' : '全收益指数'} · ${gm.shortTag}`,
         latestDate: gvPack.latest_date,
         returns,
         mdd,
         holdingChip,
+        actionLabel,
+        actionTone: 'entry',
         changedToday,
       });
     }
@@ -151,12 +170,15 @@ export function DailyOverviewBoard({
         strategyId: s.id,
         groupLabel: '实盘精选',
         groupBadgeClass: 'focus',
+        tierKind: 'etf',
         title: s.title,
         subtitle: `${s.market_type === 'CN' ? '纯A股' : '中美'} · ${s.tag}`,
         latestDate: s.latest_date,
         returns,
         mdd: Number.isFinite(s.metrics_full?.mdd) ? s.metrics_full.mdd : null,
         holdingChip: weightsSummary || '空仓',
+        actionLabel: s.changed_today ? '调仓信号' : undefined,
+        actionTone: 'entry',
         changedToday: Boolean(s.changed_today),
       });
     }
@@ -197,25 +219,29 @@ export function DailyOverviewBoard({
         } else {
           holdingChip = '空窗防守ETF';
         }
-        const changedToday = s.action.code === 'ENTER_M3_PANIC' || s.action.code === 'EXIT_TO_DEFENSIVE';
+        const isExit = s.action.code === 'EXIT_TO_DEFENSIVE';
+        const changedToday = s.action.code === 'ENTER_M3_PANIC' || isExit;
         rows.push({
           uid: `m3:${sid}`,
           tab: 'm3',
           strategyId: sid,
-          groupLabel: '主板狙击',
+          groupLabel: '冰点M3',
           groupBadgeClass: 'm3',
+          tierKind: s.group === 'small_5k' || s.group === 'small_10k' ? 'small' : 'standard',
           title: s.title,
           subtitle: `${shortM3GroupLabel(s.group)} · ${s.badge}`,
           latestDate: m3Data.meta.latest_trade_date,
           returns,
           mdd,
           holdingChip,
+          actionLabel: changedToday ? s.action.label : undefined,
+          actionTone: isExit ? 'exit' : 'entry',
           changedToday,
         });
       }
     }
 
-    // 4. P48_1 low-vol dividend fortress (6 strategies, distinct from M3)
+    // 4. P48_1 low-vol dividend fortress (6 strategies)
     if (p48Data) {
       for (const sid of p48Data.selected_strategies) {
         const s = p48Data.strategies[sid];
@@ -239,19 +265,23 @@ export function DailyOverviewBoard({
         } else {
           holdingChip = '空窗防守ETF';
         }
-        const changedToday = s.action.code === 'ENTER_P48_FORTRESS' || s.action.code === 'ENTER_S14_RELAY' || s.action.code === 'EXIT_P48_POSITIONS';
+        const isExit = s.action.code === 'EXIT_P48_POSITIONS';
+        const changedToday = s.action.code === 'ENTER_P48_FORTRESS' || s.action.code === 'ENTER_S14_RELAY' || isExit;
         rows.push({
           uid: `p48:${sid}`,
           tab: 'p48',
           strategyId: sid,
           groupLabel: '低波P48',
           groupBadgeClass: 'p48',
+          tierKind: s.group === 'small_10k' ? 'small' : 'standard',
           title: s.title,
           subtitle: `${s.group === 'small_10k' ? '1万2槽' : '标准8槽'} · ${s.badge}`,
           latestDate: p48Data.meta.latest_trade_date,
           returns,
           mdd,
           holdingChip,
+          actionLabel: changedToday ? s.action.label : undefined,
+          actionTone: isExit ? 'exit' : 'entry',
           changedToday,
         });
       }
@@ -281,7 +311,8 @@ export function DailyOverviewBoard({
         } else {
           holdingChip = '空窗防守ETF';
         }
-        const changedToday = s.action.code === 'ENTER_P59_BASKET' || s.action.code === 'ROTATE_P59_BASKET' || s.action.code === 'EXIT_P59_POSITIONS';
+        const isExit = s.action.code === 'EXIT_P59_POSITIONS';
+        const changedToday = s.action.code === 'ENTER_P59_BASKET' || s.action.code === 'ROTATE_P59_BASKET' || isExit;
         const tierTxt = s.group === 'small_5k' ? '5千1槽' : s.group === 'small_10k' ? '1万2槽' : '标准8槽';
         rows.push({
           uid: `p59:${sid}`,
@@ -289,12 +320,15 @@ export function DailyOverviewBoard({
           strategyId: sid,
           groupLabel: '施密特P59',
           groupBadgeClass: 'p59',
+          tierKind: s.group === 'small_5k' || s.group === 'small_10k' ? 'small' : 'standard',
           title: s.title,
           subtitle: `${tierTxt} · ${s.badge}`,
           latestDate: p59Data.meta.latest_trade_date,
           returns,
           mdd,
           holdingChip,
+          actionLabel: changedToday ? s.action.label : undefined,
+          actionTone: isExit ? 'exit' : 'entry',
           changedToday,
         });
       }
@@ -324,11 +358,12 @@ export function DailyOverviewBoard({
         } else {
           holdingChip = '空窗防守ETF';
         }
+        const isExit = s.action.code === 'EXIT_P61_POSITIONS';
         const changedToday =
           s.action.code === 'ENTER_P61_TREND' ||
           s.action.code === 'ENTER_P61_PANIC' ||
           s.action.code === 'ROTATE_P61_BASKET' ||
-          s.action.code === 'EXIT_P61_POSITIONS';
+          isExit;
         const tierTxt = s.group === 'small_5k' ? '5千1槽' : s.group === 'small_10k' ? '1万2槽' : '标准8槽';
         rows.push({
           uid: `p61:${sid}`,
@@ -336,12 +371,15 @@ export function DailyOverviewBoard({
           strategyId: sid,
           groupLabel: '接力P61',
           groupBadgeClass: 'p61',
+          tierKind: s.group === 'small_5k' || s.group === 'small_10k' ? 'small' : 'standard',
           title: s.title,
           subtitle: `${tierTxt} · ${s.badge}`,
           latestDate: p61Data.meta.latest_trade_date,
           returns,
           mdd,
           holdingChip,
+          actionLabel: changedToday ? s.action.label : undefined,
+          actionTone: isExit ? 'exit' : 'entry',
           changedToday,
         });
       }
@@ -371,11 +409,12 @@ export function DailyOverviewBoard({
         } else {
           holdingChip = '空窗防守ETF';
         }
+        const isExit = s.action.code === 'EXIT_P63_POSITIONS';
         const changedToday =
           s.action.code === 'ENTER_P63_TREND' ||
           s.action.code === 'ENTER_P63_PANIC' ||
           s.action.code === 'ROTATE_P63_BASKET' ||
-          s.action.code === 'EXIT_P63_POSITIONS';
+          isExit;
         const tierTxt = s.group === 'small_5k' ? '5千1槽' : s.group === 'small_10k' ? '1万2槽' : (s.max_slots === 4 ? '集中4槽' : '标准8槽');
         rows.push({
           uid: `p63:${sid}`,
@@ -383,12 +422,15 @@ export function DailyOverviewBoard({
           strategyId: sid,
           groupLabel: '迟滞P63',
           groupBadgeClass: 'p63',
+          tierKind: s.group === 'small_5k' || s.group === 'small_10k' ? 'small' : 'standard',
           title: s.title,
           subtitle: `${tierTxt} · ${s.badge}`,
           latestDate: p63Data.meta.latest_trade_date,
           returns,
           mdd,
           holdingChip,
+          actionLabel: changedToday ? s.action.label : undefined,
+          actionTone: isExit ? 'exit' : 'entry',
           changedToday,
         });
       }
@@ -403,8 +445,10 @@ export function DailyOverviewBoard({
     let down = 0;
     let topGain: OverviewRow | null = null;
     let topLoss: OverviewRow | null = null;
+    const triggered: OverviewRow[] = [];
 
     for (const r of allRows) {
+      if (r.changedToday) triggered.push(r);
       const d1 = r.returns.d1;
       if (d1 === null || !Number.isFinite(d1)) continue;
       if (Math.abs(d1) < 1e-6) {
@@ -422,8 +466,17 @@ export function DailyOverviewBoard({
       }
     }
 
-    return { up, flat, down, topGain, topLoss };
+    return { up, flat, down, topGain, topLoss, triggered };
   }, [allRows]);
+
+  const breadthPulse = useMemo(() => {
+    const mktB20 = p63Data?.macro.latest_mkt_b20 ?? p61Data?.macro.latest_mkt_b20 ?? m3Data?.breadth.latest_pct_above_ma20 ?? null;
+    const scB20 = p63Data?.macro.latest_sc_b20 ?? p61Data?.macro.latest_sc_b20 ?? p59Data?.macro.latest_sc_b20 ?? null;
+    const isBlackout = Boolean(p63Data?.macro.is_blackout ?? p61Data?.macro.is_blackout ?? p59Data?.macro.is_blackout);
+    const panicOn = Boolean(p63Data?.macro.panic_relay_trig ?? p61Data?.macro.panic_relay_trig);
+    const p63Gate = p63Data?.macro.gate_bh_schmitt;
+    return { mktB20, scB20, isBlackout, panicOn, p63Gate };
+  }, [p63Data, p61Data, p59Data, m3Data]);
 
   const handleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -435,7 +488,18 @@ export function DailyOverviewBoard({
   };
 
   const visibleRows = useMemo(() => {
-    const filtered = groupFilter === 'all' ? allRows : allRows.filter((r) => r.tab === groupFilter);
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = allRows.filter((r) => {
+      if (groupFilter !== 'all' && r.tab !== groupFilter) return false;
+      if (onlyChanged && !r.changedToday) return false;
+      if (tierFilter === 'small' && r.tierKind !== 'small') return false;
+      if (tierFilter === 'standard' && r.tierKind !== 'standard') return false;
+      if (q) {
+        const hay = `${r.title} ${r.subtitle} ${r.groupLabel} ${r.holdingChip} ${r.strategyId}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
     return [...filtered].sort((a, b) => {
       const av = getSortValue(a, sortKey);
       const bv = getSortValue(b, sortKey);
@@ -444,7 +508,16 @@ export function DailyOverviewBoard({
       if (bv === null) return -1;
       return sortDir === 'desc' ? bv - av : av - bv;
     });
-  }, [allRows, groupFilter, sortKey, sortDir]);
+  }, [allRows, groupFilter, onlyChanged, tierFilter, searchQuery, sortKey, sortDir]);
+
+  const maxAbsD1 = useMemo(() => {
+    let m = 0.005;
+    for (const r of visibleRows) {
+      const v = r.returns.d1;
+      if (v !== null && Number.isFinite(v)) m = Math.max(m, Math.abs(v));
+    }
+    return m;
+  }, [visibleRows]);
 
   const m3Count = m3Data ? allRows.filter((r) => r.tab === 'm3').length : 9;
   const p48Count = p48Data ? allRows.filter((r) => r.tab === 'p48').length : 6;
@@ -460,9 +533,9 @@ export function DailyOverviewBoard({
       <section className="card" aria-label="全策略每日涨跌总览">
         <div className="card-head">
           <div>
-            <h2>全策略每日涨跌总览（{totalLabelCount}套）</h2>
+            <h2>全策略每日总览（{totalLabelCount} 套）</h2>
             <p className="card-desc">
-              汇总成长×价值（3套）、实盘精选（{data.focus_strategies.length}套）、主板狙击M3（{m3Count}套）、低波股息P48（{p48Count}套）、施密特P59（{p59Count}套）、现金流接力P61（{p61Count}套）、迟滞接力P63（{p63Count}套）统一口径收益，点击任意行直达详情
+              汇总成长×价值（3）、实盘精选（{data.focus_strategies.length}）、迟滞P63（{p63Count}）、现金流P61（{p61Count}）、施密特P59（{p59Count}）、低波P48（{p48Count}）、冰点M3（{m3Count}），点击任意行直达详情
             </p>
           </div>
           <div className="segmented compact" role="group" aria-label="成长价值口径切换">
@@ -481,6 +554,81 @@ export function DailyOverviewBoard({
               GV100: 全收益指数
             </button>
           </div>
+        </div>
+
+        {/* Executive Signal Radar & Breadth Pulse */}
+        <div className="radar-strip" aria-label="今日信号雷达与市场宽度脉搏">
+          <div className="radar-top">
+            <div className="radar-title-group">
+              <span className="dot-live" />
+              <span>
+                今日信号雷达 ·{' '}
+                {summary.triggered.length > 0
+                  ? `${summary.triggered.length} 套策略触发调仓 / 进出场`
+                  : '全部策略今日继续持有 / 观察'}
+              </span>
+            </div>
+
+            <div className="radar-pulse-bar tabular">
+              <span className="radar-pulse-item">
+                <span>全市场宽度</span>
+                <strong>{fmtBreadthPct(breadthPulse.mktB20)}</strong>
+              </span>
+              <span className="radar-pulse-item">
+                <span>小盘宽度</span>
+                <strong>{fmtBreadthPct(breadthPulse.scB20)}</strong>
+              </span>
+              {breadthPulse.p63Gate !== undefined && (
+                <span className="radar-pulse-item">
+                  <span>P63 门控</span>
+                  <strong className={breadthPulse.p63Gate ? 'tone-up' : 'tone-flat'}>
+                    {breadthPulse.p63Gate ? '已开启' : '防守待机'}
+                  </strong>
+                </span>
+              )}
+              {breadthPulse.panicOn && (
+                <span className="radar-pulse-item" style={{ borderColor: 'var(--up-border)', background: 'var(--up-soft)' }}>
+                  <strong className="tone-up">冰点接力触发</strong>
+                </span>
+              )}
+              {breadthPulse.isBlackout && (
+                <span className="radar-pulse-item" style={{ borderColor: 'var(--warn-border)', background: 'var(--warn-soft)' }}>
+                  <strong style={{ color: 'var(--warn)' }}>财报静默期</strong>
+                </span>
+              )}
+            </div>
+          </div>
+
+          {summary.triggered.length > 0 && (
+            <div className="radar-triggers">
+              {summary.triggered.slice(0, 12).map((row) => (
+                <button
+                  key={`radar-${row.uid}`}
+                  type="button"
+                  className={`radar-chip ${row.actionTone === 'exit' ? 'is-exit' : ''}`}
+                  onClick={() => onJumpToStrategy(row.tab, row.strategyId)}
+                  title={`跳转查看「${row.title}」`}
+                >
+                  <span className="radar-chip-dot" />
+                  <span className={`overview-grp-badge ${row.groupBadgeClass}`}>{row.groupLabel}</span>
+                  <span className="radar-chip-name">{row.title}</span>
+                  {row.actionLabel && <strong className={row.actionTone === 'exit' ? 'tone-down' : 'tone-up'}>{row.actionLabel}</strong>}
+                </button>
+              ))}
+              {summary.triggered.length > 12 && (
+                <button
+                  type="button"
+                  className="chip-btn"
+                  onClick={() => {
+                    setOnlyChanged(true);
+                    setGroupFilter('all');
+                  }}
+                >
+                  + 其余 {summary.triggered.length - 12} 条调仓 →
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Summary KPI strip */}
@@ -523,12 +671,47 @@ export function DailyOverviewBoard({
 
           <div className="regime-card">
             <small>最新行情日</small>
-            <strong style={{ fontSize: 18 }}>{data.meta.latest_trade_date}</strong>
+            <strong style={{ fontSize: 19 }}>{data.meta.latest_trade_date}</strong>
             <p>
               {allLoaded
-                ? `M3/P48/P59/P61/P63：${m3Data?.meta.latest_trade_date}`
+                ? `主板快照：${p63Data?.meta.latest_trade_date || m3Data?.meta.latest_trade_date}`
                 : '正在同步主板快照…'}
             </p>
+          </div>
+        </div>
+
+        {/* Search & Quick Filter Row */}
+        <div className="overview-controls-row">
+          <input
+            type="search"
+            className="overview-search"
+            placeholder="搜索策略、代码、持仓（如 P63 / 1万 / 纳指）"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            aria-label="搜索策略"
+          />
+          <div className="overview-quick-filters">
+            <button
+              type="button"
+              className={`chip-btn ${onlyChanged ? 'active' : ''}`}
+              onClick={() => setOnlyChanged((v) => !v)}
+            >
+              仅看今日调仓{summary.triggered.length > 0 ? ` (${summary.triggered.length})` : ''}
+            </button>
+            <button
+              type="button"
+              className={`chip-btn ${tierFilter === 'small' ? 'active' : ''}`}
+              onClick={() => setTierFilter((prev) => (prev === 'small' ? 'all' : 'small'))}
+            >
+              小资金 5千/1万
+            </button>
+            <button
+              type="button"
+              className={`chip-btn ${tierFilter === 'standard' ? 'active' : ''}`}
+              onClick={() => setTierFilter((prev) => (prev === 'standard' ? 'all' : 'standard'))}
+            >
+              标准版
+            </button>
           </div>
         </div>
 
@@ -536,14 +719,14 @@ export function DailyOverviewBoard({
         <div className="overview-toolbar">
           <div className="quick-chips" role="tablist" aria-label="策略分组筛选">
             {([
-              { id: 'all', label: `全部 ${totalLabelCount} 套` },
+              { id: 'all', label: `全部 ${totalLabelCount}` },
               { id: 'gv100', label: '成长×价值 3' },
               { id: 'focus', label: `实盘精选 ${data.focus_strategies.length}` },
-              { id: 'm3', label: `主板狙击M3 ${m3Count}` },
-              { id: 'p48', label: `低波股息P48 ${p48Count}` },
-              { id: 'p59', label: `施密特P59 ${p59Count}` },
-              { id: 'p61', label: `现金流P61 ${p61Count}` },
               { id: 'p63', label: `迟滞P63 ${p63Count}` },
+              { id: 'p61', label: `现金流P61 ${p61Count}` },
+              { id: 'p59', label: `施密特P59 ${p59Count}` },
+              { id: 'p48', label: `低波P48 ${p48Count}` },
+              { id: 'm3', label: `冰点M3 ${m3Count}` },
             ] as Array<{ id: GroupFilter; label: string }>).map((g) => (
               <button
                 key={g.id}
@@ -578,10 +761,9 @@ export function DailyOverviewBoard({
         )}
         {m3Error && (groupFilter === 'all' || groupFilter === 'm3') && (
           <div className="ref-strip diverged" style={{ marginBottom: 12 }}>
-            <span>主板 M3 / S14 快照加载失败：{m3Error}（当前仅展示成长×价值与实盘精选共 {3 + data.focus_strategies.length} 套）</span>
+            <span>主板 M3 / S14 快照加载失败：{m3Error}</span>
           </div>
         )}
-
         {p48Error && (groupFilter === 'all' || groupFilter === 'p48') && (
           <div className="ref-strip diverged" style={{ marginBottom: 12 }}>
             <span>独立 P48_1 低波股息快照加载失败：{p48Error}</span>
@@ -602,13 +784,14 @@ export function DailyOverviewBoard({
             <span>Phase 63 迟滞接力快照加载失败：{p63Error}</span>
           </div>
         )}
-        <div className="table-scroll-hint">← 左右滑动查看完整收益列 →</div>
-        <div className="table-wrap">
+
+        <div className="table-scroll-hint">← 左右滑动查看完整收益列（首列策略名已固定） →</div>
+        <div className="table-scroll-wrap sticky-first">
           <table className="data-table overview-table">
             <thead>
               <tr>
+                <th className="overview-sticky-name">策略名称</th>
                 <th>分组</th>
-                <th>策略名称</th>
                 <th className="num sortable-th" onClick={() => handleSort('d1')}>今日涨跌{sortArrow('d1')}</th>
                 <th className="num sortable-th" onClick={() => handleSort('m1')}>近1月{sortArrow('m1')}</th>
                 <th className="num sortable-th" onClick={() => handleSort('m3')}>近3月{sortArrow('m3')}</th>
@@ -616,55 +799,84 @@ export function DailyOverviewBoard({
                 <th className="num sortable-th" onClick={() => handleSort('all')}>成立以来{sortArrow('all')}</th>
                 <th className="num sortable-th" onClick={() => handleSort('mdd')}>最大回撤{sortArrow('mdd')}</th>
                 <th>当前持仓 / 状态</th>
+                <th aria-hidden="true" style={{ width: 24 }} />
               </tr>
             </thead>
             <tbody>
-              {visibleRows.map((row) => (
-                <tr
-                  key={row.uid}
-                  className="clickable"
-                  onClick={() => onJumpToStrategy(row.tab, row.strategyId)}
-                  title={`点击查看「${row.title}」详情`}
-                >
-                  <td>
-                    <span className={`overview-grp-badge ${row.groupBadgeClass}`}>{row.groupLabel}</span>
-                  </td>
-                  <td>
-                    <div className="overview-name-cell">
-                      <strong>
-                        {row.title}
-                        {row.changedToday && <span className="switch-badge changed" style={{ marginLeft: 6 }}>新信号</span>}
-                      </strong>
-                      <span className="cell-sub">{row.subtitle} · {row.latestDate}</span>
-                    </div>
-                  </td>
-                  <td className={`num ${retTone(row.returns.d1)}`}>
-                    <strong>{fmtPct(row.returns.d1, 2, true)}</strong>
-                  </td>
-                  <td className={`num ${retTone(row.returns.m1)}`}>
-                    {fmtPct(row.returns.m1, 2, true)}
-                  </td>
-                  <td className={`num ${retTone(row.returns.m3)}`}>
-                    {fmtPct(row.returns.m3, 2, true)}
-                  </td>
-                  <td className={`num ${retTone(row.returns.y1)}`}>
-                    {fmtPct(row.returns.y1, 2, true)}
-                  </td>
-                  <td className={`num ${retTone(row.returns.all)}`}>
-                    {fmtPct(row.returns.all, 1, true)}
-                  </td>
-                  <td className="num tone-down">
-                    {fmtPct(row.mdd, 1)}
-                  </td>
-                  <td>
-                    <span className="holding-chip">{row.holdingChip}</span>
-                  </td>
-                </tr>
-              ))}
+              {visibleRows.map((row) => {
+                const d1 = row.returns.d1;
+                const d1BarPct = d1 !== null && Number.isFinite(d1)
+                  ? Math.min(100, Math.round((Math.abs(d1) / maxAbsD1) * 100))
+                  : 0;
+                const d1PillCls = d1 === null || Math.abs(d1) < 1e-6 ? 'flat' : d1 > 0 ? 'up' : 'down';
+                return (
+                  <tr
+                    key={row.uid}
+                    className="clickable"
+                    onClick={() => onJumpToStrategy(row.tab, row.strategyId)}
+                    title={`点击查看「${row.title}」详情`}
+                  >
+                    <td className="overview-sticky-name">
+                      <div className="overview-name-cell">
+                        <strong>
+                          {row.title}
+                          {row.changedToday && (
+                            <span className={`switch-badge ${row.actionTone === 'exit' ? 'g' : 'changed'}`} style={{ marginLeft: 6 }}>
+                              {row.actionTone === 'exit' ? '退出' : '新信号'}
+                            </span>
+                          )}
+                        </strong>
+                        <span className="cell-sub">{row.subtitle} · {row.latestDate}</span>
+                      </div>
+                    </td>
+                    <td>
+                      <span className={`overview-grp-badge ${row.groupBadgeClass}`}>{row.groupLabel}</span>
+                    </td>
+                    <td className="num">
+                      <div className="return-cell-wrap">
+                        <span className={`overview-return-pill ${d1PillCls}`}>
+                          {fmtPct(d1, 2, true)}
+                        </span>
+                        {d1BarPct > 0 && (
+                          <div className="return-bar-track" aria-hidden="true">
+                            <div
+                              className={`return-bar-fill ${d1 !== null && d1 > 0 ? 'up' : 'down'}`}
+                              style={{ width: `${Math.max(8, d1BarPct)}%` }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </td>
+                    <td className={`num ${retTone(row.returns.m1)}`}>
+                      {fmtPct(row.returns.m1, 2, true)}
+                    </td>
+                    <td className={`num ${retTone(row.returns.m3)}`}>
+                      {fmtPct(row.returns.m3, 2, true)}
+                    </td>
+                    <td className={`num ${retTone(row.returns.y1)}`}>
+                      {fmtPct(row.returns.y1, 2, true)}
+                    </td>
+                    <td className={`num ${retTone(row.returns.all)}`}>
+                      {fmtPct(row.returns.all, 1, true)}
+                    </td>
+                    <td className="num tone-down">
+                      {fmtPct(row.mdd, 1)}
+                    </td>
+                    <td>
+                      <span className="holding-chip">{row.holdingChip}</span>
+                    </td>
+                    <td className="num">
+                      <span className="overview-row-arrow" aria-hidden="true">→</span>
+                    </td>
+                  </tr>
+                );
+              })}
               {!visibleRows.length && (
                 <tr>
-                  <td colSpan={9} style={{ textAlign: 'center', color: 'var(--ink-muted)', padding: '24px 12px' }}>
-                    {groupFilter === 'm3' && !m3Data && !m3Error ? '正在加载主板狙击策略数据…' : '暂无符合筛选条件的策略'}
+                  <td colSpan={10} style={{ textAlign: 'center', color: 'var(--ink-muted)', padding: '28px 12px' }}>
+                    {groupFilter === 'm3' && !m3Data && !m3Error
+                      ? '正在加载主板狙击策略数据…'
+                      : '暂无符合筛选条件的策略，可尝试清空搜索词或筛选标签'}
                   </td>
                 </tr>
               )}

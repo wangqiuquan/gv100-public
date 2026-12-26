@@ -32,16 +32,31 @@ from typing import Any
 import httpx
 import numpy as np
 import pandas as pd
-
 from hithink_client import (
     SOURCE_NAME as HITHINK_SOURCE_NAME,
+)
+from hithink_client import (
     fetch_a_share_auction_snapshot as hithink_fetch_auction_snapshot,
+)
+from hithink_client import (
     fetch_a_share_daily_k_10d as hithink_fetch_daily_k_10d,
+)
+from hithink_client import (
     fetch_fund_historical_batch as hithink_fetch_etf_batch,
+)
+from hithink_client import (
     fetch_fund_snapshot as hithink_fetch_etf_snapshot,
+)
+from hithink_client import (
     fetch_stock_notices as hithink_fetch_stock_notices,
+)
+from hithink_client import (
     fetch_trading_days as hithink_fetch_trading_days,
+)
+from hithink_client import (
     get_api_key as hithink_get_api_key,
+)
+from hithink_client import (
     to_thscode as hithink_to_thscode,
 )
 
@@ -739,7 +754,7 @@ def _fetch_etf_series(end_str: str) -> dict[str, dict[str, dict[str, float]]]:
                 node = (r.json().get("data") or {}).get(tc_sym) or {}
                 rows = node.get("hfqday") or node.get("day") or []
                 for row in rows:
-                    if len(row) >= 5:
+                    if len(row) >= 5 and str(row[0]) <= end_str:
                         series[row[0]] = {"open": float(row[1]), "close": float(row[2])}
             except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError) as exc:
                 print(f"[update_m3] WARN: Tencent ETF series failed for {sym} ({exc})", flush=True)
@@ -811,7 +826,7 @@ def _fetch_etf_raw_latest(fallback_date: str) -> dict[str, dict[str, Any]]:
                 tc_key = lhs[2:].lower()
                 code = tc_key[2:]
                 ushj = f"USHJ{code}"
-                if ushj not in ETF_META:
+                if ushj not in ETF_META or ushj in out:
                     continue
                 f = rhs.rstrip('";').split("~")
                 if len(f) < 31:
@@ -844,15 +859,27 @@ def _fetch_etf_raw_latest(fallback_date: str) -> dict[str, dict[str, Any]]:
                 r.raise_for_status()
                 rows = r.json()
                 if isinstance(rows, list) and rows:
-                    last = rows[-1]
-                    px = float(last["close"])
-                    if px > 0:
-                        out[sym] = {
-                            "code": sym[-6:],
-                            "name": meta_name,
-                            "close": round(px, 3),
-                            "trade_date": str(last.get("day") or fallback_date),
-                        }
+                    now_bj = datetime.now(BEIJING_TZ)
+                    is_before_close = (now_bj.hour, now_bj.minute) < (15, 5)
+                    today_bj_str = now_bj.date().isoformat()
+                    valid_rows = [
+                        row
+                        for row in rows
+                        if isinstance(row, dict)
+                        and str(row.get("day") or "")
+                        and str(row.get("day")) <= fallback_date
+                        and not (is_before_close and str(row.get("day")) >= today_bj_str)
+                    ]
+                    if valid_rows:
+                        last = valid_rows[-1]
+                        px = float(last["close"])
+                        if px > 0:
+                            out[sym] = {
+                                "code": sym[-6:],
+                                "name": meta_name,
+                                "close": round(px, 3),
+                                "trade_date": str(last.get("day") or fallback_date),
+                            }
             except (httpx.HTTPError, OSError, ValueError, KeyError) as exc:
                 print(f"[update_m3] WARN: Sina raw ETF latest fallback failed for {sym} ({exc})", flush=True)
     return out
@@ -2258,8 +2285,12 @@ def main() -> None:
         hkl_tmp.replace(hist_kl_path)
         print(f"[update_m3] Archived {archived_kline_updates} closed-trade K-line windows into {hist_kl_path.name}", flush=True)
 
-    bars_df.to_parquet(bars_path, index=False, compression="zstd")
-    fund_df.to_parquet(fund_path, index=False, compression="zstd")
+    bars_tmp = bars_path.with_suffix(".parquet.tmp")
+    bars_df.to_parquet(bars_tmp, index=False, compression="zstd")
+    bars_tmp.replace(bars_path)
+    fund_tmp = fund_path.with_suffix(".parquet.tmp")
+    fund_df.to_parquet(fund_tmp, index=False, compression="zstd")
+    fund_tmp.replace(fund_path)
     state_tmp = state_path.with_suffix(".json.tmp")
     state_tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
     state_tmp.replace(state_path)

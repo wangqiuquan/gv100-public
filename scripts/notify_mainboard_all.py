@@ -59,6 +59,8 @@ def _tier_action_lines(label: str, tier: dict[str, Any] | None) -> list[str]:
     for s in sells[:4]:
         reason = s.get("reason_zh") or s.get("reason") or "卖出"
         lines.append(f"  - 卖 `{s.get('code', '')}` {s.get('name', '')}（{reason}）")
+    if len(sells) > 4:
+        lines.append(f"  - …其余 {len(sells) - 4} 笔卖出（共 {len(sells)} 笔）见看板")
     for b in buys[:4]:
         lots = b.get("lots")
         lots_str = f" `{lots}`手" if isinstance(lots, (int, float)) else ""
@@ -67,6 +69,8 @@ def _tier_action_lines(label: str, tier: dict[str, Any] | None) -> list[str]:
         slv_tag = "冰点" if b.get("sleeve") == "PANIC" else ("趋势" if b.get("sleeve") == "TREND" else "")
         slv_pfx = f"({slv_tag})" if slv_tag else ""
         lines.append(f"  - 买{slv_pfx} `{b.get('code', '')}` {b.get('name', '')}{lots_str}{px_str}")
+    if len(buys) > 4:
+        lines.append(f"  - …其余 {len(buys) - 4} 笔买入（共 {len(buys)} 笔）见看板")
     return lines
 
 

@@ -15,7 +15,8 @@ SCRIPTS_DIR = APP_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from hithink_client import (  # noqa: E402
+from check_m3_auction import build_auction_alert, collect_queued_stocks
+from hithink_client import (
     fetch_a_share_auction_snapshot,
     fetch_fund_historical_batch,
     fetch_fund_nav_snapshot,
@@ -27,8 +28,7 @@ from hithink_client import (  # noqa: E402
     stitch_recent_series,
     to_thscode,
 )
-from check_m3_auction import build_auction_alert, collect_queued_stocks  # noqa: E402
-from update_snapshot import _next_rebalance_date_estimate  # noqa: E402
+from update_snapshot import _next_rebalance_date_estimate
 
 CST = timezone(timedelta(hours=8))
 KEY = "sk-fuyao-MOCK_TEST_KEY"

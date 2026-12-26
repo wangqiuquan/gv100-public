@@ -26,6 +26,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: "daily-snapshot-update"
@@ -65,7 +66,8 @@ jobs:
       - name: Commit updated snapshot & chart if changed
         id: commit_data
         run: |
-          if git diff --quiet public/data/gv100-snapshot.json public/data/charts/etf-daily-card.png; then
+          TRACKED_PATHS=(public/data/gv100-snapshot.json public/data/charts/etf-daily-card.png)
+          if [ -z "$(git status --porcelain -- "${TRACKED_PATHS[@]}")" ]; then
             echo "Snapshot & chart unchanged; nothing to commit."
             echo "data_pushed=false" >> "$GITHUB_OUTPUT"
             echo "chart_ver=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
@@ -73,19 +75,53 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/data/gv100-snapshot.json public/data/charts/etf-daily-card.png
+          git add -- "${TRACKED_PATHS[@]}"
           DATE_STR=$(python -c "import json; print(json.load(open('public/data/gv100-snapshot.json'))['meta']['latest_trade_date'])")
           git commit -m "data: update gv100 & focus snapshot (${DATE_STR})"
-          git pull --rebase origin main || true
+          if ! git pull --rebase origin main; then
+            git rebase --abort || true
+            echo "::error::Failed to rebase gv100 snapshot commit onto origin/main"
+            exit 1
+          fi
           git push
           echo "data_pushed=true" >> "$GITHUB_OUTPUT"
           echo "chart_ver=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Wait for GitHub Pages to publish chart
+      - name: Trigger GitHub Pages deploy & wait for chart publication
         if: steps.commit_data.outputs.data_pushed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo "Waiting 55s for GitHub Pages to deploy updated etf-daily-card.png..."
-          sleep 55
+          echo "Dispatching deploy-pages.yml so etf-daily-card.png is published before notify..."
+          START_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          if ! gh workflow run deploy-pages.yml --ref main; then
+            echo "::warning::Could not dispatch deploy-pages.yml; falling back to 55s wait."
+            sleep 55
+            exit 0
+          fi
+          for i in $(seq 1 18); do
+            sleep 10
+            RUN_JSON=$(gh run list --workflow=deploy-pages.yml --branch main --limit 5 --json databaseId,status,conclusion,createdAt 2>/dev/null || echo "[]")
+            STATE=$(python -c "
+          import json, sys
+          runs = [r for r in json.loads(sys.argv[1]) if r.get('createdAt','') >= sys.argv[2]]
+          if not runs:
+              print('pending')
+          else:
+              r = sorted(runs, key=lambda x: x['createdAt'], reverse=True)[0]
+              print(f\"{r.get('status')}:{r.get('conclusion') or ''}\")
+          " "$RUN_JSON" "$START_TS")
+            echo "Poll $i/18: deploy-pages status=$STATE"
+            if [ "$STATE" = "completed:success" ]; then
+              echo "GitHub Pages deploy succeeded."
+              exit 0
+            fi
+            if [[ "$STATE" == completed:* ]]; then
+              echo "::warning::deploy-pages finished with $STATE; proceeding with notification."
+              exit 0
+            fi
+          done
+          echo "::warning::Timed out waiting for deploy-pages.yml; proceeding with notification."
 
       - name: Send ETF daily notifications (if secrets configured)
         continue-on-error: true
@@ -113,16 +149,18 @@ jobs:
 
       - name: Commit updated ETF notify state if changed
         run: |
-          if [ ! -f data/gv100_notify_state.json ] || git diff --quiet data/gv100_notify_state.json; then
-            if git ls-files --error-unmatch data/gv100_notify_state.json >/dev/null 2>&1 || [ ! -f data/gv100_notify_state.json ]; then
-              echo "ETF notify state unchanged; nothing to commit."
-              exit 0
-            fi
+          if [ ! -f data/gv100_notify_state.json ] || [ -z "$(git status --porcelain -- data/gv100_notify_state.json)" ]; then
+            echo "ETF notify state unchanged; nothing to commit."
+            exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/gv100_notify_state.json
           DATE_STR=$(python -c "import json; print(json.load(open('public/data/gv100-snapshot.json'))['meta']['latest_trade_date'])")
           git commit -m "chore: update gv100 notify state (${DATE_STR}) [skip ci]"
-          git pull --rebase origin main || true
+          if ! git pull --rebase origin main; then
+            git rebase --abort || true
+            echo "::error::Failed to rebase gv100 notify state commit onto origin/main"
+            exit 1
+          fi
           git push

@@ -232,6 +232,17 @@ def build_auction_alert(
     }
 
 
+def _load_optional_json(path: Path | None) -> dict[str, Any] | None:
+    if path is None or not path.is_file():
+        return None
+    try:
+        obj = json.loads(path.read_text(encoding="utf-8"))
+        return obj if isinstance(obj, dict) else None
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"[auction_check] WARN: failed to read {path} ({type(exc).__name__})", flush=True)
+        return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check 9:25 call auction & notices for queued M3/S14/P48/P59/P61/P63 trades.")
     parser.add_argument("--signal", type=Path, default=SIGNAL_PATH)
@@ -242,13 +253,14 @@ def main() -> int:
     parser.add_argument("--state", type=Path, default=STATE_PATH)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--force", action="store_true")
+    parser.add_argument("--strict", action="store_true", help="Exit non-zero if any configured channel fails")
     args = parser.parse_args()
 
-    signal_data = json.loads(args.signal.read_text(encoding="utf-8")) if args.signal.is_file() else {}
-    p48_signal_data = json.loads(args.p48_signal.read_text(encoding="utf-8")) if args.p48_signal.is_file() else None
-    p59_signal_data = json.loads(args.p59_signal.read_text(encoding="utf-8")) if args.p59_signal.is_file() else None
-    p61_signal_data = json.loads(args.p61_signal.read_text(encoding="utf-8")) if args.p61_signal.is_file() else None
-    p63_signal_data = json.loads(args.p63_signal.read_text(encoding="utf-8")) if args.p63_signal.is_file() else None
+    signal_data = _load_optional_json(args.signal) or {}
+    p48_signal_data = _load_optional_json(args.p48_signal)
+    p59_signal_data = _load_optional_json(args.p59_signal)
+    p61_signal_data = _load_optional_json(args.p61_signal)
+    p63_signal_data = _load_optional_json(args.p63_signal)
     if not any((signal_data, p48_signal_data, p59_signal_data, p61_signal_data, p63_signal_data)):
         print(f"[auction_check] Signal files missing ({args.signal}, {args.p48_signal}, {args.p59_signal}, {args.p61_signal}, {args.p63_signal}); exiting quietly.", flush=True)
         return 0
@@ -287,21 +299,30 @@ def main() -> int:
                 print(f"[auction_check] WARN: notices skipped for {sym} ({type(exc).__name__})", flush=True)
                 notices_map[sym] = []
 
+    sig_dates = [
+        str(s.get("latest_trade_date") or "")
+        for s in (signal_data, p48_signal_data, p59_signal_data, p61_signal_data, p63_signal_data)
+        if isinstance(s, dict) and s.get("latest_trade_date")
+    ]
     alert = build_auction_alert(
         queued,
         auction_map,
         notices_map,
         today_str=today_str,
-        signal_date=str(signal_data.get("latest_trade_date") or ""),
+        signal_date=max(sig_dates) if sig_dates else "",
     )
     mode = _env("M3_NOTIFY_MODE") or "daily"
-    dispatch_notifications(
+    res = dispatch_notifications(
         alert,
         state_path=args.state,
         mode=mode,
         force=args.force,
         dry_run=args.dry_run,
     )
+    if res["failed"]:
+        print(f"[auction_check] WARN: {len(res['failed'])} channel(s) failed: {res['failed']}", flush=True)
+        if args.strict:
+            return 1
     return 0
 
 

@@ -380,83 +380,120 @@ export function App() {
     <div className="page-shell">
       <header className="topbar">
         <div className="topbar-inner">
-          <div className="brand">
-            <div className="brand-mark">GV</div>
-            <div>
-              <h1>成长100 × 价值100 · 公网轮动看板</h1>
-              <div className="brand-sub">公开数据 · 零后端 · 交易日自动更新</div>
+          <div className="masthead-tier1">
+            <button
+              type="button"
+              className="brand"
+              onClick={() => selectMainTab('overview')}
+              title="返回每日总览"
+            >
+              <div className="brand-mark">GV</div>
+              <div>
+                <h1>成长100 × 价值100<span className="hide-mobile"> · 公网轮动看板</span></h1>
+                <div className="brand-sub">公开数据 · 零后端 · 交易日自动更新</div>
+              </div>
+            </button>
+
+            <div className="masthead-actions">
+              <div className="freshness-pill tabular">
+                <span className="dot-live" />
+                <span>最新 {data.meta.latest_trade_date}</span>
+                <span className="hide-tablet">· {fmtDateTime(data.meta.generated_at).replace(' 北京时间', '')}</span>
+                <span className={`alignment-tag ${data.signal_alignment.aligned ? 'is-aligned' : 'is-diverged'}`}>
+                  {data.signal_alignment.aligned ? '双口径一致' : '存在分歧'}
+                </span>
+              </div>
+              <button
+                type="button"
+                className={`masthead-cta ${mainTab === 'planner' ? 'active' : ''}`}
+                onClick={() => selectMainTab('planner')}
+              >
+                发工资 / 加仓
+              </button>
             </div>
           </div>
 
-          <nav ref={navRef} className="nav-tabs" aria-label="主视图切换">
-            <button
-              type="button"
-              className={`nav-tab ${mainTab === 'overview' ? 'active' : ''}`}
-              onClick={() => selectMainTab('overview')}
-            >
-              每日涨跌
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${mainTab === 'gv100' ? 'active' : ''}`}
-              onClick={() => selectMainTab('gv100')}
-            >
-              成长×价值
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${mainTab === 'focus' ? 'active' : ''}`}
-              onClick={() => selectMainTab('focus')}
-            >
-              实盘精选
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${mainTab === 'm3' ? 'active' : ''}`}
-              onClick={() => selectMainTab('m3')}
-            >
-              主板狙击<span className="hide-mobile">（M3）</span>
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${mainTab === 'p48' ? 'active' : ''}`}
-              onClick={() => selectMainTab('p48')}
-            >
-              低波股息<span className="hide-mobile">（P48）</span>
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${mainTab === 'p59' ? 'active' : ''}`}
-              onClick={() => selectMainTab('p59')}
-            >
-              施密特<span className="hide-mobile">（P59）</span>
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${mainTab === 'p61' ? 'active' : ''}`}
-              onClick={() => selectMainTab('p61')}
-            >
-              现金流接力<span className="hide-mobile">（P61）</span>
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${mainTab === 'p63' ? 'active' : ''}`}
-              onClick={() => selectMainTab('p63')}
-            >
-              迟滞接力<span className="hide-mobile">（P63）</span>
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${mainTab === 'planner' ? 'active' : ''}`}
-              onClick={() => selectMainTab('planner')}
-            >
-              发工资<span className="hide-mobile">/加仓</span>
-            </button>
-          </nav>
+          <div className="masthead-tier2">
+            <div className="nav-scroll-wrap">
+              <nav ref={navRef} className="nav-tabs" aria-label="主视图切换">
+                <button
+                  type="button"
+                  data-nav="overview"
+                  className={`nav-tab ${mainTab === 'overview' ? 'active' : ''}`}
+                  onClick={() => selectMainTab('overview')}
+                >
+                  每日总览
+                </button>
 
-          <div className="freshness-pill tabular">
-            <span className="dot-live" />
-            最新：{data.meta.latest_trade_date} · 更新于 {fmtDateTime(data.meta.generated_at).replace(' 北京时间', '')}
+                <span className="nav-divider" aria-hidden="true" />
+
+                <button
+                  type="button"
+                  data-nav="gv100"
+                  className={`nav-tab ${mainTab === 'gv100' ? 'active' : ''}`}
+                  onClick={() => selectMainTab('gv100')}
+                >
+                  成长×价值
+                </button>
+                <button
+                  type="button"
+                  data-nav="focus"
+                  className={`nav-tab ${mainTab === 'focus' ? 'active' : ''}`}
+                  onClick={() => selectMainTab('focus')}
+                >
+                  实盘精选
+                </button>
+
+                <span className="nav-divider" aria-hidden="true" />
+
+                <button
+                  type="button"
+                  data-nav="p63"
+                  className={`nav-tab ${mainTab === 'p63' ? 'active' : ''}`}
+                  onClick={() => selectMainTab('p63')}
+                >
+                  迟滞接力
+                  <span className="nav-tab-code">P63</span>
+                  <span className="nav-tab-star" aria-label="主力推荐">★</span>
+                </button>
+                <button
+                  type="button"
+                  data-nav="p61"
+                  className={`nav-tab ${mainTab === 'p61' ? 'active' : ''}`}
+                  onClick={() => selectMainTab('p61')}
+                >
+                  现金流
+                  <span className="nav-tab-code">P61</span>
+                </button>
+                <button
+                  type="button"
+                  data-nav="p59"
+                  className={`nav-tab ${mainTab === 'p59' ? 'active' : ''}`}
+                  onClick={() => selectMainTab('p59')}
+                >
+                  施密特
+                  <span className="nav-tab-code">P59</span>
+                </button>
+                <button
+                  type="button"
+                  data-nav="p48"
+                  className={`nav-tab ${mainTab === 'p48' ? 'active' : ''}`}
+                  onClick={() => selectMainTab('p48')}
+                >
+                  低波股息
+                  <span className="nav-tab-code">P48</span>
+                </button>
+                <button
+                  type="button"
+                  data-nav="m3"
+                  className={`nav-tab ${mainTab === 'm3' ? 'active' : ''}`}
+                  onClick={() => selectMainTab('m3')}
+                >
+                  冰点狙击
+                  <span className="nav-tab-code">M3</span>
+                </button>
+              </nav>
+            </div>
           </div>
         </div>
       </header>

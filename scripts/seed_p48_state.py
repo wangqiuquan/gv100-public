@@ -29,7 +29,11 @@ if str(ASTOCK_SRC) not in sys.path:
     sys.path.insert(0, str(ASTOCK_SRC))
 
 from astock.data.remediation_sources import load_merged_clean_dividends
-from astock.strategies.phase12.evaluate import summarize_campaigns, summarize_curve, summarize_trades
+from astock.strategies.phase12.evaluate import (
+    summarize_campaigns,
+    summarize_curve,
+    summarize_trades,
+)
 from astock.strategies.phase12.idle_sleeve import load_defensive_etfs
 from astock.strategies.phase12.protocol import ALT, DEV_END, DEV_START, PANEL, REF_END, REF_START
 from astock.strategies.phase14.idle_small_etf import load_small_etf_panel

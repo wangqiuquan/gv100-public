@@ -591,7 +591,7 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
         </div>
 
         <div className="table-scroll-hint">提示：小屏可左右滑动查看完整下单列</div>
-        <div className="table-wrap" style={{ marginTop: 8 }}>
+        <div className="table-scroll-wrap sticky-first" style={{ marginTop: 8 }}>
           <table className="data-table">
             <thead>
               <tr>
@@ -765,7 +765,7 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
                         const tv = maxV * t;
                         return (
                           <g key={t}>
-                            <line x1={padL} x2={cw - padR} y1={yAt(tv)} y2={yAt(tv)} stroke="#ECE7DB" strokeWidth={1} />
+                            <line x1={padL} x2={cw - padR} y1={yAt(tv)} y2={yAt(tv)} stroke="#EAE5D9" strokeWidth={0.85} strokeDasharray="2 3" />
                             <text x={padL - 8} y={yAt(tv) + 4} textAnchor="end" fontSize={11} fill="#86847C">
                               {tv >= 10000 ? `${(tv / 10000).toFixed(1)}万` : Math.round(tv)}
                             </text>
@@ -829,7 +829,7 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
             {gvDcaCompare.length > 0 && (
               <>
                 <div className="table-scroll-hint">提示：小屏可左右滑动查看完整对比列</div>
-                <div className="table-wrap" style={{ marginTop: 8 }}>
+                <div className="table-scroll-wrap sticky-first" style={{ marginTop: 8 }}>
                 <table className="data-table">
                   <thead>
                     <tr>

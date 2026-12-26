@@ -235,8 +235,9 @@ export function InteractiveEquityChart({
                   x2={chartData.w - chartData.padR}
                   y1={y}
                   y2={y}
-                  stroke="#ECE7DB"
-                  strokeDasharray="3,3"
+                  stroke="#EAE5D9"
+                  strokeWidth="0.85"
+                  strokeDasharray="2,3"
                 />
                 <text
                   x={chartData.padL - 8}
@@ -259,9 +260,9 @@ export function InteractiveEquityChart({
               x2={chartData.w - chartData.padR}
               y1={chartData.yAt(0)}
               y2={chartData.yAt(0)}
-              stroke="#B5AE9E"
+              stroke="#B8B0A0"
               strokeDasharray="4,3"
-              strokeWidth="1.15"
+              strokeWidth="1"
             />
           )}
 
@@ -491,7 +492,7 @@ export function InteractiveEquityChart({
       </div>
 
       <div className="eq-chart-footer">
-        <div className="m3-kline-legend" style={{ marginTop: 0 }}>
+        <div className="board-legend-row" style={{ marginTop: 0 }}>
           <span><i style={{ background: accentColor }} /> {title}</span>
           {chartData.ptsCash && <span><i style={{ background: cashColor }} /> {cashLabel}</span>}
           {chartData.ptsBench && <span><i style={{ background: benchColor }} /> {benchLabel}</span>}

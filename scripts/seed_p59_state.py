@@ -377,6 +377,21 @@ def _build_historical_klines(
     return klines
 
 
+def _normalize_etf_sym(sym: str) -> str:
+    s = str(sym).strip()
+    return s if s.startswith("USHJ") else f"USHJ{s[-6:]}"
+
+
+def _normalize_end_state_etf_held(end_state: dict[str, Any]) -> dict[str, Any]:
+    eh = end_state.get("etf_held")
+    if isinstance(eh, dict) and eh:
+        end_state["etf_held"] = {_normalize_etf_sym(k): v for k, v in eh.items()}
+    qe = end_state.get("queued_etf_target")
+    if isinstance(qe, dict) and qe:
+        end_state["queued_etf_target"] = {_normalize_etf_sym(k): v for k, v in qe.items()}
+    return end_state
+
+
 def main() -> None:
     t0 = time.monotonic()
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -540,7 +555,7 @@ def main() -> None:
                 },
             },
         }
-        forward_states[vid] = r_full["end_state"]
+        forward_states[vid] = _normalize_end_state_etf_held(r_full["end_state"])
         print(
             f"[seed_p59] {vid:24s} FULL {cf['cagr_pct']:+6.2f}% / MDD {cf['mdd_pct']:6.2f}% / Sh {cf['sharpe']:.2f} "
             f"| REF {cr['cagr_pct']:+6.2f}% | DEV {cd['cagr_pct']:+6.2f}% | N={mf['round_trips']} WR={mf['win_rate_pct']:.1f}% PF={mf['profit_factor']:.2f} "
@@ -570,7 +585,7 @@ def main() -> None:
     )
     cf_3c = summarize_curve(r_p59_3_cash["daily"], capital=10_000.0)
     cash_baselines["P59_3_10K_CASH"] = [[r["trade_date"].isoformat(), round(r["nav"] / 10_000.0, 6)] for r in r_p59_3_cash["daily"]]
-    forward_states["P59_3_10K_CASH"] = r_p59_3_cash["end_state"]
+    forward_states["P59_3_10K_CASH"] = _normalize_end_state_etf_held(r_p59_3_cash["end_state"])
     print(f"[seed_p59] {'P59_3_10K_CASH':24s} FULL {cf_3c['cagr_pct']:+6.2f}% / MDD {cf_3c['mdd_pct']:6.2f}% / Sh {cf_3c['sharpe']:.2f} (cash baseline)", flush=True)
 
     # Benchmarks

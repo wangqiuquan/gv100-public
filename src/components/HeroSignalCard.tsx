@@ -44,20 +44,22 @@ export function HeroSignalCard({
 
   return (
     <section className={`card hero-card ${isGrowth ? 'is-growth' : ''}`} aria-label="R3当前信号">
-      <div className={`verdict-banner ${signalChanged ? 'action' : 'hold'}`} role="status">
-        <strong>今日操作结论：</strong>
-        {signalChanged ? (
-          <span>
-            今日信号已切换 · 下一交易日开盘切换至{' '}
-            <strong>{sig.current_label}（{sig.current_code}）</strong>
-          </span>
-        ) : (
-          <span>
-            今日无需操作 · 继续持有{' '}
-            <strong>{sig.current_label}（{sig.current_code}）</strong>，下次周五周检{' '}
-            <span className="tabular">{sig.next_check_date}</span>（{checkDays}天后）
-          </span>
-        )}
+      <div className={`board-action-box ${signalChanged ? 'is-buy' : 'is-hold'}`} role="status" style={{ marginBottom: 18 }}>
+        <div className="board-action-box-title">今日操作结论</div>
+        <div className="board-action-box-body">
+          {signalChanged ? (
+            <span>
+              今日信号已切换 · 下一交易日开盘切换至{' '}
+              <strong>{sig.current_label}（{sig.current_code}）</strong>
+            </span>
+          ) : (
+            <span>
+              今日无需操作 · 继续持有{' '}
+              <strong>{sig.current_label}（{sig.current_code}）</strong>，下次周五周检{' '}
+              <span className="tabular">{sig.next_check_date}</span>（{checkDays}天后）
+            </span>
+          )}
+        </div>
       </div>
 
       <div className="hero-top">

@@ -357,7 +357,7 @@ export function FocusMonitorBoard({
                 const tv = minY + (maxY - minY) * t;
                 return (
                   <g key={t}>
-                    <line x1={padL} x2={w - padR} y1={yOf(tv)} y2={yOf(tv)} stroke="#ECE7DB" strokeWidth={1} />
+                    <line x1={padL} x2={w - padR} y1={yOf(tv)} y2={yOf(tv)} stroke="#EAE5D9" strokeWidth={0.85} strokeDasharray="2 3" />
                     <text x={padL - 8} y={yOf(tv) + 4} textAnchor="end" fontSize={11} fill="#86847C" className="tabular">
                       {fmtPct(tv, yTickDigits, true)}
                     </text>
@@ -524,7 +524,7 @@ export function FocusMonitorBoard({
             )}
           </div>
 
-          <div className="table-wrap" style={{ marginTop: 14 }}>
+          <div className="table-scroll-wrap" style={{ marginTop: 14 }}>
             <table className="data-table">
               <thead>
                 <tr>

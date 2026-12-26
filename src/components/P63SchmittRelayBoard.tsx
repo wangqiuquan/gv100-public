@@ -1,22 +1,34 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { M3KlineMap, P63SnapshotData, P63StrategyView } from '../p63Types';
+import type { M3KlineMap, P63SnapshotData } from '../p63Types';
 import { StockKlineChart, type KlineTradeMarker } from './StockKlineChart';
 import { InteractiveEquityChart } from './InteractiveEquityChart';
-import { resolvePeriodReturns, type CurveRangeKey } from '../curveUtils';
-import { fmtPct as fmtRatioPct, retTone } from '../format';
+import {
+  BoardHero,
+  GateTelemetryStrip,
+  GuardrailBadges,
+  OrderTicketsCard,
+  RangeSelector,
+  SectionCard,
+  SegmentAndYearsCard,
+  TierSelector,
+  VariantCard,
+  buildActionSummaryText,
+  buildDefensiveEtfTickets,
+  copyOrderTickets,
+  countPositiveYears,
+  fmtSignedPct,
+  normalizeStopPct,
+  resolveBoardPeriodReturns,
+  type BoardRangeKey,
+  type GateTelemetryItem,
+  type OrderTicketItem,
+} from './StrategyBoardPrimitives';
 
 interface Props {
   data: P63SnapshotData;
   klines: M3KlineMap | null;
   initialStrategyId?: string;
 }
-
-const ETF_LABELS: Record<string, string> = {
-  USHJ511010: '国债ETF(511010)',
-  USHJ511220: '城投债ETF(511220)',
-  USHJ518880: '黄金ETF(518880)',
-  USHJ513100: '纳指ETF(513100)',
-};
 
 const REASON_SHORT: Record<string, string> = {
   TREND_RANK_ROTATE: '趋势排名轮出',
@@ -34,40 +46,6 @@ const REASON_SHORT: Record<string, string> = {
   DELIST: '退市清算',
 };
 
-const AUCTION_FLAG_ZH: Record<string, string> = {
-  limit_up_blocked: '一字涨停风险',
-  limit_down_risk: '跌停风险',
-  large_gap_up: '大幅高开',
-  large_gap_down: '大幅低开',
-  zero_auction_vol: '竞价无量',
-};
-
-const RANGE_OPTIONS: Array<{ id: Extract<CurveRangeKey, '1m' | '3m' | '1y' | '3y' | 'all'>; label: string }> = [
-  { id: '1m', label: '近1月' },
-  { id: '3m', label: '近3月' },
-  { id: '1y', label: '近1年' },
-  { id: '3y', label: '近3年' },
-  { id: 'all', label: '成立以来' },
-];
-
-function fmtPct(v: number, digits = 2): string {
-  return `${v >= 0 ? '+' : ''}${v.toFixed(digits)}%`;
-}
-
-function getP63PeriodReturns(s: P63StrategyView) {
-  const mapped = (s.curve || []).map(([d, nav]) => ({ d, nav }));
-  const resolved = resolvePeriodReturns(s.period_returns, mapped);
-  return {
-    ...resolved,
-    d1:
-      resolved.d1 !== null
-        ? resolved.d1
-        : typeof s.latest_daily_return === 'number' && Number.isFinite(s.latest_daily_return)
-          ? s.latest_daily_return
-          : null,
-  };
-}
-
 export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props) {
   const groups = data.strategy_groups;
 
@@ -82,7 +60,7 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
 
   const [groupId, setGroupId] = useState<string>(matchedInitial.group.id);
   const [stratId, setStratId] = useState<string>(matchedInitial.stratId);
-  const [rangeKey, setRangeKey] = useState<(typeof RANGE_OPTIONS)[number]['id']>('all');
+  const [rangeKey, setRangeKey] = useState<BoardRangeKey>('all');
   const [breadthHoverIdx, setBreadthHoverIdx] = useState<number | null>(null);
   const [capitalInput, setCapitalInput] = useState<string>(String(matchedInitial.group.default_capital));
   const [copied, setCopied] = useState(false);
@@ -116,21 +94,33 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
     data.strategies[stratId] ||
     data.strategies[activeGroup.default_strategy_id] ||
     data.strategies[data.selected_strategies[0]];
-  const stratReturns = useMemo(() => getP63PeriodReturns(strat), [strat]);
+  const stratReturns = useMemo(
+    () => resolveBoardPeriodReturns(strat.period_returns, strat.curve, strat.latest_daily_return),
+    [strat],
+  );
   const bench = strat.benchmark_id ? data.benchmarks[strat.benchmark_id] : null;
   const macro = data.macro;
   const releaseDate = strat.release_date || data.meta.release_date;
+  const frozenShort = (data.meta.frozen_backtest_end || '').slice(5);
+  const stopPctLabel = normalizeStopPct(strat.catastrophic_stop_pct, 18);
   const maxSlots = strat.max_slots || activeGroup.max_slots;
-  const cashCurveSource =
-    (strat.cash_baseline_id && data.cash_baselines?.[strat.cash_baseline_id]) || [];
-  const cashBaselineLabel =
-    strat.id.includes('STD4')
-      ? 'P63_2 集中4槽纯现金（0% 空窗）'
-      : strat.group === 'small_5k'
-        ? 'P63_2 5千纯现金（0% 空窗）'
-        : strat.group === 'small_10k'
-          ? 'P63_2 1万纯现金（0% 空窗）'
-          : 'P63_2 标准8槽纯现金（0% 空窗）';
+  const stratPosYears = countPositiveYears(strat.yearly_ret_pct);
+  const allPosSummary = useMemo(() => {
+    const ids = groups.map((g) => g.default_strategy_id).filter((id) => Boolean(data.strategies[id]));
+    const allFull = ids.filter((id) => {
+      const py = countPositiveYears(data.strategies[id].yearly_ret_pct);
+      return py.total > 0 && py.pos === py.total;
+    }).length;
+    return `默认档位 ${allFull}/${ids.length} 全年正`;
+  }, [groups, data.strategies]);
+  const cashCurveSource = (strat.cash_baseline_id && data.cash_baselines?.[strat.cash_baseline_id]) || [];
+  const cashBaselineLabel = strat.id.includes('STD4')
+    ? 'P63_2 集中4槽纯现金（0% 空窗）'
+    : strat.group === 'small_5k'
+      ? 'P63_2 5千纯现金（0% 空窗）'
+      : strat.group === 'small_10k'
+        ? 'P63_2 1万纯现金（0% 空窗）'
+        : 'P63_2 标准8槽纯现金（0% 空窗）';
 
   const handleSelectGroup = (gid: string) => {
     const nextGrp = groups.find((g) => g.id === gid);
@@ -173,11 +163,66 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
 
   const visibleTrades = useMemo(() => [...strat.trades].reverse(), [strat.trades]);
 
-  const activeMarker: KlineTradeMarker | null = useMemo(() => {
+  const activeEntry = useMemo<{ key: string; marker: KlineTradeMarker } | null>(() => {
     if (selectedKlineKey) {
       const h = strat.held_stocks.find((x) => x.kline_key === selectedKlineKey);
       if (h) {
         return {
+          key: h.kline_key,
+          marker: {
+            symbol: h.symbol,
+            name: h.name,
+            statusLabel: h.sleeve === 'PANIC' ? '冰点接力持仓' : '迟滞趋势持仓',
+            entryDate: h.entry_date,
+            entryPx: h.entry_px,
+            pubDate: h.pub_date,
+            holdDays: h.hold_days,
+            netRetPct: h.unrealized_ret_pct,
+          },
+        };
+      }
+      const q = strat.action.queued_buys.find(
+        (x) => `${x.symbol}|${data.meta.latest_trade_date}|CAND` === selectedKlineKey,
+      );
+      if (q) {
+        return {
+          key: `${q.symbol}|${data.meta.latest_trade_date}|CAND`,
+          marker: {
+            symbol: q.symbol,
+            name: q.name,
+            statusLabel: q.sleeve === 'PANIC' ? '明日冰点买入' : '明日趋势买入',
+            entryDate: data.meta.latest_trade_date,
+            entryPx: q.close,
+            signalDate: q.signal_date,
+          },
+        };
+      }
+      const tr = strat.trades.find((x) => x.kline_key === selectedKlineKey);
+      if (tr) {
+        return {
+          key: tr.kline_key,
+          marker: {
+            symbol: tr.symbol,
+            name: tr.name,
+            statusLabel: '已平仓',
+            signalDate: tr.signal_date,
+            pubDate: tr.pub_date,
+            entryDate: tr.entry_date,
+            entryPx: tr.entry_px,
+            exitDate: tr.exit_date,
+            exitPx: tr.exit_px,
+            holdDays: tr.hold_days,
+            netRetPct: tr.net_ret_pct,
+            reason: tr.reason,
+          },
+        };
+      }
+    }
+    if (viewMode === 'live' && strat.held_stocks.length > 0) {
+      const h = strat.held_stocks[0];
+      return {
+        key: h.kline_key,
+        marker: {
           symbol: h.symbol,
           name: h.name,
           statusLabel: h.sleeve === 'PANIC' ? '冰点接力持仓' : '迟滞趋势持仓',
@@ -186,24 +231,28 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
           pubDate: h.pub_date,
           holdDays: h.hold_days,
           netRetPct: h.unrealized_ret_pct,
-        };
-      }
-      const q = strat.action.queued_buys.find(
-        (x) => `${x.symbol}|${data.meta.latest_trade_date}|CAND` === selectedKlineKey,
-      );
-      if (q) {
-        return {
+        },
+      };
+    }
+    if (viewMode === 'live' && strat.action.queued_buys.length > 0) {
+      const q = strat.action.queued_buys[0];
+      return {
+        key: `${q.symbol}|${data.meta.latest_trade_date}|CAND`,
+        marker: {
           symbol: q.symbol,
           name: q.name,
           statusLabel: q.sleeve === 'PANIC' ? '明日冰点买入' : '明日趋势买入',
           entryDate: data.meta.latest_trade_date,
           entryPx: q.close,
           signalDate: q.signal_date,
-        };
-      }
-      const tr = strat.trades.find((x) => x.kline_key === selectedKlineKey);
-      if (tr) {
-        return {
+        },
+      };
+    }
+    if (visibleTrades.length > 0) {
+      const tr = visibleTrades[0];
+      return {
+        key: tr.kline_key,
+        marker: {
           symbol: tr.symbol,
           name: tr.name,
           statusLabel: '已平仓',
@@ -216,147 +265,118 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
           holdDays: tr.hold_days,
           netRetPct: tr.net_ret_pct,
           reason: tr.reason,
-        };
-      }
-    }
-    if (viewMode === 'live' && strat.held_stocks.length > 0) {
-      const h = strat.held_stocks[0];
-      return {
-        symbol: h.symbol,
-        name: h.name,
-        statusLabel: h.sleeve === 'PANIC' ? '冰点接力持仓' : '迟滞趋势持仓',
-        entryDate: h.entry_date,
-        entryPx: h.entry_px,
-        pubDate: h.pub_date,
-        holdDays: h.hold_days,
-        netRetPct: h.unrealized_ret_pct,
-      };
-    }
-    if (viewMode === 'live' && strat.action.queued_buys.length > 0) {
-      const q = strat.action.queued_buys[0];
-      return {
-        symbol: q.symbol,
-        name: q.name,
-        statusLabel: q.sleeve === 'PANIC' ? '明日冰点买入' : '明日趋势买入',
-        entryDate: data.meta.latest_trade_date,
-        entryPx: q.close,
-        signalDate: q.signal_date,
-      };
-    }
-    if (visibleTrades.length > 0) {
-      const tr = visibleTrades[0];
-      return {
-        symbol: tr.symbol,
-        name: tr.name,
-        statusLabel: '已平仓',
-        signalDate: tr.signal_date,
-        pubDate: tr.pub_date,
-        entryDate: tr.entry_date,
-        entryPx: tr.entry_px,
-        exitDate: tr.exit_date,
-        exitPx: tr.exit_px,
-        holdDays: tr.hold_days,
-        netRetPct: tr.net_ret_pct,
-        reason: tr.reason,
+        },
       };
     }
     return null;
   }, [selectedKlineKey, strat, viewMode, visibleTrades, data.meta.latest_trade_date]);
 
-  const activeKlineKey = useMemo(() => {
-    if (!activeMarker) return '';
-    if (activeMarker.statusLabel.includes('持仓')) return `${activeMarker.symbol}|${activeMarker.entryDate}|LIVE`;
-    if (activeMarker.statusLabel.includes('明日'))
-      return `${activeMarker.symbol}|${data.meta.latest_trade_date}|CAND`;
-    return `${activeMarker.symbol}|${activeMarker.entryDate}|${activeMarker.exitDate}`;
-  }, [activeMarker, data.meta.latest_trade_date]);
+  const activeKlineKey = activeEntry?.key || '';
+  const activeMarker = activeEntry?.marker || null;
 
   const capital = Math.max(0, Number(capitalInput) || 0);
-  const orderPlanLines = useMemo(() => {
-    const lines: string[] = [];
+  const orderTickets = useMemo<OrderTicketItem[]>(() => {
+    const items: OrderTicketItem[] = [];
+    const slot = capital / maxSlots;
+
     if (strat.action.queued_sells.length > 0) {
       for (const s of strat.action.queued_sells) {
         const h = strat.held_stocks.find((x) => x.symbol === s.symbol);
-        lines.push(`明日卖出 ${h?.name || s.symbol}(${s.symbol.slice(3)}) · ${REASON_SHORT[s.reason] || s.reason}`);
+        const reasonText = REASON_SHORT[s.reason] || s.reason;
+        items.push({
+          id: `sell-${s.symbol}`,
+          title: h?.name || s.symbol,
+          code: s.symbol.slice(3),
+          legLabel: '明日卖出',
+          legTone: 'panic',
+          ticketTone: 'sell',
+          main: '次日开盘卖出',
+          meta: `退出原因：${reasonText}${h ? ` · 持仓 ${h.hold_days} 天` : ''}`,
+          guardrail: data.stock_guardrails?.[s.symbol],
+          copyLine: `明日卖出 ${h?.name || s.symbol}(${s.symbol.slice(3)}) · ${reasonText}`,
+        });
       }
     }
+
     if (strat.action.queued_buys.length > 0) {
-      const slot = capital / maxSlots;
       for (const q of strat.action.queued_buys) {
         const shares = Math.floor(slot / (q.close * 100)) * 100;
         const slv = q.sleeve === 'PANIC' ? '冰点' : '趋势';
-        lines.push(
-          shares > 0
-            ? `明日买入(${slv}) ${q.name}(${q.symbol.slice(3)}) ${shares} 股 @≈¥${q.close.toFixed(2)} (单槽目标 ¥${Math.round(slot).toLocaleString()})`
-            : `明日买入(${slv}) ${q.name}(${q.symbol.slice(3)}) ⚠ 预算不足1手（1手约 ¥${Math.round(q.close * 100).toLocaleString()}）`,
-        );
+        items.push({
+          id: `buy-${q.symbol}`,
+          title: q.name,
+          code: q.symbol.slice(3),
+          legLabel: `${slv}买入`,
+          legTone: q.sleeve === 'PANIC' ? 'panic' : 'buy',
+          ticketTone: 'buy',
+          main: shares > 0 ? `买入 ${shares} 股` : '预算不足 1 手',
+          meta:
+            shares > 0
+              ? `昨收 ¥${q.close.toFixed(2)} · 单槽目标 ¥${Math.round(slot).toLocaleString()} · 约 ¥${Math.round(shares * q.close).toLocaleString()}`
+              : `1手约 ¥${Math.round(q.close * 100).toLocaleString()} · 单槽目标 ¥${Math.round(slot).toLocaleString()}`,
+          guardrail: data.stock_guardrails?.[q.symbol],
+          copyLine:
+            shares > 0
+              ? `明日买入(${slv}) ${q.name}(${q.symbol.slice(3)}) ${shares} 股 @≈¥${q.close.toFixed(2)} (单槽目标 ¥${Math.round(slot).toLocaleString()})`
+              : `明日买入(${slv}) ${q.name}(${q.symbol.slice(3)}) ⚠ 预算不足1手（1手约 ¥${Math.round(q.close * 100).toLocaleString()}）`,
+        });
       }
-      return lines;
+      return items;
     }
+
     if (strat.held_stocks.length > 0) {
-      const slot = capital / maxSlots;
       return strat.held_stocks.map((h) => {
         const shares = Math.floor(slot / (h.current_px * 100)) * 100;
-        const act = h.queued_sell_reason ? '明日卖出' : '继续持有';
-        return shares > 0
-          ? `${h.name}(${h.symbol.slice(3)}) ${act} ${shares} 股 (现价 ¥${h.current_px.toFixed(2)} · 持${h.hold_days}天)`
-          : `${h.name}(${h.symbol.slice(3)}) ${act} (现价 ¥${h.current_px.toFixed(2)} · 预算不足1手)`;
+        const isSell = Boolean(h.queued_sell_reason);
+        const act = isSell ? '明日卖出' : '继续持有';
+        return {
+          id: `hold-${h.symbol}`,
+          title: h.name,
+          code: h.symbol.slice(3),
+          legLabel: h.sleeve === 'PANIC' ? '冰点持仓' : '迟滞持仓',
+          legTone: h.sleeve === 'PANIC' ? 'panic' : 'hold',
+          ticketTone: isSell ? 'sell' : undefined,
+          main: shares > 0 ? `${act} ${shares} 股` : `${act}（预算不足1手）`,
+          meta: `现价 ¥${h.current_px.toFixed(2)} · 持仓 ${h.hold_days} 天 · 浮盈亏 ${fmtSignedPct(h.unrealized_ret_pct)}`,
+          guardrail: data.stock_guardrails?.[h.symbol],
+          copyLine:
+            shares > 0
+              ? `${h.name}(${h.symbol.slice(3)}) ${act} ${shares} 股 (现价 ¥${h.current_px.toFixed(2)} · 持${h.hold_days}天)`
+              : `${h.name}(${h.symbol.slice(3)}) ${act} (现价 ¥${h.current_px.toFixed(2)} · 预算不足1手)`,
+        };
       });
     }
-    const entries = Object.entries(strat.target_weights);
-    if (entries.length === 0) {
-      return [`空仓现金保留 ¥${Math.round(capital).toLocaleString()}（无防守 ETF 底仓）`];
-    }
-    const spotMap = data.etf_latest_prices || {};
-    let allocated = 0;
-    for (const [sym, w] of entries) {
-      const tgt = capital * w;
-      const rawPx = spotMap[sym]?.close;
-      const label = ETF_LABELS[sym] || sym;
-      if (rawPx && rawPx > 0) {
-        const lots = Math.floor(tgt / (rawPx * 100));
-        const shares = lots * 100;
-        const est = shares * rawPx;
-        allocated += est;
-        lines.push(
-          lots > 0
-            ? `${label} 买入 ${lots} 手 (${shares}股) @≈¥${rawPx.toFixed(3)} · 约 ¥${Math.round(est).toLocaleString()} (${(w * 100).toFixed(0)}%)`
-            : `${label} 目标 ${(w * 100).toFixed(0)}% · ⚠ 1手约 ¥${Math.round(rawPx * 100).toLocaleString()}，资金不足1手`,
-        );
-      } else {
-        lines.push(`${label} 目标仓位 ${(w * 100).toFixed(0)}% (约 ¥${Math.round(tgt).toLocaleString()})`);
-      }
-    }
-    if (allocated > 0) {
-      lines.push(
-        `合计已配 ≈¥${Math.round(allocated).toLocaleString()} · 剩余零钱 ≈¥${Math.round(Math.max(0, capital - allocated)).toLocaleString()}`,
-      );
-    }
-    return lines;
-  }, [strat, capital, maxSlots, data.etf_latest_prices]);
+
+    return buildDefensiveEtfTickets({
+      capital,
+      targetWeights: strat.target_weights,
+      etfLatestPrices: data.etf_latest_prices,
+    });
+  }, [strat, capital, maxSlots, data.etf_latest_prices, data.stock_guardrails]);
 
   const handleCopy = () => {
-    const header = `【${strat.title} · ${data.meta.latest_trade_date}】${strat.action.label}\n总资金 ¥${capital.toLocaleString()}\n`;
-    navigator.clipboard?.writeText(header + orderPlanLines.join('\n')).then(() => {
+    copyOrderTickets(strat.title, data.meta.latest_trade_date, strat.action.label, capital, orderTickets, () => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     });
   };
 
-  const gateItems = [
+  const gateItems: GateTelemetryItem[] = [
     {
       label: 'Schmitt-BH 门控',
       value: macro.gate_bh_schmitt ? '开启持仓' : '关闭避险',
       rule: macro.is_blackout
         ? '财报黑窗避雷强制关闭'
         : `State-A:${macro.gate_state_a ? '开' : '关'} · 交接:${macro.gate_bh_raw ? '开' : '关'}`,
-      ok: macro.gate_bh_schmitt,
+      status: macro.gate_bh_schmitt ? 'ok' : macro.is_blackout ? 'warn' : 'idle',
+      statusText: macro.gate_bh_schmitt ? '开启' : macro.is_blackout ? '黑窗' : '关闭',
     },
     {
       label: 'M3 冰点接力',
       value: macro.panic_relay_trig ? '触发接力' : '待机观察',
       rule: '关门且全市场宽度 ≤12% 触发 · ≥60% 收割',
-      ok: macro.panic_relay_trig,
+      status: macro.panic_relay_trig ? 'warn' : 'idle',
+      statusText: macro.panic_relay_trig ? '触发' : '待机',
     },
     {
       label: '小盘站上 MA20 宽度',
@@ -365,166 +385,122 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
         macro.latest_sc_ew_ma20 !== null
           ? `交接≥50% / 维持≥35% · MA20 ${macro.latest_sc_ew_ma20.toFixed(3)}`
           : '交接≥50% · 迟滞维持≥35%',
-      ok: macro.latest_sc_b20 >= 0.35,
+      status: macro.latest_sc_b20 >= 0.35 ? 'ok' : 'idle',
+      statusText: macro.latest_sc_b20 >= 0.5 ? '交接区' : macro.latest_sc_b20 >= 0.35 ? '维持区' : '偏弱',
     },
     {
       label: '全市场站上 MA20 宽度',
       value: `${(macro.latest_mkt_b20 * 100).toFixed(1)}%`,
       rule: `冰点12% / 收割60% · ρM3=+${data.meta.corr_m3_std.toFixed(2)}`,
-      ok: macro.latest_mkt_b20 <= 0.12 || macro.latest_mkt_b20 >= 0.6,
+      status: macro.latest_mkt_b20 <= 0.12 ? 'warn' : macro.latest_mkt_b20 >= 0.6 ? 'ok' : 'idle',
+      statusText: macro.latest_mkt_b20 <= 0.12 ? '冰点' : macro.latest_mkt_b20 >= 0.6 ? '过热' : '常态',
     },
   ];
 
-  const years = Object.keys(strat.yearly_ret_pct || {}).sort();
+  const actionBox = buildActionSummaryText(
+    strat.action.queued_sells.length,
+    strat.action.queued_buys.length,
+    strat.held_stocks.length,
+    strat.target_weights,
+  );
+  const heroTone =
+    strat.action.code.startsWith('ENTER_') || strat.action.code === 'ROTATE_P63_BASKET'
+      ? 'entry'
+      : strat.action.code === 'EXIT_P63_POSITIONS'
+        ? 'exit'
+        : 'default';
 
   return (
-    <div className="p63-board">
-      <section className={`card p63-hero p63-hero-${strat.action.code.toLowerCase()}`}>
-        <div className="p63-identity-strip">
-          <span className="p63-identity-pill">新总冠军 · Phase 63（P63_2）迟滞接力</span>
-          <span className="p63-corr-note">全 4 档 9/9 年全正 · 零调参权重 · 因果审计 20 特征全 0 差异</span>
-          <span className="p63-status-text">{macro.status_text}</span>
-        </div>
+    <div className="editorial-board" data-accent="p63">
+      <BoardHero
+        stateTone={heroTone}
+        kickerPill="Phase 63 · P63_2 迟滞接力"
+        kickerNote={`当前策略 ${stratPosYears.label} · ${allPosSummary} · 因果审计 20 特征 0 差异`}
+        kickerMeta={macro.status_text}
+        eyebrow={`纯沪深主板 8–70亿 · 等权3因子（真实OCF收益率 + 反量价追高 + 小盘）· ${maxSlots}槽 · 最少持有${strat.min_hold_days}日 · -${stopPctLabel}%熔断 · 发布日 ${releaseDate}`}
+        actionLabel={strat.action.label}
+        dailyReturn={stratReturns.d1}
+        actionDetail={strat.action.detail}
+        actionBoxTone={actionBox.tone}
+        actionBoxTitle={actionBox.title}
+        actionBoxBody={actionBox.body}
+        ledgerCells={[
+          {
+            label: frozenShort ? `冻结年化(至${frozenShort})` : '冻结期年化',
+            value: fmtSignedPct(strat.metrics.full.cagr_pct),
+            toneClass: strat.metrics.full.cagr_pct >= 0 ? 'up' : 'down',
+            sub: `2x滑点 ${fmtSignedPct(strat.metrics.full.slip_2x_cagr_pct, 1)}`,
+          },
+          {
+            label: frozenShort ? `冻结回撤(至${frozenShort})` : '冻结期回撤',
+            value: fmtSignedPct(strat.metrics.full.mdd_pct),
+            toneClass: 'down',
+            sub: `Calmar ${strat.metrics.full.calmar.toFixed(2)}`,
+          },
+          {
+            label: 'Sharpe',
+            value: strat.metrics.full.sharpe.toFixed(2),
+            sub: `PF ${strat.metrics.trades_full.profit_factor.toFixed(2)}`,
+          },
+          {
+            label: '胜率 / 盈亏比',
+            value: `${strat.metrics.trades_full.win_rate_pct.toFixed(1)}% / ${strat.metrics.trades_full.payoff_ratio.toFixed(2)}`,
+            sub: `累计 ${strat.trades_total_count} 笔`,
+          },
+        ]}
+        periodReturns={stratReturns}
+        latestNav={strat.latest_nav}
+      />
 
-        <div className="m3-hero-top">
-          <div>
-            <div className="eyebrow">
-              纯沪深主板 8–70亿 · 等权3因子（真实OCF收益率 + 反量价追高 + 小盘）· Schmitt迟滞宽度交接 · {maxSlots}槽 · 最少持有{strat.min_hold_days}日 · -18%熔断 · 发布日 {releaseDate}
-            </div>
-            <div className="m3-hero-heading-row">
-              <h2 className="m3-action-heading">{strat.action.label}</h2>
-              <span className={`m3-d1-badge tabular ${retTone(stratReturns.d1)}`}>
-                今日涨跌 {fmtRatioPct(stratReturns.d1, 2, true)}
-              </span>
-            </div>
-            <p className="m3-action-detail">{strat.action.detail}</p>
-            <div className="m3-hero-period-strip tabular">
-              <span>近1月 <strong className={retTone(stratReturns.m1)}>{fmtRatioPct(stratReturns.m1, 2, true)}</strong></span>
-              <span>近3月 <strong className={retTone(stratReturns.m3)}>{fmtRatioPct(stratReturns.m3, 2, true)}</strong></span>
-              <span>近1年 <strong className={retTone(stratReturns.y1)}>{fmtRatioPct(stratReturns.y1, 2, true)}</strong></span>
-              <span>成立以来 <strong className={retTone(stratReturns.all)}>{fmtRatioPct(stratReturns.all, 1, true)}</strong></span>
-              <span>净值 <strong>{strat.latest_nav.toFixed(4)}</strong></span>
-            </div>
-          </div>
+      <GateTelemetryStrip items={gateItems} />
 
-          <div className="p63-hero-summary tabular">
-            <div className="p63-sum-item">
-              <small>全周期年化</small>
-              <strong className={strat.metrics.full.cagr_pct >= 0 ? 'up' : 'down'}>
-                {fmtPct(strat.metrics.full.cagr_pct)}
-              </strong>
-            </div>
-            <div className="p63-sum-item">
-              <small>最大回撤</small>
-              <strong className="down">{fmtPct(strat.metrics.full.mdd_pct)}</strong>
-            </div>
-            <div className="p63-sum-item">
-              <small>Sharpe</small>
-              <strong>{strat.metrics.full.sharpe.toFixed(2)}</strong>
-            </div>
-            <div className="p63-sum-item">
-              <small>胜率 / 盈亏比</small>
-              <strong>
-                {strat.metrics.trades_full.win_rate_pct.toFixed(1)}% / {strat.metrics.trades_full.payoff_ratio.toFixed(2)}
-              </strong>
-            </div>
-          </div>
-        </div>
-
-        <div className="p63-gate-grid tabular">
-          {gateItems.map((g) => (
-            <div key={g.label} className={`p63-gate-card ${g.ok ? 'is-ok' : 'is-wait'}`}>
-              <div className="p63-gate-head">
-                <span className="p63-gate-dot">{g.ok ? '✓' : '○'}</span>
-                <span className="p63-gate-label">{g.label}</span>
-              </div>
-              <div className="p63-gate-val">{g.value}</div>
-              <div className="p63-gate-rule">{g.rule}</div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="card">
-        <div className="card-head">
-          <div>
-            <h3>切换资金档位（1万 / 5千 / 标准 4·8 槽）</h3>
-            <div className="card-desc">
-              <strong>P63_2</strong> 在 1万2槽、5千1槽、标准8槽、集中4槽全部实现 <strong>9/9 年全正</strong>，Ref 2023–2026 较线上大幅领先
-            </div>
-          </div>
-          <div className="segmented compact">
-            {groups.map((g) => (
-              <button
-                key={g.id}
-                type="button"
-                className={groupId === g.id ? 'active' : ''}
-                onClick={() => handleSelectGroup(g.id)}
-              >
-                {g.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="p63-variant-grid">
+      <SectionCard
+        title="切换资金档位与策略变体"
+        desc={`P63_2 零调参权重迟滞接力 · 年化/回撤KPI为冻结期统计（截至 ${data.meta.frozen_backtest_end}），净值与逐年收益已更新至 ${data.meta.latest_trade_date}`}
+        withRule
+      >
+        <TierSelector
+          groups={groups}
+          activeGroupId={groupId}
+          onSelectGroup={handleSelectGroup}
+          hint={`当前档位默认 ${activeGroup.max_slots} 槽 · 基准资金 ¥${activeGroup.default_capital.toLocaleString()}`}
+        />
+        <div className="variant-grid">
           {activeGroup.strategy_ids.map((sid) => {
             const s = data.strategies[sid];
             if (!s) return null;
-            const sr = getP63PeriodReturns(s);
-            const active = s.id === strat.id;
+            const sr = resolveBoardPeriodReturns(s.period_returns, s.curve, s.latest_daily_return);
             return (
-              <button
+              <VariantCard
                 key={sid}
-                type="button"
-                className={`p63-variant-card ${active ? 'active' : ''}`}
+                active={s.id === strat.id}
                 onClick={() => {
                   setStratId(sid);
                   setSelectedKlineKey('');
                   setViewMode(s.held_stocks.length > 0 || s.action.queued_buys.length > 0 ? 'live' : 'history');
                 }}
-              >
-                <div className="p63-variant-top">
-                  <strong>{s.title}</strong>
-                  <span className="p63-variant-badge">{s.badge}</span>
-                </div>
-                <div className="p63-variant-metrics tabular">
-                  <span>年化 <strong className="up">{fmtPct(s.metrics.full.cagr_pct)}</strong></span>
-                  <span>回撤 <strong className="down">{fmtPct(s.metrics.full.mdd_pct)}</strong></span>
-                  <span>PF <strong>{s.metrics.trades_full.profit_factor.toFixed(2)}</strong></span>
-                  <span>日 <strong className={retTone(sr.d1)}>{fmtRatioPct(sr.d1, 2, true)}</strong></span>
-                </div>
-                <div className="p63-variant-sub tabular">
-                  Ref {fmtPct(s.metrics.ref.cagr_pct, 1)} · 胜率 {s.metrics.trades_full.win_rate_pct.toFixed(1)}% · 笔数 {s.trades_total_count} · 2x滑点 {fmtPct(s.metrics.full.slip_2x_cagr_pct, 1)}
-                </div>
-              </button>
+                title={s.title}
+                badge={s.badge}
+                dailyReturn={sr.d1}
+                cagrPct={s.metrics.full.cagr_pct}
+                mddPct={s.metrics.full.mdd_pct}
+                pf={s.metrics.trades_full.profit_factor}
+                sharpeOrNavLabel="最新净值"
+                sharpeOrNavValue={s.latest_nav.toFixed(4)}
+                periods={sr}
+                foot={`Ref ${fmtSignedPct(s.metrics.ref.cagr_pct, 1)} · 胜率 ${s.metrics.trades_full.win_rate_pct.toFixed(1)}% · ${s.trades_total_count} 笔 · 2x滑点 ${fmtSignedPct(s.metrics.full.slip_2x_cagr_pct, 1)}`}
+              />
             );
           })}
         </div>
-      </section>
+      </SectionCard>
 
-      <section className="card">
-        <div className="card-head">
-          <div>
-            <h3>区间累计收益曲线与基准对照</h3>
-            <div className="card-desc">
-              起点归零（0.00%）· 悬停或点击曲线任意位置锁定查看当日涨跌与累计收益
-            </div>
-          </div>
-          <div className="segmented compact">
-            {RANGE_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                className={rangeKey === opt.id ? 'active' : ''}
-                onClick={() => setRangeKey(opt.id)}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
+      <SectionCard
+        title="区间累计收益曲线与基准对照"
+        desc="起点归零（0.00%）· 悬停或点击曲线任意位置锁定查看当日涨跌与累计收益"
+        withRule
+        controls={<RangeSelector rangeKey={rangeKey} onChange={setRangeKey} />}
+      >
         <InteractiveEquityChart
           title={strat.title}
           curve={strat.curve}
@@ -544,8 +520,10 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
 
         {macroChartData && (
           <div style={{ marginTop: 18 }}>
-            <div className="card-desc" style={{ marginBottom: 6 }}>
-              近 120 交易日小盘宽度（青绿实线）与全市场宽度（灰虚线）：<strong>≥50% 交接开启 · ≥35% 迟滞维持</strong> ｜ <strong>全市场≤12% 冰点接力</strong>（淡青底为财报黑窗）
+            <div className="board-legend-row" style={{ marginBottom: 8 }}>
+              <span className="card-desc">
+                近 120 交易日小盘宽度（青绿实线）与全市场宽度（灰虚线）：<strong>≥50% 交接开启 · ≥35% 迟滞维持</strong> ｜ <strong>全市场≤12% 冰点接力</strong>（淡青底为财报黑窗）
+              </span>
             </div>
             <div className="svg-wrap" onPointerLeave={() => setBreadthHoverIdx(null)}>
               <svg
@@ -578,7 +556,7 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
                   y={macroChartData.yAt(0.12)}
                   width={macroChartData.pw}
                   height={macroChartData.yAt(0) - macroChartData.yAt(0.12)}
-                  fill="rgba(184, 58, 45, 0.06)"
+                  fill="rgba(185, 56, 44, 0.06)"
                 />
                 {[0, 0.12, 0.35, 0.5, 0.6, 1].map((v) => (
                   <g key={v}>
@@ -587,10 +565,10 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
                       x2={macroChartData.w - macroChartData.padR}
                       y1={macroChartData.yAt(v)}
                       y2={macroChartData.yAt(v)}
-                      stroke={v === 0.35 ? '#1F6A6E' : v === 0.5 ? '#9A5B1F' : v === 0.12 ? '#B83A2D' : 'rgba(0,0,0,0.07)'}
+                      stroke={v === 0.35 ? '#1F6A6E' : v === 0.5 ? '#9A5E18' : v === 0.12 ? '#B9382C' : 'rgba(20,20,19,0.07)'}
                       strokeDasharray={v === 0.12 || v === 0.35 || v === 0.5 ? '4,3' : '2,4'}
                     />
-                    <text x={macroChartData.padL - 6} y={macroChartData.yAt(v) + 4} textAnchor="end" fontSize="10" fill="#767063">
+                    <text x={macroChartData.padL - 6} y={macroChartData.yAt(v) + 4} textAnchor="end" fontSize="10" fill="#86847C">
                       {Math.round(v * 100)}%
                     </text>
                   </g>
@@ -613,18 +591,18 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
                       cy={macroChartData.yAt(macroChartData.hist[breadthHoverIdx][1] ?? 0)}
                       r="4"
                       fill="#1F6A6E"
-                      stroke="#FCFBF8"
+                      stroke="#FFFFFF"
                       strokeWidth="1.5"
                     />
                   </g>
                 )}
-                <text x={macroChartData.padL} y={macroChartData.h - 6} fontSize="10" fill="#767063">
+                <text x={macroChartData.padL} y={macroChartData.h - 6} fontSize="10" fill="#86847C">
                   {macroChartData.hist[0][0]}
                 </text>
-                <text x={macroChartData.w - macroChartData.padR} y={macroChartData.h - 6} textAnchor="end" fontSize="10" fill="#767063">
+                <text x={macroChartData.w - macroChartData.padR} y={macroChartData.h - 6} textAnchor="end" fontSize="10" fill="#86847C">
                   {macroChartData.hist[macroChartData.hist.length - 1][0]}
                 </text>
-                <rect x={0} y={0} width={macroChartData.w} height={macroChartData.h} fill="transparent" style={{ cursor: 'crosshair' }} />
+                <rect x={0} y={0} width={macroChartData.w} height={macroChartData.h} fill="transparent" />
               </svg>
               {activeBreadth && (
                 <div className={`chart-tooltip tabular ${breadthHoverIdx !== null && breadthHoverIdx > macroChartData.hist.length * 0.55 ? 'dock-left' : ''}`}>
@@ -639,86 +617,47 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
                   </div>
                   <div className="chart-tooltip-row">
                     <span>Schmitt-BH / 冰点</span>
-                    <strong>{activeBreadth[6] ? '开' : '关'} / {activeBreadth[8] ? '触发' : '待机'}{activeBreadth[7] ? ' (黑窗)' : ''}</strong>
+                    <strong>
+                      {activeBreadth[6] ? '开' : '关'} / {activeBreadth[8] ? '触发' : '待机'}
+                      {activeBreadth[7] ? ' (黑窗)' : ''}
+                    </strong>
                   </div>
                 </div>
               )}
             </div>
           </div>
         )}
-      </section>
+      </SectionCard>
 
       <div className="p48-two-col">
-        <section className="card">
-          <div className="card-head">
-            <div>
-              <h3>资金下单参考（整手 100 股）</h3>
-              <div className="card-desc">输入你的实际资金，生成当前信号对应的整手买卖清单</div>
-            </div>
-            <button type="button" className="btn-ghost" onClick={handleCopy}>
-              {copied ? '已复制 ✓' : '复制清单'}
-            </button>
-          </div>
-          <div className="p48-cap-row">
-            <label htmlFor="p63-cap-input">总资金（元）</label>
-            <input
-              id="p63-cap-input"
-              type="number"
-              min={1000}
-              step={1000}
-              value={capitalInput}
-              onChange={(e) => setCapitalInput(e.target.value)}
-              className="planner-input tabular"
-            />
-          </div>
-          <ul className="p48-plan-list tabular">
-            {orderPlanLines.map((line, i) => (
-              <li key={i}>{line}</li>
-            ))}
-          </ul>
-        </section>
+        <OrderTicketsCard
+          inputId="p63-cap-input"
+          capitalInput={capitalInput}
+          step={activeGroup.id === 'standard' ? 10000 : 1000}
+          onCapitalChange={setCapitalInput}
+          tickets={orderTickets}
+          copied={copied}
+          onCopy={handleCopy}
+        />
 
-        <section className="card">
-          <div className="card-head">
-            <div>
-              <h3>分段指标与逐年收益</h3>
-              <div className="card-desc">Dev 2018–2022 ｜ Ref 2023–2026（零调参参考期）｜ 9 年全周期</div>
-            </div>
-          </div>
-          <div className="p48-seg-grid tabular">
-            <div className="regime-card">
-              <small>Dev 2018–2022</small>
-              <strong>{fmtPct(strat.metrics.dev.cagr_pct)}</strong>
-              <p>MDD {fmtPct(strat.metrics.dev.mdd_pct)} · PF {strat.metrics.trades_dev.profit_factor.toFixed(2)}</p>
-            </div>
-            <div className="regime-card">
-              <small>Ref 2023–2026</small>
-              <strong>{fmtPct(strat.metrics.ref.cagr_pct)}</strong>
-              <p>MDD {fmtPct(strat.metrics.ref.mdd_pct)} · PF {strat.metrics.trades_ref.profit_factor.toFixed(2)}</p>
-            </div>
-          </div>
-          <div className="p48-year-strip tabular">
-            {years.map((yr) => {
-              const v = strat.yearly_ret_pct[yr];
-              return (
-                <div key={yr} className="p48-year-cell">
-                  <small>{yr}</small>
-                  <strong className={v >= 0 ? 'up' : 'down'}>{fmtPct(v, 1)}</strong>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+        <SegmentAndYearsCard
+          devCagrPct={strat.metrics.dev.cagr_pct}
+          devMddPct={strat.metrics.dev.mdd_pct}
+          devExtra={`PF ${strat.metrics.trades_dev.profit_factor.toFixed(2)} · 胜率 ${strat.metrics.trades_dev.win_rate_pct.toFixed(1)}%`}
+          refCagrPct={strat.metrics.ref.cagr_pct}
+          refMddPct={strat.metrics.ref.mdd_pct}
+          refExtra={`PF ${strat.metrics.trades_ref.profit_factor.toFixed(2)} · 胜率 ${strat.metrics.trades_ref.win_rate_pct.toFixed(1)}%`}
+          yearlyRetPct={strat.yearly_ret_pct}
+        />
       </div>
 
-      <section className="card">
-        <div className="card-head">
-          <div>
-            <h3>个股 K 线图与买卖点回放</h3>
-            <div className="card-desc">点击任意持仓、明日候选或历史交易行，查看 K 线、MA20、成交量与 B/S 买卖点</div>
-          </div>
+      <SectionCard
+        title="个股 K 线图与买卖点回放"
+        desc="点击任意持仓、明日候选或历史交易行，查看 K 线、MA20、成交量与 B/S 买卖点"
+        withRule
+        controls={
           <div className="m3-explorer-controls">
-            <div className="segmented compact">
+            <div className="tier-segment">
               <button
                 type="button"
                 className={viewMode === 'live' ? 'active' : ''}
@@ -737,25 +676,25 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
                   setSelectedKlineKey('');
                 }}
               >
-                历史交易 (近 {strat.trades.length} 笔 / 共 {strat.trades_total_count} 笔)
+                历史交易 (近 {strat.trades.length} / 共 {strat.trades_total_count})
               </button>
             </div>
           </div>
-        </div>
-
+        }
+      >
         {activeMarker && (
           <StockKlineChart
             bars={klines?.[activeKlineKey] || []}
             marker={activeMarker}
-            stopPctLabel={18}
+            stopPctLabel={stopPctLabel}
           />
         )}
 
         <div className="table-scroll-hint">← 左右滑动查看完整表格 →</div>
-        <div className="table-wrap">
+        <div className="table-scroll-wrap">
           {viewMode === 'live' ? (
             strat.held_stocks.length === 0 && strat.action.queued_buys.length === 0 ? (
-              <div className="m3-empty-kline">
+              <div className="board-empty-state">
                 当前无持仓个股与待买信号，策略处于空窗防守。切换「历史交易」可回看最近 {strat.trades.length} 笔个股 K 线买卖点。
               </div>
             ) : (
@@ -781,20 +720,22 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
                         className={activeKlineKey === kk ? 'm3-row-selected' : ''}
                         onClick={() => setSelectedKlineKey(kk)}
                       >
-                        <td><span className={`p63-leg-tag ${q.sleeve === 'PANIC' ? 'panic' : 'buy'}`}>{q.sleeve === 'PANIC' ? '冰点买入' : '趋势买入'}</span></td>
-                        <td><strong>{q.name}</strong> <span className="muted">{q.symbol.slice(3)}</span></td>
+                        <td>
+                          <span className={`leg-tag ${q.sleeve === 'PANIC' ? 'is-panic' : 'is-buy'}`}>
+                            {q.sleeve === 'PANIC' ? '冰点买入' : '趋势买入'}
+                          </span>
+                        </td>
+                        <td>
+                          <strong>{q.name}</strong> <span className="muted">{q.symbol.slice(3)}</span>
+                        </td>
                         <td>{q.signal_date}</td>
                         <td>昨收 ¥{q.close.toFixed(2)}</td>
                         <td>{q.pv_corr.toFixed(2)}</td>
                         <td>—</td>
                         <td>—</td>
                         <td>
-                          次日开盘整手买入
-                          {data.stock_guardrails?.[q.symbol]?.has_risk && (
-                            <span style={{ marginLeft: 6, fontSize: 11, color: '#A33A29' }}>
-                              {AUCTION_FLAG_ZH[data.stock_guardrails[q.symbol].risk_flags[0]] || '风险公告'}
-                            </span>
-                          )}
+                          <span>次日开盘整手买入</span>
+                          <GuardrailBadges guardrail={data.stock_guardrails?.[q.symbol]} compact />
                         </td>
                       </tr>
                     );
@@ -805,21 +746,32 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
                       className={activeKlineKey === h.kline_key ? 'm3-row-selected' : ''}
                       onClick={() => setSelectedKlineKey(h.kline_key)}
                     >
-                      <td><span className={`p63-leg-tag ${h.sleeve === 'PANIC' ? 'panic' : 'hold'}`}>{h.sleeve === 'PANIC' ? '冰点持仓' : '迟滞持仓'}</span></td>
-                      <td><strong>{h.name}</strong> <span className="muted">{h.symbol.slice(3)}</span></td>
+                      <td>
+                        <span className={`leg-tag ${h.sleeve === 'PANIC' ? 'is-panic' : 'is-hold'}`}>
+                          {h.sleeve === 'PANIC' ? '冰点持仓' : '迟滞持仓'}
+                        </span>
+                      </td>
+                      <td>
+                        <strong>{h.name}</strong> <span className="muted">{h.symbol.slice(3)}</span>
+                      </td>
                       <td>{h.entry_date}</td>
-                      <td>¥{h.entry_px.toFixed(2)} → ¥{h.current_px.toFixed(2)}</td>
+                      <td>
+                        ¥{h.entry_px.toFixed(2)} → ¥{h.current_px.toFixed(2)}
+                      </td>
                       <td>{h.entry_pv_corr.toFixed(2)}</td>
                       <td>{h.hold_days}天</td>
                       <td className={h.unrealized_ret_pct >= 0 ? 'up' : 'down'}>
-                        <strong>{fmtPct(h.unrealized_ret_pct)}</strong>
+                        <strong>{fmtSignedPct(h.unrealized_ret_pct)}</strong>
                       </td>
                       <td>
-                        {h.queued_sell_reason
-                          ? `明日卖出(${REASON_SHORT[h.queued_sell_reason] || h.queued_sell_reason})`
-                          : h.sleeve === 'PANIC'
-                            ? '冰点待宽度60%收割'
-                            : '迟滞持有'}
+                        <span>
+                          {h.queued_sell_reason
+                            ? `明日卖出(${REASON_SHORT[h.queued_sell_reason] || h.queued_sell_reason})`
+                            : h.sleeve === 'PANIC'
+                              ? '冰点待宽度60%收割'
+                              : '迟滞持有'}
+                        </span>
+                        <GuardrailBadges guardrail={data.stock_guardrails?.[h.symbol]} compact />
                       </td>
                     </tr>
                   ))}
@@ -846,13 +798,17 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
                     className={activeKlineKey === t.kline_key ? 'm3-row-selected' : ''}
                     onClick={() => setSelectedKlineKey(t.kline_key)}
                   >
-                    <td><strong>{t.name}</strong> <span className="muted">{t.symbol.slice(3)}</span></td>
+                    <td>
+                      <strong>{t.name}</strong> <span className="muted">{t.symbol.slice(3)}</span>
+                    </td>
                     <td>{t.entry_date}</td>
                     <td>{t.exit_date}</td>
-                    <td>¥{t.entry_px.toFixed(2)} → ¥{t.exit_px.toFixed(2)}</td>
+                    <td>
+                      ¥{t.entry_px.toFixed(2)} → ¥{t.exit_px.toFixed(2)}
+                    </td>
                     <td>{t.hold_days}天</td>
                     <td className={t.net_ret_pct >= 0 ? 'up' : 'down'}>
-                      <strong>{fmtPct(t.net_ret_pct)}</strong>
+                      <strong>{fmtSignedPct(t.net_ret_pct)}</strong>
                     </td>
                     <td>{REASON_SHORT[t.reason] || t.reason}</td>
                   </tr>
@@ -861,7 +817,7 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
             </table>
           )}
         </div>
-      </section>
+      </SectionCard>
     </div>
   );
 }

@@ -118,7 +118,7 @@ ALL_SIM_STRATS: tuple[str, ...] = ALL_DISPLAY_STRATS + ("P63_2_STD4_CASH",)
 STRATEGY_GROUPS: list[dict[str, Any]] = [
     {
         "id": "small_10k",
-        "label": "1万 · 2只（9年全正冠军）",
+        "label": "1万 · 2只（旗舰）",
         "short_label": "1万 2只",
         "default_strategy_id": "P63_2_10K_CB70_G30",
         "default_capital": 10000,
@@ -127,7 +127,7 @@ STRATEGY_GROUPS: list[dict[str, Any]] = [
     },
     {
         "id": "small_5k",
-        "label": "5千 · 1只（Ref +39.3%冠军）",
+        "label": "5千 · 1只（高弹性）",
         "short_label": "5千 1只",
         "default_strategy_id": "P63_2_5K_CB70_G30",
         "default_capital": 5000,
@@ -171,14 +171,14 @@ STRATEGY_TITLES: dict[str, str] = {
 }
 
 STRATEGY_BADGES: dict[str, str] = {
-    "P63_2_10K_CB70_G30": "新旗舰 · 9/9全正 · Ref +31.8%",
+    "P63_2_10K_CB70_G30": "新旗舰 · 1万2槽",
     "P63_2_10K_CB50_G25_N25": "全球配置 · 含25%纳指",
     "P63_2_10K_CASH": "1万纯股 · 零溢价基准",
-    "P63_2_5K_CB70_G30": "5千冠军 · 9/9全正 · Ref +39.3%",
+    "P63_2_5K_CB70_G30": "5千旗舰 · 1槽",
     "P63_2_5K_CB50_G25_N25": "全球配置 · 含25%纳指",
     "P63_2_5K_CASH": "5千纯股 · 零溢价基准",
-    "P63_2_STD8_B70_G30": "标准旗舰 · 9/9全正 · Ref +24.6%",
-    "P63_2_STD4_B70_G30": "集中4槽 · Full +39%+",
+    "P63_2_STD8_B70_G30": "标准旗舰 · 8槽",
+    "P63_2_STD4_B70_G30": "集中4槽 · 高弹性",
     "P63_2_STD8_CASH": "标准纯股 · 零溢价基准",
 }
 
@@ -354,10 +354,17 @@ def _step_forward_day(
                 new_held.append(pos)
                 continue
             px_sell = op_px * (1.0 - SLIP)
+            entry_fac = float(pos.get("entry_fac") or 1.0)
+            fac = (
+                float(last_bar.at[sym, "adjust_factor"])
+                if "adjust_factor" in last_bar.columns and pd.notna(last_bar.at[sym, "adjust_factor"])
+                else entry_fac
+            )
+            ratio = (fac / entry_fac) if entry_fac > 0 else 1.0
             q = int(pos["shares"])
             notional = q * px_sell
             fee = a_share_fee_custom(notional, day_obj, is_sell=True, min_comm=min_comm)
-            proceeds = notional - fee
+            proceeds = notional * ratio - fee
             cash += proceeds
             cost = float(pos["cost"])
             net_pnl = float(pos.get("received", 0.0)) + proceeds - cost
@@ -374,7 +381,7 @@ def _step_forward_day(
                     "entry_date": pos["entry_date"],
                     "exit_date": day_str,
                     "entry_px": round(float(pos["entry_px"]), 3),
-                    "exit_px": round(px_sell, 3),
+                    "exit_px": round(px_sell * ratio, 3),
                     "hold_days": int(pos["hold_days"]),
                     "net_ret_pct": round(net_ret * 100.0, 2),
                     "net_pnl": round(net_pnl, 2),
@@ -496,7 +503,14 @@ def _step_forward_day(
             if sym in last_bar.index and str(last_bar.at[sym, "trade_date"]) == day_str:
                 cl = float(last_bar.at[sym, "close"])
                 if cl > 0:
-                    pos["current_px"] = round(cl, 4)
+                    entry_fac = float(pos.get("entry_fac") or 1.0)
+                    fac = (
+                        float(last_bar.at[sym, "adjust_factor"])
+                        if "adjust_factor" in last_bar.columns and pd.notna(last_bar.at[sym, "adjust_factor"])
+                        else entry_fac
+                    )
+                    ratio = (fac / entry_fac) if entry_fac > 0 else 1.0
+                    pos["current_px"] = round(cl * ratio, 4)
             pos["hold_days"] = int(pos["hold_days"]) + 1
             mv_eq += int(pos["shares"]) * float(pos["current_px"])
 
@@ -552,7 +566,7 @@ def _step_forward_day(
                 rk = rank_map_ocf.get(sym)
                 if rk is None or rk >= eff_hold:
                     next_sells[sym] = "RANK_ROTATE"
-            surv = [pos for pos in held if str(pos["symbol"]) not in next_sells]
+            surv = [pos for pos in held if str(pos["symbol"]) not in next_sells and not pos.get("queued_sell_reason")]
             free = max_slots - len(surv)
             if free > 0 and ranked_ocf:
                 b_slot = nav / float(max_slots)
@@ -584,7 +598,7 @@ def _step_forward_day(
             for pos in held:
                 if str(pos.get("sleeve")) == "TREND":
                     next_sells.setdefault(str(pos["symbol"]), "REGIME_EXIT")
-            surv = [pos for pos in held if str(pos["symbol"]) not in next_sells]
+            surv = [pos for pos in held if str(pos["symbol"]) not in next_sells and not pos.get("queued_sell_reason")]
             if not surv and panic_trig and ranked_panic:
                 b_slot = nav / float(max_slots)
                 for cand in ranked_panic:
@@ -623,7 +637,9 @@ def _step_forward_day(
                         next_etf = dict(w_tgt)
 
         for pos in held:
-            pos["queued_sell_reason"] = next_sells.get(str(pos["symbol"]))
+            sym = str(pos["symbol"])
+            if not pos.get("queued_sell_reason"):
+                pos["queued_sell_reason"] = next_sells.get(sym)
 
         st["cash"] = round(cash, 4)
         st["held"] = held
@@ -866,6 +882,27 @@ def main() -> None:
     state = json.loads(state_path.read_text(encoding="utf-8"))
     hist_klines = json.loads(hist_kl_path.read_text(encoding="utf-8"))
 
+    for _vid_st in (state.get("strategies") or {}).values():
+        if isinstance(_vid_st.get("etf_held"), dict) and _vid_st["etf_held"]:
+            _norm_eh: dict[str, dict[str, Any]] = {}
+            for _k, _v in _vid_st["etf_held"].items():
+                _nk = str(_k).strip()
+                if not _nk.startswith("USHJ"):
+                    _nk = f"USHJ{_nk[-6:]}"
+                if _nk not in _norm_eh:
+                    _norm_eh[_nk] = _v
+                else:
+                    print(
+                        f"[update_p63] WARN: duplicate ETF key {_k} collides with {_nk} in state load; keeping {_nk}",
+                        flush=True,
+                    )
+            _vid_st["etf_held"] = _norm_eh
+        if isinstance(_vid_st.get("queued_etf_target"), dict) and _vid_st["queued_etf_target"]:
+            _vid_st["queued_etf_target"] = {
+                (str(_k).strip() if str(_k).strip().startswith("USHJ") else f"USHJ{str(_k).strip()[-6:]}"): _v
+                for _k, _v in _vid_st["queued_etf_target"].items()
+            }
+
     name_map = dict(zip(fund_df["symbol"].astype(str), fund_df["name"].astype(str), strict=False))
     all_bar_dates = sorted(bars_df["trade_date"].unique())
     latest_date_str = max(all_bar_dates).isoformat()
@@ -877,7 +914,9 @@ def main() -> None:
     small_anchor_dt = str(state["as_of_date"])
     for vid in SMALL_10K_STRATS + SMALL_5K_STRATS:
         for s, info in (state["strategies"][vid].get("etf_held") or {}).items():
-            small_anchor_marks[s] = float(info["last_mark"])
+            ns = str(s).strip()
+            ns = ns if ns.startswith("USHJ") else f"USHJ{ns[-6:]}"
+            small_anchor_marks[ns] = float(info["last_mark"])
         small_anchor_dt = min(small_anchor_dt, str(state["strategies"][vid]["as_of_date"]))
     etf_aligned_small = _align_etf_prices(raw_etf, small_anchor_marks, small_anchor_dt)
 
@@ -885,7 +924,9 @@ def main() -> None:
     std_anchor_dt = str(state["as_of_date"])
     for vid in STD_STRATS + ("P63_2_STD4_CASH",):
         for s, info in (state["strategies"][vid].get("etf_held") or {}).items():
-            std_anchor_marks[s] = float(info["last_mark"])
+            ns = str(s).strip()
+            ns = ns if ns.startswith("USHJ") else f"USHJ{ns[-6:]}"
+            std_anchor_marks[ns] = float(info["last_mark"])
         std_anchor_dt = min(std_anchor_dt, str(state["strategies"][vid]["as_of_date"]))
     etf_aligned_std = _align_etf_prices(raw_etf, std_anchor_marks, std_anchor_dt)
 
@@ -1058,12 +1099,23 @@ def main() -> None:
                 }
             )
 
+        yr_vals = list(yearly_rets.values())
+        pos_yrs = sum(1 for v in yr_vals if v > 0)
+        tot_yrs = len(yr_vals)
+        yr_tag = f"{pos_yrs}/{tot_yrs}全正" if tot_yrs > 0 and pos_yrs == tot_yrs else f"{pos_yrs}/{tot_yrs}正"
+        ref_cagr = (h_s.get("metrics") or {}).get("ref", {}).get("cagr_pct")
+        badge_parts = [STRATEGY_BADGES[vid]]
+        if tot_yrs > 0:
+            badge_parts.append(yr_tag)
+        if ref_cagr is not None:
+            badge_parts.append(f"冻结Ref {float(ref_cagr):+.1f}%")
+
         strategies_view[vid] = {
             "id": vid,
             "group": cfg["group"],
             "is_relay": True,
             "title": STRATEGY_TITLES[vid],
-            "badge": STRATEGY_BADGES[vid],
+            "badge": " · ".join(badge_parts),
             "description": h_s["description"],
             "benchmark_id": h_s["benchmark_id"],
             "cash_baseline_id": cfg["cash_baseline_id"],
@@ -1074,7 +1126,7 @@ def main() -> None:
             "hold_rank": cfg["hold_rank"],
             "min_hold_days": P63_MIN_HOLD,
             "min_commission": cfg["min_commission"],
-            "catastrophic_stop_pct": P63_STOP_PCT * 100.0,
+            "catastrophic_stop_pct": P63_STOP_PCT,
             "gate_open": l_sch or l_panic,
             "latest_nav": merged_curve[-1][1],
             "latest_daily_return": period_rets["d1"],

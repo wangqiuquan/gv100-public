@@ -40,6 +40,7 @@ jobs:
       - name: Run 9:25 auction & notice guardrail check
         env:
           HITHINK_FINANCE_API_KEY: ${{ secrets.HITHINK_FINANCE_API_KEY }}
+          M3_NOTIFY_MODE: ${{ vars.M3_NOTIFY_MODE || 'daily' }}
           OPENCLAW_WEBHOOK_URL: ${{ secrets.OPENCLAW_WEBHOOK_URL }}
           OPENCLAW_WEBHOOK_TOKEN: ${{ secrets.OPENCLAW_WEBHOOK_TOKEN }}
           SERVERCHAN_SENDKEY: ${{ secrets.SERVERCHAN_SENDKEY }}
@@ -51,6 +52,7 @@ jobs:
           FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
           FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
           FEISHU_RECEIVE_ID: ${{ secrets.FEISHU_RECEIVE_ID }}
+          FEISHU_RECEIVE_ID_TYPE: ${{ secrets.FEISHU_RECEIVE_ID_TYPE }}
         run: |
           ARGS=""
           if [ "${{ github.event.inputs.force }}" = "true" ]; then
@@ -60,7 +62,8 @@ jobs:
 
       - name: Commit auction notify state if changed
         run: |
-          if [ ! -f data/m3/m3_auction_notify_state.json ] || git diff --quiet data/m3/m3_auction_notify_state.json; then
+          if [ ! -f data/m3/m3_auction_notify_state.json ] || [ -z "$(git status --porcelain -- data/m3/m3_auction_notify_state.json)" ]; then
+            echo "Auction notify state unchanged; nothing to commit."
             exit 0
           fi
           git config user.name "github-actions[bot]"
@@ -68,5 +71,9 @@ jobs:
           git add data/m3/m3_auction_notify_state.json
           DATE_STR=$(TZ=Asia/Shanghai date +%Y-%m-%d)
           git commit -m "chore: update m3 auction notify state (${DATE_STR}) [skip ci]"
-          git pull --rebase origin main || true
+          if ! git pull --rebase origin main; then
+            git rebase --abort || true
+            echo "::error::Failed to rebase auction notify state commit onto origin/main"
+            exit 1
+          fi
           git push
