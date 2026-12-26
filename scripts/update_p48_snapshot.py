@@ -40,6 +40,8 @@ from update_m3_snapshot import (
     SLIP,
     _align_etf_prices,
     _archive_closed_trade_klines,
+    _bar_is_limit_move,
+    _bar_turnover,
     _build_live_klines,
     _build_stock_guardrails,
     _compute_period_returns,
@@ -549,13 +551,16 @@ def _step_forward_day(
         for pos in held:
             sym = pos["symbol"]
             if sym in sell_map and sym in last_bar.index and float(last_bar.at[sym, "volume"]) > 0 and pos["entry_date"] < day_str:
+                if _bar_is_limit_move(last_bar, prev_bar, sym, direction="down"):
+                    still_held.append(pos)
+                    continue
                 op_px = float(last_bar.at[sym, "open"])
                 px = op_px * (1.0 - SLIP)
                 fac = float(last_bar.at[sym, "adjust_factor"])
                 ratio = fac / pos["entry_fac"] if pos["entry_fac"] > 0 else 1.0
-                notional = pos["shares_left"] * px
-                fee = a_share_fee_custom(notional, day_obj, is_sell=True, min_comm=min_comm)
-                proceeds = notional * ratio - fee
+                gross_notional = pos["shares_left"] * px * ratio
+                fee = a_share_fee_custom(gross_notional, day_obj, is_sell=True, min_comm=min_comm)
+                proceeds = gross_notional - fee
                 cash += proceeds
                 net_pnl = pos["received"] + proceeds - pos["cost"]
                 net_ret = net_pnl / pos["cost"] if pos["cost"] > 0 else 0.0
@@ -662,11 +667,17 @@ def _step_forward_day(
                 continue
             if sym not in last_bar.index or float(last_bar.at[sym, "volume"]) <= 0:
                 continue
+            if _bar_is_limit_move(last_bar, prev_bar, sym, direction="up"):
+                continue
             op_px = float(last_bar.at[sym, "open"])
             px = op_px * (1.0 + SLIP)
             if px <= 0:
                 continue
-            want = 100 * floor(float(qb["budget"]) / (100.0 * px))
+            use_budget = min(float(qb["budget"]), cash)
+            bar_to = _bar_turnover(last_bar, sym)
+            if bar_to > 0.0:
+                use_budget = min(use_budget, 0.05 * bar_to)
+            want = 100 * floor(use_budget / (100.0 * px))
             q = want
             while q > 0 and (q * px + a_share_fee_custom(q * px, day_obj, is_sell=False, min_comm=min_comm)) > cash:
                 q -= 100

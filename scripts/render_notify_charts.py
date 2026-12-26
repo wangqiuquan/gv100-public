@@ -1837,8 +1837,22 @@ def render_p48_daily_card(snapshot: dict[str, Any], out_path: Path = P48_CARD_PA
     return out_path
 
 
+def _pos_year_tag(sdata: dict[str, Any] | None, *, full_word: bool = True) -> str:
+    yrs = (sdata or {}).get("yearly_ret_pct") or {}
+    if not isinstance(yrs, dict) or not yrs:
+        return ""
+    vals = [v for v in yrs.values() if isinstance(v, (int, float))]
+    if not vals:
+        return ""
+    pos = sum(1 for v in vals if v > 0)
+    tot = len(vals)
+    if full_word:
+        return f"{pos}/{tot}年全正" if pos == tot else f"{pos}/{tot}年正"
+    return f"{pos}/{tot}全正" if pos == tot else f"{pos}/{tot}正"
+
+
 P59_SHORT_LABELS: dict[str, str] = {
-    "P59_3_10K_CB70_G30": "P59_3 1万2槽 · 9年全正",
+    "P59_3_10K_CB70_G30": "P59_3 1万2槽 · 平滑MA5/10",
     "P59_1_10K_CB70_G30": "P59_1 1万2槽 · 70城30金",
     "P59_1_10K_CASH": "P59_1 1万2槽 · 纯现金",
     "P59_1_5K_CB70_G30": "P59_1 5千1槽 · 70城30金",
@@ -2070,13 +2084,13 @@ def render_p59_daily_card(snapshot: dict[str, Any], out_path: Path = P59_CARD_PA
 
 
 P61_SHORT_LABELS: dict[str, str] = {
-    "P61_1_10K_CB70_G30": "P61_1 1万2槽 · 9年全正",
+    "P61_1_10K_CB70_G30": "P61_1 1万2槽 · OCF接力",
     "P61_2_10K_CB70_G30": "P61_2 1万2槽 · 纯非M3",
     "P61_1_10K_CASH": "P61_1 1万2槽 · 纯现金",
-    "P61_1_5K_CB70_G30": "P61_1 5千1槽 · 9年全正",
+    "P61_1_5K_CB70_G30": "P61_1 5千1槽 · OCF接力",
     "P61_1_5K_CB50_G25_N25": "P61_1 5千1槽 · 50/25/25",
     "P61_1_5K_CASH": "P61_1 5千1槽 · 纯现金",
-    "P61_3_STD_B70_G30": "P61_3 标准8槽 · SUE全正",
+    "P61_3_STD_B70_G30": "P61_3 标准8槽 · SUE",
     "P61_1_STD_B70_G30": "P61_1 标准8槽 · OCF接力",
     "P61_1_STD_CASH": "P61_1 标准8槽 · 纯现金",
 }
@@ -2175,7 +2189,11 @@ def render_p61_daily_card(snapshot: dict[str, Any], out_path: Path = P61_CARD_PA
         h_mast,
         kicker="OCF-YIELD / SUE + M3 RELAY  ·  PHASE 61",
         title="现金流接力策略简报",
-        subtitle="1万2槽 / 5千1槽 / 标准SUE 均9/9年全正 · 零调参权重",
+        subtitle=(
+            f"1万 {_pos_year_tag(strategies.get('P61_1_10K_CB70_G30'), full_word=False)}"
+            f" · 5千 {_pos_year_tag(strategies.get('P61_1_5K_CB70_G30'), full_word=False)}"
+            f" · 标8SUE {_pos_year_tag(strategies.get('P61_3_STD_B70_G30'), full_word=False)} · 零调参"
+        ),
         date_str=latest_date,
         badge_text=badge_text,
         badge_bg=badge_bg,
@@ -2253,7 +2271,7 @@ def render_p61_daily_card(snapshot: dict[str, Any], out_path: Path = P61_CARD_PA
 
     ax_t = _make_card_ax(fig, total_h, y_ledger, h_ledger)
     ax_t.text(0.22, h_ledger - 0.25, "三、9 套 P61 策略净值与收益总览", fontproperties=_fp(serif=True, size=11.0, weight="bold"), color=TEXT_DARK, va="center")
-    ax_t.text(card_w - 0.22, h_ledger - 0.25, "◆ 为各档 9/9 全正旗舰", fontproperties=_fp(size=7.5, weight="bold"), color=BURGUNDY, va="center", ha="right")
+    ax_t.text(card_w - 0.22, h_ledger - 0.25, "◆ 为各档默认旗舰", fontproperties=_fp(size=7.5, weight="bold"), color=BURGUNDY, va="center", ha="right")
 
     y_hdr = h_ledger - 0.56
     ax_t.plot([0.20, card_w - 0.20], [y_hdr + 0.12, y_hdr + 0.12], color=BORDER, linewidth=0.8)
@@ -2305,14 +2323,14 @@ def render_p61_daily_card(snapshot: dict[str, Any], out_path: Path = P61_CARD_PA
 
 
 P63_SHORT_LABELS: dict[str, str] = {
-    "P63_2_10K_CB70_G30": "P63_2 1万2槽 · 9年全正",
+    "P63_2_10K_CB70_G30": "P63_2 1万2槽 · 70城30金",
     "P63_2_10K_CB50_G25_N25": "P63_2 1万2槽 · 50/25/25",
     "P63_2_10K_CASH": "P63_2 1万2槽 · 纯现金",
-    "P63_2_5K_CB70_G30": "P63_2 5千1槽 · Ref+39%",
+    "P63_2_5K_CB70_G30": "P63_2 5千1槽 · 70城30金",
     "P63_2_5K_CB50_G25_N25": "P63_2 5千1槽 · 50/25/25",
     "P63_2_5K_CASH": "P63_2 5千1槽 · 纯现金",
-    "P63_2_STD8_B70_G30": "P63_2 标准8槽 · 9年全正",
-    "P63_2_STD4_B70_G30": "P63_2 集中4槽 · 9年全正",
+    "P63_2_STD8_B70_G30": "P63_2 标准8槽 · 70债30金",
+    "P63_2_STD4_B70_G30": "P63_2 集中4槽 · 70债30金",
     "P63_2_STD8_CASH": "P63_2 标准8槽 · 纯现金",
 }
 
@@ -2404,6 +2422,10 @@ def render_p63_daily_card(snapshot: dict[str, Any], out_path: Path = P63_CARD_PA
     fig = plt.figure(figsize=(FIG_W, total_h), facecolor=BG_PAGE)
     _draw_top_rule(fig, total_h)
 
+    def _ref_str(sid: str) -> str:
+        c = ((strategies.get(sid) or {}).get("metrics") or {}).get("ref", {}).get("cagr_pct")
+        return f"{float(c):+.1f}%" if isinstance(c, (int, float)) else "--"
+
     _draw_masthead(
         fig,
         total_h,
@@ -2411,7 +2433,10 @@ def render_p63_daily_card(snapshot: dict[str, Any], out_path: Path = P63_CARD_PA
         h_mast,
         kicker="SCHMITT BREADTH-HANDOFF + M3 RELAY  ·  PHASE 63",
         title="迟滞接力策略简报（P63_2）",
-        subtitle="全4档9/9年全正 · 5千Ref +39.3% / 1万+31.8% / 标8+24.6%",
+        subtitle=(
+            f"Ref 5千 {_ref_str('P63_2_5K_CB70_G30')} / 1万 {_ref_str('P63_2_10K_CB70_G30')}"
+            f" / 标8 {_ref_str('P63_2_STD8_B70_G30')}（历史参考期）"
+        ),
         date_str=latest_date,
         badge_text=badge_text,
         badge_bg=badge_bg,
@@ -2490,7 +2515,7 @@ def render_p63_daily_card(snapshot: dict[str, Any], out_path: Path = P63_CARD_PA
 
     ax_t = _make_card_ax(fig, total_h, y_ledger, h_ledger)
     ax_t.text(0.22, h_ledger - 0.25, "三、9 套 P63_2 策略净值与收益总览", fontproperties=_fp(serif=True, size=11.0, weight="bold"), color=TEXT_DARK, va="center")
-    ax_t.text(card_w - 0.22, h_ledger - 0.25, "◆ 为各档 9/9 全正新旗舰", fontproperties=_fp(size=7.5, weight="bold"), color=TEAL, va="center", ha="right")
+    ax_t.text(card_w - 0.22, h_ledger - 0.25, "◆ 为各档默认旗舰", fontproperties=_fp(size=7.5, weight="bold"), color=TEAL, va="center", ha="right")
 
     y_hdr = h_ledger - 0.56
     ax_t.plot([0.20, card_w - 0.20], [y_hdr + 0.12, y_hdr + 0.12], color=BORDER, linewidth=0.8)

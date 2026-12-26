@@ -153,7 +153,7 @@ def _section_p59(sig: dict[str, Any] | None, *, num: str = "②") -> tuple[list[
     g5 = "开" if sig.get("gate_h5_open") else "关"
     lines = [f"### {num} P59 施密特轮动（H1:{g1} / H5:{g5}）"]
     tier_defs = (
-        ("P59_3 1万(9年全正)", sig.get("small_10k_p59_3")),
+        ("P59_3 1万", sig.get("small_10k_p59_3")),
         ("P59_1 1万", sig.get("small_10k_p59_1")),
         ("P59_1 5千", sig.get("small_5k_p59_1")),
         ("P59_1 标准8槽", sig.get("standard_8s_p59_1")),

@@ -885,9 +885,81 @@ def _fetch_etf_raw_latest(fallback_date: str) -> dict[str, dict[str, Any]]:
     return out
 
 
-def _align_etf_prices(raw_etf: dict[str, dict[str, dict[str, float]]], anchor_marks: dict[str, float], prev_date: str) -> dict[str, dict[str, dict[str, float]]]:
-    """Scale fresh ETF HFQ bars to match exact frozen backtest price level on prev_date."""
+def _prev_close_adj(prev_bar: pd.DataFrame, last_bar: pd.DataFrame, sym: str) -> float:
+    if prev_bar is None or prev_bar.empty or sym not in prev_bar.index or sym not in last_bar.index:
+        return 0.0
+    if "close" not in prev_bar.columns or pd.isna(prev_bar.at[sym, "close"]):
+        return 0.0
+    prev_cl = float(prev_bar.at[sym, "close"])
+    if prev_cl <= 0.0:
+        return 0.0
+    if "adjust_factor" in prev_bar.columns and "adjust_factor" in last_bar.columns:
+        pf = prev_bar.at[sym, "adjust_factor"]
+        cf = last_bar.at[sym, "adjust_factor"]
+        if pd.notna(pf) and pd.notna(cf) and float(cf) > 0.0 and float(pf) > 0.0:
+            return prev_cl * (float(pf) / float(cf))
+    return prev_cl
+
+
+def _is_one_word_limit_up(op: float, hi: float, lo: float, prev_cl: float) -> bool:
+    return op > 0.0 and prev_cl > 0.0 and hi > 0.0 and lo > 0.0 and abs(hi - lo) <= 1e-6 and (op / prev_cl - 1.0) >= 0.095
+
+
+def _is_one_word_limit_down(op: float, hi: float, lo: float, prev_cl: float) -> bool:
+    return op > 0.0 and prev_cl > 0.0 and hi > 0.0 and lo > 0.0 and abs(hi - lo) <= 1e-6 and (op / prev_cl - 1.0) <= -0.095
+
+
+def _bar_is_limit_move(last_bar: pd.DataFrame, prev_bar: pd.DataFrame, sym: str, *, direction: str) -> bool:
+    if sym not in last_bar.index or "open" not in last_bar.columns:
+        return False
+    if "high" not in last_bar.columns or "low" not in last_bar.columns:
+        return False
+    op_v, hi_v, lo_v = last_bar.at[sym, "open"], last_bar.at[sym, "high"], last_bar.at[sym, "low"]
+    if pd.isna(op_v) or pd.isna(hi_v) or pd.isna(lo_v):
+        return False
+    prev_cl = _prev_close_adj(prev_bar, last_bar, sym)
+    if direction == "up":
+        return _is_one_word_limit_up(float(op_v), float(hi_v), float(lo_v), prev_cl)
+    return _is_one_word_limit_down(float(op_v), float(hi_v), float(lo_v), prev_cl)
+
+
+def _bar_turnover(last_bar: pd.DataFrame, sym: str) -> float:
+    if sym not in last_bar.index:
+        return 0.0
+    if "amount" in last_bar.columns and pd.notna(last_bar.at[sym, "amount"]):
+        amt = float(last_bar.at[sym, "amount"])
+        if amt > 0.0:
+            return amt
+    if "volume" in last_bar.columns and "close" in last_bar.columns:
+        vol_v, cl_v = last_bar.at[sym, "volume"], last_bar.at[sym, "close"]
+        if pd.notna(vol_v) and pd.notna(cl_v) and float(vol_v) > 0.0 and float(cl_v) > 0.0:
+            return float(vol_v) * float(cl_v)
+    return 0.0
+
+
+def _pos_years_label(snapshot: dict[str, Any], sid: str) -> str:
+    yrs = ((snapshot.get("strategies") or {}).get(sid) or {}).get("yearly_ret_pct") or {}
+    vals = [v for v in yrs.values() if isinstance(v, (int, float))] if isinstance(yrs, dict) else []
+    if not vals:
+        return ""
+    pos = sum(1 for v in vals if v > 0)
+    tot = len(vals)
+    return f"{pos}/{tot}全正" if pos == tot else f"{pos}/{tot}正"
+
+
+def _align_etf_prices(
+    raw_etf: dict[str, dict[str, dict[str, float]]],
+    anchor_marks: dict[str, float],
+    prev_date: str,
+    fallback_latest_prices: dict[str, float] | None = None,
+) -> dict[str, dict[str, dict[str, float]]]:
+    """Scale fresh ETF HFQ bars to match exact frozen backtest price level on prev_date.
+
+    When a symbol has no positive anchor mark yet, optionally scale to its real
+    latest unadjusted market price so future 100-share lot sizing is realistic.
+    """
     aligned: dict[str, dict[str, dict[str, float]]] = {}
+    fb_map = fallback_latest_prices or {}
     for sym, series in raw_etf.items():
         scale = 1.0
         anchor = anchor_marks.get(sym)
@@ -898,6 +970,13 @@ def _align_etf_prices(raw_etf: dict[str, dict[str, dict[str, float]]], anchor_ma
             prior = sorted(d for d in series if d <= prev_date)
             if prior and series[prior[-1]]["close"] > 0:
                 scale = anchor / series[prior[-1]]["close"]
+        elif series and fb_map:
+            fb_raw = fb_map.get(sym) if sym in fb_map else fb_map.get(sym[-6:])
+            fb_px = float(fb_raw.get("close") or 0.0) if isinstance(fb_raw, dict) else (float(fb_raw) if fb_raw is not None else 0.0)
+            latest_dt = max(series)
+            latest_cl = float(series[latest_dt]["close"]) if series[latest_dt].get("close") else 0.0
+            if fb_px > 0.0 and latest_cl > 0.0:
+                scale = fb_px / latest_cl
         aligned[sym] = {
             d: {"open": v["open"] * scale, "close": v["close"] * scale}
             for d, v in series.items()
@@ -1062,13 +1141,16 @@ def _step_forward_day(
         for pos in held:
             sym = pos["symbol"]
             if sym in sell_map and sym in last_bar.index and float(last_bar.at[sym, "volume"]) > 0 and pos["entry_date"] < day_str:
+                if _bar_is_limit_move(last_bar, prev_bar, sym, direction="down"):
+                    still_held.append(pos)
+                    continue
                 op_px = float(last_bar.at[sym, "open"])
                 px = op_px * (1.0 - SLIP)
                 fac = float(last_bar.at[sym, "adjust_factor"])
                 ratio = fac / pos["entry_fac"] if pos["entry_fac"] > 0 else 1.0
-                notional = pos["shares_left"] * px
-                fee = a_share_fee_custom(notional, day_obj, is_sell=True, min_comm=min_comm)
-                proceeds = notional * ratio - fee
+                gross_notional = pos["shares_left"] * px * ratio
+                fee = a_share_fee_custom(gross_notional, day_obj, is_sell=True, min_comm=min_comm)
+                proceeds = gross_notional - fee
                 cash += proceeds
                 net_pnl = pos["received"] + proceeds - pos["cost"]
                 net_ret = net_pnl / pos["cost"] if pos["cost"] > 0 else 0.0
@@ -1170,10 +1252,16 @@ def _step_forward_day(
                 continue
             if sym not in last_bar.index or float(last_bar.at[sym, "volume"]) <= 0:
                 continue
+            if _bar_is_limit_move(last_bar, prev_bar, sym, direction="up"):
+                continue
             px = float(last_bar.at[sym, "open"]) * (1.0 + SLIP)
             if px <= 0:
                 continue
-            want = 100 * floor(float(qb["budget"]) / (100.0 * px))
+            use_budget = min(float(qb["budget"]), cash)
+            bar_to = _bar_turnover(last_bar, sym)
+            if bar_to > 0.0:
+                use_budget = min(use_budget, 0.05 * bar_to)
+            want = 100 * floor(use_budget / (100.0 * px))
             q = want
             while q > 0 and (q * px + a_share_fee_custom(q * px, day_obj, is_sell=False, min_comm=min_comm)) > cash:
                 q -= 100

@@ -185,7 +185,71 @@ def test_workflows_porcelain_rebase_and_env_hygiene() -> None:
 
     assert "FEISHU_RECEIVE_ID_TYPE" in auc_wf
     assert "M3_NOTIFY_MODE" in auc_wf
+    assert "workflow_run:" not in dep_wf, "deploy-pages.yml must not double-deploy via workflow_run"
     assert dep_wf.count("timeout-minutes:") == 2
+
+
+def test_limit_move_and_turnover_helpers() -> None:
+    import pandas as pd
+
+    prev_bar = pd.DataFrame(
+        [
+            {"symbol": "sh.600001", "close": 10.0, "adjust_factor": 1.0},
+            {"symbol": "sh.600002", "close": 10.0, "adjust_factor": 1.0},
+            {"symbol": "sh.600003", "close": 10.0, "adjust_factor": 2.0},
+        ]
+    ).set_index("symbol")
+    last_bar = pd.DataFrame(
+        [
+            {"symbol": "sh.600001", "open": 11.0, "high": 11.0, "low": 11.0, "close": 11.0, "amount": 500_000.0, "volume": 1000.0, "adjust_factor": 1.0},
+            {"symbol": "sh.600002", "open": 9.0, "high": 9.0, "low": 9.0, "close": 9.0, "amount": 0.0, "volume": 2000.0, "adjust_factor": 1.0},
+            {"symbol": "sh.600003", "open": 5.5, "high": 5.5, "low": 5.5, "close": 5.5, "amount": 100_000.0, "volume": 1000.0, "adjust_factor": 4.0},
+        ]
+    ).set_index("symbol")
+    assert update_m3_snapshot._bar_is_limit_move(last_bar, prev_bar, "sh.600001", direction="up") is True
+    assert update_m3_snapshot._bar_is_limit_move(last_bar, prev_bar, "sh.600002", direction="down") is True
+    assert update_m3_snapshot._bar_is_limit_move(last_bar, prev_bar, "sh.600003", direction="up") is True
+    assert update_m3_snapshot._bar_is_limit_move(last_bar, prev_bar, "sh.600001", direction="down") is False
+    assert update_m3_snapshot._bar_turnover(last_bar, "sh.600001") == 500_000.0
+    assert update_m3_snapshot._bar_turnover(last_bar, "sh.600002") == 18_000.0
+
+
+def test_align_etf_prices_scales_unanchored_only() -> None:
+    raw = {
+        "USHJ511220": {"2026-12-24": {"open": 1.44, "close": 1.45}, "2026-12-25": {"open": 1.45, "close": 1.46}},
+        "USHJ518880": {"2026-12-24": {"open": 2.79, "close": 2.80}, "2026-12-25": {"open": 2.80, "close": 2.81}},
+    }
+    aligned = update_m3_snapshot._align_etf_prices(
+        raw,
+        anchor_marks={"USHJ511220": 10.15},
+        prev_date="2026-12-24",
+        fallback_latest_prices={"USHJ511220": {"close": 99.0}, "USHJ518880": {"close": 7.50}},
+    )
+    assert aligned["USHJ511220"]["2026-12-24"]["close"] == pytest.approx(10.15)
+    assert aligned["USHJ518880"]["2026-12-25"]["close"] == pytest.approx(7.50)
+
+
+def test_sell_fee_notional_uses_split_adjusted_ratio() -> None:
+    from datetime import date
+
+    d = date(2026, 12, 25)
+    q, px, ratio = 1000, 10.0, 2.0
+    unadj_fee = update_m3_snapshot.a_share_fee_custom(q * px, d, is_sell=True, min_comm=0.0)
+    adj_fee = update_m3_snapshot.a_share_fee_custom(q * px * ratio, d, is_sell=True, min_comm=0.0)
+    assert adj_fee == pytest.approx(2.0 * unadj_fee, rel=1e-6)
+
+
+def test_live_p63_and_p61_signals_have_no_stale_hardcoded_claims() -> None:
+    p63_snap = json.loads((APP_ROOT / "public" / "data" / "p63-snapshot.json").read_text(encoding="utf-8"))
+    for sid, s in p63_snap["strategies"].items():
+        assert s["catastrophic_stop_pct"] == pytest.approx(0.18), f"{sid} stop_pct not decimal ratio"
+    p63_sig = json.loads((APP_ROOT / "public" / "data" / "p63-signal.json").read_text(encoding="utf-8"))
+    assert "Ref +39.3%" not in p63_sig["summary_markdown"]
+    assert "9/9全正" not in p63_sig["summary_markdown"] or "8/9正" in p63_sig["summary_markdown"]
+    p61_sig = json.loads((APP_ROOT / "public" / "data" / "p61-signal.json").read_text(encoding="utf-8"))
+    assert "P61_1 1万·2槽（8/9正旗舰）" in p61_sig["summary_markdown"]
+    p59_sig = json.loads((APP_ROOT / "public" / "data" / "p59-signal.json").read_text(encoding="utf-8"))
+    assert p59_sig["latest_trade_date"] == "2026-12-25"
 
 
 def test_p63_and_p61_badges_timeless_and_stop_ratio_consistent() -> None:

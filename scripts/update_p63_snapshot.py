@@ -33,6 +33,8 @@ from update_m3_snapshot import (
     SLIP,
     _align_etf_prices,
     _archive_closed_trade_klines,
+    _bar_is_limit_move,
+    _bar_turnover,
     _build_live_klines,
     _build_stock_guardrails,
     _compute_period_returns,
@@ -40,6 +42,7 @@ from update_m3_snapshot import (
     _count_bars_after_date,
     _fetch_etf_raw_latest,
     _fetch_etf_series,
+    _pos_years_label,
     a_share_fee_custom,
     etf_fee_custom,
 )
@@ -349,6 +352,9 @@ def _step_forward_day(
             if not reason or sym not in last_bar.index or str(last_bar.at[sym, "trade_date"]) != day_str:
                 new_held.append(pos)
                 continue
+            if _bar_is_limit_move(last_bar, prev_bar, sym, direction="down"):
+                new_held.append(pos)
+                continue
             op_px = float(last_bar.at[sym, "open"])
             if op_px <= 0.0:
                 new_held.append(pos)
@@ -362,9 +368,9 @@ def _step_forward_day(
             )
             ratio = (fac / entry_fac) if entry_fac > 0 else 1.0
             q = int(pos["shares"])
-            notional = q * px_sell
-            fee = a_share_fee_custom(notional, day_obj, is_sell=True, min_comm=min_comm)
-            proceeds = notional * ratio - fee
+            gross_notional = q * px_sell * ratio
+            fee = a_share_fee_custom(gross_notional, day_obj, is_sell=True, min_comm=min_comm)
+            proceeds = gross_notional - fee
             cash += proceeds
             cost = float(pos["cost"])
             net_pnl = float(pos.get("received", 0.0)) + proceeds - cost
@@ -454,11 +460,16 @@ def _step_forward_day(
                 continue
             if sym not in last_bar.index or str(last_bar.at[sym, "trade_date"]) != day_str:
                 continue
+            if _bar_is_limit_move(last_bar, prev_bar, sym, direction="up"):
+                continue
             op_px = float(last_bar.at[sym, "open"])
             if op_px <= 0.0:
                 continue
             px_b = op_px * (1.0 + SLIP)
             use_budget = min(float(qb["budget"]), cash)
+            bar_to = _bar_turnover(last_bar, sym)
+            if bar_to > 0.0:
+                use_budget = min(use_budget, 0.05 * bar_to)
             q = 100 * floor(use_budget / (100.0 * px_b))
             while q >= 100:
                 notional = q * px_b
@@ -822,13 +833,13 @@ def build_p63_signal_digest(snapshot: dict[str, Any]) -> dict[str, Any]:
         "",
         f"> **{dt}** ｜ Schmitt-BH:`{sch_lbl}` ｜ 冰点接力:`{pn_lbl}` ｜ 小盘宽度 `{macro['latest_sc_b20']*100:.1f}%` ｜ 全市场宽度 `{macro['latest_mkt_b20']*100:.1f}%`",
         "",
-        *_fmt_tier_lines("P63_2 1万·2槽（新旗舰 9/9全正）", t_10k),
+        *_fmt_tier_lines(f"P63_2 1万·2槽（{_pos_years_label(snapshot, 'P63_2_10K_CB70_G30')}）", t_10k),
         "",
-        *_fmt_tier_lines("P63_2 5千·1槽（Ref +39.3%冠军）", t_5k),
+        *_fmt_tier_lines(f"P63_2 5千·1槽（{_pos_years_label(snapshot, 'P63_2_5K_CB70_G30')}）", t_5k),
         "",
-        *_fmt_tier_lines("P63_2 标准8槽（9/9全正）", t_std8),
+        *_fmt_tier_lines(f"P63_2 标准8槽（{_pos_years_label(snapshot, 'P63_2_STD8_B70_G30')}）", t_std8),
         "",
-        *_fmt_tier_lines("P63_2 集中4槽（9/9全正）", t_std4),
+        *_fmt_tier_lines(f"P63_2 集中4槽（{_pos_years_label(snapshot, 'P63_2_STD4_B70_G30')}）", t_std4),
         "",
         f"直连看板（免VPN）：{DASHBOARD_P63_URL}  ｜  备用：{DASHBOARD_P63_CF_URL}",
     ]
@@ -918,7 +929,7 @@ def main() -> None:
             ns = ns if ns.startswith("USHJ") else f"USHJ{ns[-6:]}"
             small_anchor_marks[ns] = float(info["last_mark"])
         small_anchor_dt = min(small_anchor_dt, str(state["strategies"][vid]["as_of_date"]))
-    etf_aligned_small = _align_etf_prices(raw_etf, small_anchor_marks, small_anchor_dt)
+    etf_aligned_small = _align_etf_prices(raw_etf, small_anchor_marks, small_anchor_dt, fallback_latest_prices=etf_latest_prices)
 
     std_anchor_marks: dict[str, float] = {}
     std_anchor_dt = str(state["as_of_date"])
@@ -928,7 +939,7 @@ def main() -> None:
             ns = ns if ns.startswith("USHJ") else f"USHJ{ns[-6:]}"
             std_anchor_marks[ns] = float(info["last_mark"])
         std_anchor_dt = min(std_anchor_dt, str(state["strategies"][vid]["as_of_date"]))
-    etf_aligned_std = _align_etf_prices(raw_etf, std_anchor_marks, std_anchor_dt)
+    etf_aligned_std = _align_etf_prices(raw_etf, std_anchor_marks, std_anchor_dt, fallback_latest_prices=etf_latest_prices)
 
     frozen_end = str(hist["meta"]["frozen_end_date"])
     combined_macro = list(hist["macro_history"])

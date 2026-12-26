@@ -3,11 +3,6 @@ name: Deploy GV100 Dashboard to GitHub Pages
 on:
   push:
     branches: ["main"]
-  workflow_run:
-    workflows:
-      - "Daily GV100 & Focus Snapshot Update"
-      - "Daily M3 Mainboard Sniper Update"
-    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -21,7 +16,6 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
