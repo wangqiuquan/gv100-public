@@ -285,16 +285,22 @@ def _diff_weights(
     return actions
 
 
-def _format_r3_prev_holding(eb: dict[str, Any], curr_side: str) -> tuple[str, str]:
+def _format_r3_prev_holding(
+    eb: dict[str, Any],
+    curr_side: str,
+    *,
+    hist_key: str = "R3_REGRESS_MOM",
+    curr_code_override: str | None = None,
+) -> tuple[str, str]:
     raw_hist = eb.get("switch_history")
-    r3_list = (
-        raw_hist.get("R3_REGRESS_MOM", [])
+    sw_list = (
+        raw_hist.get(hist_key, [])
         if isinstance(raw_hist, dict)
         else (raw_hist if isinstance(raw_hist, list) else [])
     )
-    curr_code = str(eb.get("live_signal", {}).get("current_code") or "")
+    curr_code = curr_code_override if curr_code_override is not None else str(eb.get("live_signal", {}).get("current_code") or "")
     dict_items = sorted(
-        (x for x in r3_list if isinstance(x, dict)),
+        (x for x in sw_list if isinstance(x, dict)),
         key=lambda x: str(x.get("date") or ""),
         reverse=True,
     )
@@ -332,6 +338,26 @@ def _extract_etf_action_items(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
                 "legs": [
                     {"kind": "卖", "code": prev_code, "name": prev_name, "prev_w": 1.0, "curr_w": 0.0},
                     {"kind": "买", "code": curr_code, "name": curr_name, "prev_w": 0.0, "curr_w": 1.0},
+                ],
+            }
+        )
+
+    a3_live = eb.get("a3_live_signal")
+    if isinstance(a3_live, dict) and a3_live.get("signal_changed_today"):
+        a3_side = str(a3_live.get("current_side") or "")
+        a3_code = str(a3_live.get("current_code") or "")
+        a3_name = _clean_etf_name(str(a3_live.get("current_label") or ""), a3_code)
+        prev_code, prev_name = _format_r3_prev_holding(
+            eb, a3_side, hist_key="A3_FAST_EXIT", curr_code_override=a3_code
+        )
+        items.append(
+            {
+                "id": "A3",
+                "title": "A3 成长快退（正式）",
+                "market": "A股 CN",
+                "legs": [
+                    {"kind": "卖", "code": prev_code, "name": prev_name, "prev_w": 1.0, "curr_w": 0.0},
+                    {"kind": "买", "code": a3_code, "name": a3_name, "prev_w": 0.0, "curr_w": 1.0},
                 ],
             }
         )
@@ -884,9 +910,24 @@ def render_etf_daily_card(
         badge_text = "全员持有 · 无换仓"
         badge_bg, badge_bd, badge_fg = PILL_OK_BG, PILL_OK_BD, PILL_OK_TX
 
-    # Collect 10 strategies
+    # Collect 10 or 11 strategies (including formal A3_FAST_EXIT when present)
+    a3_live = eb.get("a3_live_signal")
+    a3_ret = sret.get("A3_FAST_EXIT")
+    has_a3 = isinstance(a3_live, dict) and isinstance(a3_ret, dict)
     rows: list[tuple[str, float, str, bool]] = [
         ("GV100 · R3 轮动", float(sret["R3_REGRESS_MOM"]["d1"]) * 100.0, r3_label, r3_changed),
+        *(
+            [
+                (
+                    "GV100 · A3 成长快退",
+                    float(a3_ret["d1"]) * 100.0,
+                    _clean_etf_name(str(a3_live.get("current_label") or ""), str(a3_live.get("current_code") or "")),
+                    bool(a3_live.get("signal_changed_today")),
+                )
+            ]
+            if has_a3 and isinstance(a3_live, dict) and isinstance(a3_ret, dict)
+            else []
+        ),
         ("GV100 · 50/50 月度", float(sret["B_5050_M"]["d1"]) * 100.0, "成长 · 价值", m_next == latest_date),
         ("GV100 · 50/50 季度", float(sret["B_5050_Q"]["d1"]) * 100.0, "成长 · 价值", q_next == latest_date),
     ]
@@ -905,7 +946,7 @@ def render_etf_daily_card(
     gap = 0.16
     h_action = _calc_action_card_height(action_items)
     h_kpi = 0.96
-    h_ledger = 3.92
+    h_ledger = 4.24 if has_a3 else 3.92
     h_curve = 3.00
     h_m3 = 1.18 if has_m3 else 0.0
     h_footer = 0.42
@@ -964,7 +1005,7 @@ def render_etf_daily_card(
         up_cnt = sum(1 for r in rows if r[1] > 0.005)
         dn_cnt = sum(1 for r in rows if r[1] < -0.005)
         kpi_3 = (
-            "10 套策略日均",
+            f"{len(rows)} 套策略日均",
             f"{avg_d1:+.2f}%",
             _ret_color(avg_d1),
             f"上涨 {up_cnt} 套 · 下跌 {dn_cnt} 套",

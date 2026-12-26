@@ -544,8 +544,10 @@ export function App() {
               activeBasis={basis}
               pack={activePack}
               otherPack={otherPack}
+              spotPrices={data.etf_spot_prices}
               aligned={data.signal_alignment.aligned}
               onSwitchBasis={setBasis}
+              onOpenPlanner={openPlanner}
             />
 
             <RebalanceHelper

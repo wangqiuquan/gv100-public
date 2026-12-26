@@ -2,6 +2,7 @@ import type { FocusStrategy, SnapshotData, SpotPriceItem } from './types';
 
 export type PlannerStrategyId =
   | 'GV100_R3'
+  | 'GV100_A3'
   | 'GV100_5050_M'
   | 'GV100_5050_Q'
   | string;
@@ -135,15 +136,17 @@ export function buildStrategyOptions(data: SnapshotData): StrategyOption[] {
   const etfPack = data.gv100.etf_basis;
   const idxPack = data.gv100.index_basis;
   const live = etfPack.live_signal;
+  const a3Live = etfPack.a3_live_signal;
   const isGrowth = live.current_side === 'G';
+  const isA3Growth = (a3Live?.current_side ?? live.current_side) === 'G';
 
-  const gvEtfCurve = (key: 'R3' | 'M50' | 'Q50') => {
+  const gvEtfCurve = (key: 'R3' | 'A3' | 'M50' | 'Q50') => {
     const win = etfPack.windows.etf_live ?? etfPack.windows.full;
-    return (win?.curve ?? []).map((p) => ({ d: p.d, nav: p[key] }));
+    return (win?.curve ?? []).map((p) => ({ d: p.d, nav: p[key] ?? p.R3 }));
   };
-  const gvIdxCurve = (key: 'R3' | 'M50' | 'Q50') => {
+  const gvIdxCurve = (key: 'R3' | 'A3' | 'M50' | 'Q50') => {
     const win = idxPack.windows.full;
-    return (win?.curve ?? []).map((p) => ({ d: p.d, nav: p[key] }));
+    return (win?.curve ?? []).map((p) => ({ d: p.d, nav: p[key] ?? p.R3 }));
   };
 
   const options: StrategyOption[] = [
@@ -168,6 +171,31 @@ export function buildStrategyOptions(data: SnapshotData): StrategyOption[] {
       curve: gvIdxCurve('R3').length > 20 ? gvIdxCurve('R3') : gvEtfCurve('R3'),
       curveLabel: gvIdxCurve('R3').length > 20 ? '全收益指数14年口径（480080/480081）' : '场内ETF口径',
     },
+    ...(a3Live
+      ? [
+          {
+            id: 'GV100_A3',
+            group: 'GV100' as const,
+            title: '成长100/价值100 · A3 成长快退（正式）',
+            shortLabel: 'GV100 · A3 成长快退',
+            tag: '周进日退正式',
+            marketType: 'CN' as const,
+            targets: [
+              isA3Growth
+                ? { symbol: 'USZJ159259', code: '159259', name: '成长ETF易方达', weight: 1 }
+                : { symbol: 'USZJ159263', code: '159263', name: '价值ETF易方达', weight: 1 },
+            ],
+            relatedSymbols: [isA3Growth ? 'USZJ159263' : 'USZJ159259'],
+            latestDate: etfPack.latest_date,
+            releaseDate: etfPack.release_date,
+            rebalanceNote: '周五收盘决定成长/价值；非周五持成长时得分转弱即次日切回价值100（双负留价值）',
+            nextCheckDate: live.next_check_date,
+            bothNegativeDefense: live.both_negative_defense,
+            curve: gvIdxCurve('A3').length > 20 ? gvIdxCurve('A3') : gvEtfCurve('A3'),
+            curveLabel: gvIdxCurve('A3').length > 20 ? '全收益指数14年口径（480080/480081）' : '场内ETF口径',
+          },
+        ]
+      : []),
     {
       id: 'GV100_5050_M',
       group: 'GV100',

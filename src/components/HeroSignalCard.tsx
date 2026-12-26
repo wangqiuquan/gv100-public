@@ -1,4 +1,4 @@
-import type { BasisKey, GvBasisPack, StrategyKey } from '../types';
+import type { BasisKey, GvBasisPack, SnapshotData, StrategyKey } from '../types';
 import { daysUntil, fmtNum, fmtPct, retTone } from '../format';
 import { resolvePeriodReturns } from '../curveUtils';
 
@@ -6,18 +6,23 @@ interface Props {
   activeBasis: BasisKey;
   pack: GvBasisPack;
   otherPack: GvBasisPack;
+  spotPrices?: SnapshotData['etf_spot_prices'];
   aligned: boolean;
   onSwitchBasis: (basis: BasisKey) => void;
+  onOpenPlanner?: (strategyId: string) => void;
 }
 
 export function HeroSignalCard({
   activeBasis,
   pack,
   otherPack,
+  spotPrices,
   aligned,
   onSwitchBasis,
+  onOpenPlanner,
 }: Props) {
   const sig = pack.live_signal;
+  const a3Sig = pack.a3_live_signal;
   const isGrowth = sig.current_side === 'G';
   const gScore = sig.growth_25d.score;
   const vScore = sig.value_25d.score;
@@ -28,67 +33,53 @@ export function HeroSignalCard({
   const isEtfView = activeBasis === 'etf_basis';
   const signalChanged = Boolean(sig.signal_changed_today);
   const fullCurve = pack.windows.full?.curve || [];
-  const a3Sig = pack.a3_live_signal;
-  const dailyStripItems: Array<{ label: string; stratKey: StrategyKey; d1: number | null }> = (
-    [
-      { label: 'R3 25日回归动量', stratKey: 'R3_REGRESS_MOM' as StrategyKey, curveKey: 'R3' as const },
-      ...(pack.windows.full?.metrics?.A3_FAST_EXIT
-        ? [{ label: 'A3 成长快退', stratKey: 'A3_FAST_EXIT' as StrategyKey, curveKey: 'A3' as const }]
-        : []),
-      { label: '50/50 月度', stratKey: 'B_5050_M' as StrategyKey, curveKey: 'M50' as const },
-      { label: '50/50 季度', stratKey: 'B_5050_Q' as StrategyKey, curveKey: 'Q50' as const },
-    ]
-  ).map((item) => {
-    const resolved = resolvePeriodReturns(
-      pack.strategy_returns?.[item.stratKey],
-      fullCurve.map((pt) => ({ d: pt.d, nav: pt[item.curveKey] ?? 1 })),
+  const fullMetrics = pack.windows.full?.metrics;
+
+  const getPeriod = (stratKey: StrategyKey, curveKey: 'R3' | 'A3' | 'M50' | 'Q50') =>
+    resolvePeriodReturns(
+      pack.strategy_returns?.[stratKey],
+      fullCurve.map((pt) => ({ d: pt.d, nav: pt[curveKey] ?? 1 })),
     );
-    return { label: item.label, stratKey: item.stratKey, d1: resolved.d1 };
-  });
+
+  const r3Period = getPeriod('R3_REGRESS_MOM', 'R3');
+  const a3Period = a3Sig && fullMetrics?.A3_FAST_EXIT ? getPeriod('A3_FAST_EXIT', 'A3') : null;
+  const m50Period = getPeriod('B_5050_M', 'M50');
+  const q50Period = getPeriod('B_5050_Q', 'Q50');
+
+  const r3LatestSw = pack.switch_history.R3_REGRESS_MOM?.[0];
+  const a3LatestSw = pack.switch_history.A3_FAST_EXIT?.[0];
+
+  const spotOf = (side: 'G' | 'V', code: string) => {
+    if (!isEtfView || !spotPrices) return null;
+    const item = spotPrices[code as '159259' | '159263'] ?? spotPrices[side === 'G' ? '159259' : '159263'];
+    return item && Number.isFinite(item.close) && item.close > 0 ? item.close : null;
+  };
+
+  const r3Spot = spotOf(sig.current_side, sig.current_code);
+  const a3Spot = a3Sig ? spotOf(a3Sig.current_side, a3Sig.current_code) : null;
+
+  const dailyStripItems: Array<{ label: string; stratKey: StrategyKey; d1: number | null }> = [
+    { label: 'R3 25日回归动量', stratKey: 'R3_REGRESS_MOM', d1: r3Period.d1 },
+    ...(a3Period ? [{ label: 'A3 成长快退', stratKey: 'A3_FAST_EXIT' as StrategyKey, d1: a3Period.d1 }] : []),
+    { label: '50/50 月度', stratKey: 'B_5050_M', d1: m50Period.d1 },
+    { label: '50/50 季度', stratKey: 'B_5050_Q', d1: q50Period.d1 },
+  ];
+
+  const r3Metrics = fullMetrics?.R3_REGRESS_MOM;
+  const a3Metrics = fullMetrics?.A3_FAST_EXIT;
 
   return (
-    <section className={`card hero-card ${isGrowth ? 'is-growth' : ''}`} aria-label="R3当前信号">
-      <div className={`board-action-box ${signalChanged ? 'is-buy' : 'is-hold'}`} role="status" style={{ marginBottom: 18 }}>
-        <div className="board-action-box-title">今日操作结论</div>
-        <div className="board-action-box-body">
-          {signalChanged ? (
-            <span>
-              今日信号已切换 · 下一交易日开盘切换至{' '}
-              <strong>{sig.current_label}（{sig.current_code}）</strong>
-            </span>
-          ) : (
-            <span>
-              今日无需操作 · 继续持有{' '}
-              <strong>{sig.current_label}（{sig.current_code}）</strong>，下次周五周检{' '}
-              <span className="tabular">{sig.next_check_date}</span>（{checkDays}天后）
-            </span>
-          )}
-        </div>
-      </div>
-
-      <div className="hero-top">
+    <section className={`card hero-card ${isGrowth ? 'is-growth' : ''}`} aria-label="R3与A3正式策略持仓与信号">
+      <div className="hero-top" style={{ marginBottom: 14 }}>
         <div className="signal-badge-wrap">
           <span className="eyebrow">
-            R3 · 25日回归动量周检信号（{isEtfView ? '场内实盘口径 · 默认' : '全收益指数口径 · 14年研究基准'}）
+            成长100 × 价值100 · 双正式策略实时持仓（{isEtfView ? '场内实盘口径 · 默认' : '全收益指数口径 · 14年研究基准'}）
           </span>
-          <div className="hero-holding">
-            <span className={`holding-pill ${isGrowth ? 'growth' : 'value'}`}>
-              当前持有：{sig.current_label}
-              <span className="code-chip">{sig.current_code}</span>
-            </span>
-            {sig.both_negative_defense && (
-              <span className="defense-tag">双负防守触发 → 切价值100</span>
-            )}
-          </div>
         </div>
         <div className="hero-meta-grid">
           <div className="hero-meta-item">
             <span>最新收盘日</span>
             <strong className="tabular">{pack.latest_date}</strong>
-          </div>
-          <div className="hero-meta-item">
-            <span>上次切换日</span>
-            <strong className="tabular">{sig.last_switch_date}</strong>
           </div>
           <div className="hero-meta-item">
             <span>下次周检（估计）</span>
@@ -99,6 +90,160 @@ export function HeroSignalCard({
         </div>
       </div>
 
+      {/* Dual Formal Holdings Deck: R3 & A3 side by side */}
+      <div className="dual-holdings-grid" aria-label="R3与A3正式策略持仓明细">
+        {/* R3 Formal Card */}
+        <article className="holding-deck-card is-r3">
+          <div className="holding-deck-head">
+            <div className="holding-deck-eyebrow">
+              <span className="holding-deck-badge is-r3">R3 25日回归动量 · 正式</span>
+              <span className="holding-deck-cadence">每周五收盘检查</span>
+            </div>
+            {onOpenPlanner && (
+              <button
+                type="button"
+                className="holding-deck-cta"
+                onClick={() => onOpenPlanner('GV100_R3')}
+              >
+                去加仓/算手数 →
+              </button>
+            )}
+          </div>
+
+          <div className="holding-deck-target">
+            <span className={`holding-weight-tag ${isGrowth ? 'growth' : 'value'}`}>100% 满仓</span>
+            <strong className="holding-deck-asset">{sig.current_label}</strong>
+            <span className="code-chip">{sig.current_code}</span>
+            {r3Spot !== null && <span className="holding-deck-spot tabular">¥{r3Spot.toFixed(3)}</span>}
+            {sig.both_negative_defense && (
+              <span className="defense-tag">双负防守 → 价值100</span>
+            )}
+          </div>
+
+          <div className={`holding-deck-action ${signalChanged ? 'is-alert' : 'is-hold'}`}>
+            {signalChanged ? (
+              <span>
+                <strong>今日切换</strong> · 下一交易日开盘买入{' '}
+                <strong>{sig.current_label}（{sig.current_code}）</strong>
+              </span>
+            ) : (
+              <span>
+                继续持有 · 下次周五周检 <span className="tabular">{sig.next_check_date}</span>（{checkDays}天后）
+              </span>
+            )}
+          </div>
+
+          <div className="holding-deck-ledger tabular">
+            <div className="holding-deck-cell">
+              <small>上次切换</small>
+              <strong>{sig.last_switch_date}</strong>
+            </div>
+            <div className="holding-deck-cell">
+              <small>本段已持 / 区间收益</small>
+              <strong>
+                {r3LatestSw ? `${r3LatestSw.holding_days}天 · ` : '— · '}
+                <span className={r3LatestSw ? retTone(r3LatestSw.segment_return) : ''}>
+                  {r3LatestSw ? fmtPct(r3LatestSw.segment_return, 2, true) : '—'}
+                </span>
+              </strong>
+            </div>
+            <div className="holding-deck-cell">
+              <small>今日涨跌</small>
+              <strong className={retTone(r3Period.d1)}>{fmtPct(r3Period.d1, 2, true)}</strong>
+            </div>
+            <div className="holding-deck-cell">
+              <small>全期年化 / 最大回撤</small>
+              <strong>
+                <span className={r3Metrics ? retTone(r3Metrics.cagr) : ''}>
+                  {r3Metrics ? fmtPct(r3Metrics.cagr, 1, true) : '—'}
+                </span>
+                {' / '}
+                <span className="tone-down">{r3Metrics ? fmtPct(r3Metrics.mdd, 1) : '—'}</span>
+              </strong>
+            </div>
+          </div>
+        </article>
+
+        {/* A3 Formal Card */}
+        {a3Sig && (
+          <article className="holding-deck-card is-a3">
+            <div className="holding-deck-head">
+              <div className="holding-deck-eyebrow">
+                <span className="holding-deck-badge is-a3">A3 成长快退 · 正式</span>
+                <span className="holding-deck-cadence">周五进成长 · 非周五破位快退价值</span>
+              </div>
+              {onOpenPlanner && (
+                <button
+                  type="button"
+                  className="holding-deck-cta is-a3"
+                  onClick={() => onOpenPlanner('GV100_A3')}
+                >
+                  去加仓/算手数 →
+                </button>
+              )}
+            </div>
+
+            <div className="holding-deck-target">
+              <span className={`holding-weight-tag ${a3Sig.current_side === 'G' ? 'growth' : 'value'}`}>100% 满仓</span>
+              <strong className="holding-deck-asset">{a3Sig.current_label}</strong>
+              <span className="code-chip">{a3Sig.current_code}</span>
+              {a3Spot !== null && <span className="holding-deck-spot tabular">¥{a3Spot.toFixed(3)}</span>}
+              <span className={`holding-sync-pill ${a3Sig.fast_exit_active ? 'is-fast' : a3Sig.signal_changed_today ? 'is-alert' : ''}`}>
+                {a3Sig.fast_exit_active
+                  ? '已周中快退至价值'
+                  : a3Sig.signal_changed_today
+                    ? '今日触发切换'
+                    : '与 R3 同步'}
+              </span>
+            </div>
+
+            <div className={`holding-deck-action ${a3Sig.signal_changed_today || a3Sig.fast_exit_active ? 'is-teal-alert' : 'is-hold'}`}>
+              {a3Sig.signal_changed_today ? (
+                <span>
+                  <strong>今日触发切换</strong> · 下一交易日开盘买入{' '}
+                  <strong>{a3Sig.current_label}（{a3Sig.current_code}）</strong>
+                </span>
+              ) : (
+                <span>
+                  继续持有 · 持成长时日频监控，得分转弱即次日切回价值100
+                </span>
+              )}
+            </div>
+
+            <div className="holding-deck-ledger tabular">
+              <div className="holding-deck-cell">
+                <small>上次切换</small>
+                <strong>{a3Sig.last_switch_date}</strong>
+              </div>
+              <div className="holding-deck-cell">
+                <small>本段已持 / 区间收益</small>
+                <strong>
+                  {a3LatestSw ? `${a3LatestSw.holding_days}天 · ` : '— · '}
+                  <span className={a3LatestSw ? retTone(a3LatestSw.segment_return) : ''}>
+                    {a3LatestSw ? fmtPct(a3LatestSw.segment_return, 2, true) : '—'}
+                  </span>
+                </strong>
+              </div>
+              <div className="holding-deck-cell">
+                <small>今日涨跌</small>
+                <strong className={retTone(a3Period?.d1 ?? null)}>{fmtPct(a3Period?.d1 ?? null, 2, true)}</strong>
+              </div>
+              <div className="holding-deck-cell">
+                <small>全期年化 / 最大回撤</small>
+                <strong>
+                  <span className={a3Metrics ? retTone(a3Metrics.cagr) : ''}>
+                    {a3Metrics ? fmtPct(a3Metrics.cagr, 1, true) : '—'}
+                  </span>
+                  {' / '}
+                  <span className="tone-down">{a3Metrics ? fmtPct(a3Metrics.mdd, 1) : '—'}</span>
+                </strong>
+              </div>
+            </div>
+          </article>
+        )}
+      </div>
+
+      {/* Shared 25d Score Comparison */}
       <div className="score-grid">
         <div className={`score-box ${isGrowth ? 'winner-g' : ''}`}>
           <div className="score-box-top">
@@ -156,7 +301,7 @@ export function HeroSignalCard({
         </div>
       </div>
 
-      <div className="gv-daily-strip tabular" aria-label="三套策略今日涨跌">
+      <div className="gv-daily-strip tabular" aria-label="四套策略今日涨跌">
         <span className="gv-daily-label">今日涨跌</span>
         {dailyStripItems.map((item) => (
           <div key={item.stratKey} className="gv-daily-chip">
@@ -165,26 +310,6 @@ export function HeroSignalCard({
           </div>
         ))}
       </div>
-
-      {a3Sig && (
-        <div
-          className={`ref-strip ${a3Sig.fast_exit_active ? 'diverged' : 'aligned'}`}
-          style={{ marginTop: 10, borderColor: 'rgba(31, 106, 110, 0.28)', background: '#eef6f6', color: '#154c4f' }}
-        >
-          <div>
-            <strong>A3 成长快退（并行前向观察 · 周五进 / 非周五破位快退）：</strong>
-            当前持有 <strong>{a3Sig.current_label}（{a3Sig.current_code}）</strong> · 上次切换{' '}
-            <span className="tabular">{a3Sig.last_switch_date}</span> ·{' '}
-            <strong>
-              {a3Sig.fast_exit_active
-                ? '已触发周中快退 → 价值100'
-                : a3Sig.signal_changed_today
-                  ? '今日触发切换'
-                  : '与 R3 同步'}
-            </strong>
-          </div>
-        </div>
-      )}
 
       <div className={`ref-strip ${aligned ? 'aligned' : 'diverged'}`}>
         <div>

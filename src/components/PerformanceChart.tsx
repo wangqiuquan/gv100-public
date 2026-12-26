@@ -26,7 +26,7 @@ const SERIES_META: Array<{
   dash?: string;
 }> = [
   { key: 'R3', stratKey: 'R3_REGRESS_MOM', label: 'R3 25日回归动量', color: '#B83A2D' },
-  { key: 'A3', stratKey: 'A3_FAST_EXIT', label: 'A3 成长快退（观察）', color: '#1F6A6E' },
+  { key: 'A3', stratKey: 'A3_FAST_EXIT', label: 'A3 成长快退', color: '#1F6A6E' },
   { key: 'M50', stratKey: 'B_5050_M', label: '50/50 月度', color: '#C96442' },
   { key: 'Q50', stratKey: 'B_5050_Q', label: '50/50 季度', color: '#2D6A4F', dash: '5 3' },
   { key: 'GRW', stratKey: 'B_GRW', label: '单买成长100', color: '#495878', dash: '2 2' },
@@ -207,7 +207,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
         idx,
         key: 'A3',
         date: ev.date,
-        text: `A3 快退 → ${toG ? '成长100' : '价值100'}（持有 ${ev.holding_days} 天，上段 ${fmtPct(ev.segment_return, 2, true)}）`,
+        text: `A3 切换 → ${toG ? '成长100' : '价值100'}（持有 ${ev.holding_days} 天，上段 ${fmtPct(ev.segment_return, 2, true)}）`,
         color: '#1F6A6E',
       });
     }

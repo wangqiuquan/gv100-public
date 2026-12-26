@@ -36,7 +36,7 @@ export function SwitchTimeline({ pack }: Props) {
           </button>
           {a3.length > 0 && (
             <button type="button" className={tab === 'A3' ? 'active' : ''} onClick={() => setTab('A3')}>
-              A3 快退 ({a3.length})
+              A3 切换 ({a3.length})
             </button>
           )}
           <button type="button" className={tab === 'M50' ? 'active' : ''} onClick={() => setTab('M50')}>

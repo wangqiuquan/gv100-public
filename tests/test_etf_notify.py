@@ -50,6 +50,8 @@ def test_build_etf_signal_normal_switch_and_m3_digest() -> None:
     m3_sig = _load_json(M3_SIGNAL)
     hold_snap = copy.deepcopy(snap)
     hold_snap["gv100"]["etf_basis"]["live_signal"]["signal_changed_today"] = False
+    if "a3_live_signal" in hold_snap["gv100"]["etf_basis"]:
+        hold_snap["gv100"]["etf_basis"]["a3_live_signal"]["signal_changed_today"] = False
     for f in hold_snap["focus_strategies"]:
         f["changed_today"] = False
 
@@ -59,6 +61,7 @@ def test_build_etf_signal_normal_switch_and_m3_digest() -> None:
     assert 0 < len(sig["summary_short"]) <= 64
     assert "wangqiuquan.github.io/gv100-public/data/charts/etf-daily-card.png?v=abc123" in sig["summary_markdown"]
     assert "成长100 × 价值100" in sig["summary_markdown"]
+    assert "A3 成长快退" in sig["summary_markdown"]
     assert "实盘精选" in sig["summary_markdown"]
     assert "主板冰点狙击 M3 / S14 速览" in sig["summary_markdown"]
     assert "免VPN直连" in sig["summary_markdown"]
@@ -66,6 +69,15 @@ def test_build_etf_signal_normal_switch_and_m3_digest() -> None:
     assert "每日总览" in sig["summary_title"]
     for f in hold_snap["focus_strategies"]:
         assert f["id"] in sig["summary_markdown"]
+
+    # Simulated A3 single switch triggers formal action block & title
+    a3_sw_snap = copy.deepcopy(hold_snap)
+    a3_sw_snap["gv100"]["etf_basis"]["a3_live_signal"]["signal_changed_today"] = True
+    a3_sw_sig = build_etf_signal(a3_sw_snap, chart_version="a3test")
+    assert a3_sw_sig["has_trade_action"] is True
+    assert "A3：" in a3_sw_sig["summary_title"]
+    assert "A3 成长快退" in a3_sw_sig["summary_markdown"]
+    assert a3_sw_sig["summary_markdown"].index("今日调仓操作指令") < a3_sw_sig["summary_markdown"].index("![ETF每日战报]")
 
     # Simulated single switch (action block ABOVE chart with exact sell/buy/when/how)
     one_sw = copy.deepcopy(hold_snap)
@@ -105,6 +117,8 @@ def test_dispatch_quiet_hours_mixed_dates_and_smart_dedup(tmp_path: Path) -> Non
     snap = _load_json(GV100_SNAPSHOT)
     hold_snap = copy.deepcopy(snap)
     hold_snap["gv100"]["etf_basis"]["live_signal"]["signal_changed_today"] = False
+    if "a3_live_signal" in hold_snap["gv100"]["etf_basis"]:
+        hold_snap["gv100"]["etf_basis"]["a3_live_signal"]["signal_changed_today"] = False
     for f in hold_snap["focus_strategies"]:
         f["changed_today"] = False
     hold_sig = build_etf_signal(hold_snap)
@@ -161,6 +175,8 @@ def test_render_notify_charts_produce_valid_png(tmp_path: Path) -> None:
     render_etf_daily_card(gv_snap, etf_out, m3_signal=m3_sig)
     hold_snap = copy.deepcopy(gv_snap)
     hold_snap["gv100"]["etf_basis"]["live_signal"]["signal_changed_today"] = False
+    if "a3_live_signal" in hold_snap["gv100"]["etf_basis"]:
+        hold_snap["gv100"]["etf_basis"]["a3_live_signal"]["signal_changed_today"] = False
     for f in hold_snap["focus_strategies"]:
         f["changed_today"] = False
     render_etf_daily_card(hold_snap, etf_hold_out)

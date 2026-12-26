@@ -54,7 +54,7 @@ const GV_META: Array<{
   shortTag: string;
 }> = [
   { stratKey: 'R3_REGRESS_MOM', curveKey: 'R3', title: 'R3 25日回归动量', shortTag: '周检动量' },
-  { stratKey: 'A3_FAST_EXIT', curveKey: 'A3', title: 'A3 成长快退（并行观察）', shortTag: '周进日退' },
+  { stratKey: 'A3_FAST_EXIT', curveKey: 'A3', title: 'A3 成长快退', shortTag: '周进日退' },
   { stratKey: 'B_5050_M', curveKey: 'M50', title: '50/50 月度再平衡', shortTag: '月度等权' },
   { stratKey: 'B_5050_Q', curveKey: 'Q50', title: '50/50 季度再平衡', shortTag: '季度等权' },
 ];
@@ -126,12 +126,14 @@ export function DailyOverviewBoard({
       let actionLabel: string | undefined;
       let actionTone: 'entry' | 'exit' = 'entry';
       if (gm.stratKey === 'R3_REGRESS_MOM') {
-        holdingChip = `${gvPack.live_signal.current_label}(${gvPack.live_signal.current_code})`;
+        const spot = activeBasis === 'etf_basis' ? data.etf_spot_prices?.[gvPack.live_signal.current_code as '159259' | '159263']?.close : undefined;
+        holdingChip = `100% ${gvPack.live_signal.current_label}(${gvPack.live_signal.current_code})${spot ? ` ¥${spot.toFixed(3)}` : ''}`;
         changedToday = Boolean(gvPack.live_signal.signal_changed_today);
         if (changedToday) actionLabel = `切至 ${gvPack.live_signal.current_label}`;
       } else if (gm.stratKey === 'A3_FAST_EXIT' && gvPack.a3_live_signal) {
         const a3 = gvPack.a3_live_signal;
-        holdingChip = `${a3.current_label}(${a3.current_code})`;
+        const spot = activeBasis === 'etf_basis' ? data.etf_spot_prices?.[a3.current_code as '159259' | '159263']?.close : undefined;
+        holdingChip = `100% ${a3.current_label}(${a3.current_code})${spot ? ` ¥${spot.toFixed(3)}` : ''}`;
         changedToday = Boolean(a3.signal_changed_today);
         if (changedToday) {
           actionLabel = `切至 ${a3.current_label}`;

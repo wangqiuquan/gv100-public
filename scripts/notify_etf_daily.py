@@ -182,15 +182,21 @@ def _format_single_switch_title(
     return f"【ETF调仓】{fid} 目标仓位调整（{latest_date}）"
 
 
-def _format_r3_prev_holding(eb: dict[str, Any], curr_side: str) -> tuple[str, str]:
+def _format_r3_prev_holding(
+    eb: dict[str, Any],
+    curr_side: str,
+    *,
+    hist_key: str = "R3_REGRESS_MOM",
+    curr_code_override: str | None = None,
+) -> tuple[str, str]:
     raw_hist = eb.get("switch_history")
-    r3_list = (
-        raw_hist.get("R3_REGRESS_MOM", [])
+    sw_list = (
+        raw_hist.get(hist_key, [])
         if isinstance(raw_hist, dict)
         else (raw_hist if isinstance(raw_hist, list) else [])
     )
-    curr_code = str(eb.get("live_signal", {}).get("current_code") or "")
-    dict_items = [x for x in r3_list if isinstance(x, dict)]
+    curr_code = curr_code_override if curr_code_override is not None else str(eb.get("live_signal", {}).get("current_code") or "")
+    dict_items = [x for x in sw_list if isinstance(x, dict)]
     if dict_items:
         dict_items.sort(key=lambda x: str(x.get("date") or ""), reverse=True)
         for item in dict_items:
@@ -214,6 +220,8 @@ def _parse_switched_ids_from_signal_id(sig_id: str) -> set[str]:
     for p in parts:
         if p.startswith("R3:") and p.endswith(":1"):
             out.add("R3")
+        elif p.startswith("A3:") and p.endswith(":1"):
+            out.add("A3")
         elif p.startswith("M:"):
             if p.startswith("M:1"):
                 out.add("月50/50")
@@ -292,6 +300,17 @@ def build_etf_signal(
     r3_last_sw = str(live.get("last_switch_date") or "")
     r3_next_chk = str(live.get("next_check_date") or "")
 
+    a3_live = eb.get("a3_live_signal")
+    a3_ret = sret.get("A3_FAST_EXIT")
+    has_a3 = isinstance(a3_live, dict) and isinstance(a3_ret, dict)
+    a3_side = str(a3_live.get("current_side") or "") if has_a3 else ""
+    a3_code = str(a3_live.get("current_code") or "") if has_a3 else ""
+    a3_label = str(a3_live.get("current_label") or a3_code) if has_a3 else ""
+    a3_short = a3_label.replace(" ETF", "") if has_a3 else ""
+    a3_changed = bool(a3_live.get("signal_changed_today")) if has_a3 else False
+    a3_last_sw = str(a3_live.get("last_switch_date") or "") if has_a3 else ""
+    total_etf = 3 + (1 if has_a3 else 0) + len(focus_list)
+
     m50 = rebal["monthly_5050"]
     q50 = rebal["quarterly_5050"]
     m_rebal_due = str(m50.get("next_rebal_date") or "") == latest_date
@@ -299,17 +318,20 @@ def build_etf_signal(
     rebal_due = m_rebal_due or q_rebal_due
 
     switched_focus = [f for f in focus_list if f.get("changed_today")]
-    has_trade_action = r3_changed or bool(switched_focus) or rebal_due
+    has_trade_action = r3_changed or a3_changed or bool(switched_focus) or rebal_due
 
     focus_sig = ";".join(
         f"{f.get('id')}:{int(bool(f.get('changed_today')))}:{_weights_signature(list(f.get('current_weights') or []))}"
         for f in focus_list
     )
-    signal_id = f"{latest_date}|R3:{r3_side}:{int(r3_changed)}|M:{int(m_rebal_due)}Q:{int(q_rebal_due)}|F:{focus_sig}"
+    a3_sig_part = f"|A3:{a3_side}:{int(a3_changed)}" if has_a3 else ""
+    signal_id = f"{latest_date}|R3:{r3_side}:{int(r3_changed)}{a3_sig_part}|M:{int(m_rebal_due)}Q:{int(q_rebal_due)}|F:{focus_sig}"
 
     changed_names: list[str] = []
     if r3_changed:
         changed_names.append("R3")
+    if a3_changed:
+        changed_names.append("A3")
     if m_rebal_due:
         changed_names.append("月50/50")
     if q_rebal_due:
@@ -322,6 +344,11 @@ def build_etf_signal(
     elif len(changed_names) == 1 and r3_changed:
         prev_code, prev_name = _format_r3_prev_holding(eb, r3_side)
         summary_title = f"【ETF调仓】R3：卖{prev_name}{prev_code}→买{r3_short}{r3_code}（{latest_date}）"
+    elif len(changed_names) == 1 and a3_changed:
+        prev_code, prev_name = _format_r3_prev_holding(
+            eb, a3_side, hist_key="A3_FAST_EXIT", curr_code_override=a3_code
+        )
+        summary_title = f"【ETF调仓】A3：卖{prev_name}{prev_code}→买{a3_short}{a3_code}（{latest_date}）"
     elif changed_names:
         summary_title = f"【ETF调仓】{latest_date} {len(changed_names)}套调仓 · {'/'.join(changed_names[:3])}"
     else:
@@ -351,6 +378,17 @@ def build_etf_signal(
             lines.append("**R3 成长100 × 价值100 回归轮动**（纯 A股）")
             lines.append(f"> - **卖出**：{prev_name} `{prev_code}`（`100% → 0%`）")
             lines.append(f"> - **买入**：{r3_short} `{r3_code}`（`0% → 100%`）")
+            lines.append(f"> - **什么时候调**：{_timing_hint('CN', latest_date)}")
+            lines.append("> - **怎么调**：先卖旧仓释放资金，再整手（100股=1手）贴近盘口限价买入。")
+            lines.append("")
+
+        if a3_changed and has_a3:
+            prev_code, prev_name = _format_r3_prev_holding(
+                eb, a3_side, hist_key="A3_FAST_EXIT", curr_code_override=a3_code
+            )
+            lines.append("**A3 成长快退（成长100 × 价值100 正式策略）**（纯 A股）")
+            lines.append(f"> - **卖出**：{prev_name} `{prev_code}`（`100% → 0%`）")
+            lines.append(f"> - **买入**：{a3_short} `{a3_code}`（`0% → 100%`）")
             lines.append(f"> - **什么时候调**：{_timing_hint('CN', latest_date)}")
             lines.append("> - **怎么调**：先卖旧仓释放资金，再整手（100股=1手）贴近盘口限价买入。")
             lines.append("")
@@ -399,7 +437,7 @@ def build_etf_signal(
     status_note = (
         f"**触发调仓**：{' / '.join(changed_names)}（其余继续持有）"
         if changed_names
-        else "全部 10 套 ETF **无换仓 · 继续持有**"
+        else f"全部 {total_etf} 套 ETF **无换仓 · 继续持有**"
     )
 
     lines.extend([
@@ -413,6 +451,17 @@ def build_etf_signal(
         (
             f"- **R3 回归轮动** · {r3_short} `{r3_code}` ｜ 今日 `{_fmt_pct(sret['R3_REGRESS_MOM'].get('d1'))}`"
             f" · 1月 `{_fmt_pct(sret['R3_REGRESS_MOM'].get('m1'))}` · 成立 `{_fmt_pct(sret['R3_REGRESS_MOM'].get('all'))}`"
+        ),
+        *(
+            [
+                (
+                    f"- **A3 成长快退** · {a3_short} `{a3_code}` ｜ 今日 `{_fmt_pct(a3_ret.get('d1'))}`"
+                    f" · 1月 `{_fmt_pct(a3_ret.get('m1'))}` · 成立 `{_fmt_pct(a3_ret.get('all'))}`"
+                    + (f"（上次切换 `{a3_last_sw}`）" if a3_last_sw else "")
+                )
+            ]
+            if has_a3 and isinstance(a3_ret, dict)
+            else []
         ),
         (
             f"- **50/50 月度** · 成长{m50['drifted_growth_weight']*100:.0f}%/价值{m50['drifted_value_weight']*100:.0f}%"
