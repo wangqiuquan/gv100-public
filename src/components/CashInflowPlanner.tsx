@@ -23,7 +23,29 @@ interface Props {
 }
 
 const STORAGE_PREFIX = 'gv100_public_holdings_v1:';
+const PLANNER_NEW_CASH_KEY = 'gv100_planner_new_cash_v1';
+const PLANNER_USE_511220_KEY = 'gv100_planner_use_511220_v1';
 const QUICK_AMOUNTS = [3000, 5000, 10000, 20000, 50000];
+
+function loadSavedNewCash(): number {
+  try {
+    const raw = window.localStorage.getItem(PLANNER_NEW_CASH_KEY);
+    if (raw === null) return 10000;
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 0 ? n : 10000;
+  } catch {
+    return 10000;
+  }
+}
+
+function loadSavedUseSmallCapBond(): boolean {
+  try {
+    const raw = window.localStorage.getItem(PLANNER_USE_511220_KEY);
+    return raw === 'true' || raw === '1';
+  } catch {
+    return false;
+  }
+}
 const FEE_BUFFER_OPTIONS = [
   { label: '0%', value: 0 },
   { label: '0.3%（推荐）', value: 0.003 },
@@ -84,12 +106,28 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId,
     [options, initialStrategyId],
   );
 
-  const [newCash, setNewCash] = useState<number>(10000);
+  const [newCash, setNewCash] = useState<number>(() => loadSavedNewCash());
   const [extraCash, setExtraCash] = useState<number>(0);
   const [feeBufferPct, setFeeBufferPct] = useState<number>(0.003);
   const [manualFx, setManualFx] = useState<string>('');
   const [mode, setMode] = useState<InflowMode>('buy_only');
-  const [useSmallCapBond, setUseSmallCapBond] = useState<boolean>(false);
+  const [useSmallCapBond, setUseSmallCapBond] = useState<boolean>(() => loadSavedUseSmallCapBond());
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(PLANNER_NEW_CASH_KEY, String(Math.max(0, Number(newCash) || 0)));
+    } catch {
+      // Ignore storage quota/private mode errors
+    }
+  }, [newCash]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(PLANNER_USE_511220_KEY, useSmallCapBond ? '1' : '0');
+    } catch {
+      // Ignore storage quota/private mode errors
+    }
+  }, [useSmallCapBond]);
   const [holdings, setHoldings] = useState<Record<string, number>>(() => loadSavedHoldings(selected.id));
   const [extraSymbolInput, setExtraSymbolInput] = useState<string>('');
   const [appliedNotice, setAppliedNotice] = useState<string>('');

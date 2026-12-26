@@ -1,0 +1,103 @@
+name: Weekly Strategy Review & Health Check
+
+on:
+  schedule:
+    # 北京时间每周日 20:00 发送策略周报与系统体检简报
+    - cron: "0 12 * * 0"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "仅渲染输出周报内容与字节数，不实际推送"
+        required: false
+        default: false
+        type: boolean
+      force_notify:
+        description: "忽略 ISO 周去重强制推送一次"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: "weekly-review"
+  cancel-in-progress: false
+
+jobs:
+  weekly-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: scripts/requirements.txt
+
+      - name: Install Python dependencies
+        run: pip install -r scripts/requirements.txt
+
+      - name: Run weekly review & health check notifier
+        id: send_notify
+        continue-on-error: true
+        env:
+          OPENCLAW_WEBHOOK_URL: ${{ secrets.OPENCLAW_WEBHOOK_URL }}
+          OPENCLAW_WEBHOOK_TOKEN: ${{ secrets.OPENCLAW_WEBHOOK_TOKEN }}
+          SERVERCHAN_SENDKEY: ${{ secrets.SERVERCHAN_SENDKEY }}
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+          WXPUSHER_APP_TOKEN: ${{ secrets.WXPUSHER_APP_TOKEN }}
+          WXPUSHER_UID: ${{ secrets.WXPUSHER_UID }}
+          WECOM_WEBHOOK_URL: ${{ secrets.WECOM_WEBHOOK_URL }}
+          FEISHU_WEBHOOK_URL: ${{ secrets.FEISHU_WEBHOOK_URL }}
+          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+          FEISHU_RECEIVE_ID: ${{ secrets.FEISHU_RECEIVE_ID }}
+          FEISHU_RECEIVE_ID_TYPE: ${{ secrets.FEISHU_RECEIVE_ID_TYPE }}
+        run: |
+          ARGS=""
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            ARGS="$ARGS --dry-run"
+          fi
+          if [ "${{ github.event.inputs.force_notify }}" = "true" ]; then
+            ARGS="$ARGS --force"
+          fi
+          python scripts/notify_weekly_review.py $ARGS --strict
+
+      - name: Warn if weekly review notification failed
+        if: steps.send_notify.outcome == 'failure'
+        run: echo "::warning::Weekly review notification failed (check secrets/channel keys); state commit skipped if unchanged."
+
+      - name: Commit weekly notify state if changed
+        run: |
+          if [ ! -f data/weekly_notify_state.json ] || [ -z "$(git status --porcelain -- data/weekly_notify_state.json)" ]; then
+            echo "Weekly notify state unchanged; nothing to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/weekly_notify_state.json
+          WEEK_STR=$(TZ=Asia/Shanghai date +%G-W%V)
+          git commit -m "chore: update weekly notify state (${WEEK_STR}) [skip ci]"
+          PUSHED=false
+          for attempt in 1 2 3; do
+            if ! git pull --rebase origin main; then
+              git rebase --abort || true
+              echo "::error::Failed to rebase weekly notify state commit onto origin/main (attempt ${attempt}/3)"
+              exit 1
+            fi
+            if git push; then
+              PUSHED=true
+              break
+            fi
+            echo "::warning::git push failed for weekly notify state (attempt ${attempt}/3); retrying..."
+            sleep $((attempt * 2))
+          done
+          if [ "$PUSHED" != "true" ]; then
+            echo "::error::Failed to push weekly notify state commit after 3 attempts"
+            exit 1
+          fi

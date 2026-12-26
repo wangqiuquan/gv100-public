@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import type { M3KlineMap, P63SnapshotData } from '../p63Types';
 import { fmtNum } from '../format';
 import { StockKlineChart, type KlineTradeMarker } from './StockKlineChart';
@@ -50,6 +50,7 @@ const REASON_SHORT: Record<string, string> = {
 };
 
 export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props) {
+  const breadthGradId = `${useId().replace(/:/g, '')}-p63-breadth`;
   const groups = useMemo(() => {
     if (data.strategy_groups && data.strategy_groups.length > 0) return data.strategy_groups;
     return [
@@ -165,7 +166,32 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
     const yAt = (v: number) => padT + (1 - Math.max(0, Math.min(1, v))) * ph;
     const scPath = buildSegmentedPath(hist, (r) => r[1], xAt, yAt);
     const mktPath = buildSegmentedPath(hist, (r) => r[2], xAt, yAt);
-    return { w, h, padL, padR, padT, padB, pw, ph, xAt, yAt, hist, scPath, mktPath };
+    const baseY = padT + ph;
+    const scAreaSegs: string[] = [];
+    let scCurr: Array<[number, number]> = [];
+    let scLast: { x: number; y: number } | null = null;
+    const flushSc = () => {
+      if (scCurr.length >= 2) {
+        const line = scCurr
+          .map(([cx, cy], idx) => `${idx === 0 ? 'M' : 'L'}${cx.toFixed(1)},${cy.toFixed(1)}`)
+          .join(' ');
+        scAreaSegs.push(`${line} L${scCurr[scCurr.length - 1][0].toFixed(1)},${baseY.toFixed(1)} L${scCurr[0][0].toFixed(1)},${baseY.toFixed(1)} Z`);
+      }
+      scCurr = [];
+    };
+    for (let i = 0; i < hist.length; i++) {
+      const v = hist[i][1];
+      if (typeof v !== 'number' || !Number.isFinite(v)) {
+        flushSc();
+        continue;
+      }
+      const cx = xAt(i);
+      const cy = yAt(v);
+      scCurr.push([cx, cy]);
+      scLast = { x: cx, y: cy };
+    }
+    flushSc();
+    return { w, h, padL, padR, padT, padB, pw, ph, xAt, yAt, hist, scPath, scAreaPath: scAreaSegs.join(' '), scLast, mktPath };
   }, [macro.history]);
 
   const activeBreadth =
@@ -312,29 +338,33 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
     }
 
     if (strat.action.queued_buys.length > 0) {
-      for (const q of strat.action.queued_buys) {
+      for (let idx = 0; idx < strat.action.queued_buys.length; idx++) {
+        const q = strat.action.queued_buys[idx];
         const hasPx = typeof q.close === 'number' && Number.isFinite(q.close) && q.close > 0;
         const shares = hasPx ? Math.floor(slot / (q.close * 100)) * 100 : 0;
         const slv = q.sleeve === 'PANIC' ? '冰点' : '趋势';
+        const isBackup = idx >= maxSlots;
+        const rankLabel = isBackup ? `顺延备选 #${idx + 1} · ${slv}` : `主选 #${idx + 1} · ${slv}`;
+        const backupNote = isBackup ? ' · 遇主选一字涨停或利空公告时顺延' : '';
         items.push({
           id: `buy-${q.symbol}`,
           title: q.name,
           code: q.symbol.slice(3),
-          legLabel: `${slv}买入`,
-          legTone: q.sleeve === 'PANIC' ? 'panic' : 'buy',
-          ticketTone: 'buy',
+          legLabel: rankLabel,
+          legTone: isBackup ? 'hold' : q.sleeve === 'PANIC' ? 'panic' : 'buy',
+          ticketTone: isBackup ? 'defensive' : 'buy',
           main: !hasPx ? '暂无有效价格' : shares > 0 ? `买入 ${shares} 股` : '预算不足 1 手',
           meta: !hasPx
-            ? `单槽目标 ¥${Math.round(slot).toLocaleString()} · 请以盘中报价整手换算`
+            ? `单槽目标 ¥${Math.round(slot).toLocaleString()} · 请以盘中报价整手换算${backupNote}`
             : shares > 0
-              ? `昨收 ¥${q.close.toFixed(2)} · 单槽目标 ¥${Math.round(slot).toLocaleString()} · 约 ¥${Math.round(shares * q.close).toLocaleString()}`
-              : `1手约 ¥${Math.round(q.close * 100).toLocaleString()} · 单槽目标 ¥${Math.round(slot).toLocaleString()}`,
+              ? `昨收 ¥${q.close.toFixed(2)} · 单槽目标 ¥${Math.round(slot).toLocaleString()} · 约 ¥${Math.round(shares * q.close).toLocaleString()}${backupNote}`
+              : `1手约 ¥${Math.round(q.close * 100).toLocaleString()} · 单槽目标 ¥${Math.round(slot).toLocaleString()}${backupNote}`,
           guardrail: data.stock_guardrails?.[q.symbol],
           copyLine: !hasPx
-            ? `明日买入(${slv}) ${q.name}(${q.symbol.slice(3)}) 暂无有效价格 (单槽目标 ¥${Math.round(slot).toLocaleString()})`
+            ? `[${rankLabel}] 明日买入 ${q.name}(${q.symbol.slice(3)}) 暂无有效价格 (单槽目标 ¥${Math.round(slot).toLocaleString()})${backupNote}`
             : shares > 0
-              ? `明日买入(${slv}) ${q.name}(${q.symbol.slice(3)}) ${shares} 股 @≈¥${q.close.toFixed(2)} (单槽目标 ¥${Math.round(slot).toLocaleString()})`
-              : `明日买入(${slv}) ${q.name}(${q.symbol.slice(3)}) ⚠ 预算不足1手（1手约 ¥${Math.round(q.close * 100).toLocaleString()}）`,
+              ? `[${rankLabel}] 明日买入 ${q.name}(${q.symbol.slice(3)}) ${shares} 股 @≈¥${q.close.toFixed(2)} (单槽目标 ¥${Math.round(slot).toLocaleString()})${backupNote}`
+              : `[${rankLabel}] 明日买入 ${q.name}(${q.symbol.slice(3)}) ⚠ 预算不足1手（1手约 ¥${Math.round(q.close * 100).toLocaleString()}）${backupNote}`,
         });
       }
       return items;
@@ -554,6 +584,13 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
                   setBreadthHoverIdx(Math.round(t * (macroChartData.hist.length - 1)));
                 }}
               >
+                <defs>
+                  <linearGradient id={breadthGradId} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#1F6A6E" stopOpacity="0.14" />
+                    <stop offset="72%" stopColor="#1F6A6E" stopOpacity="0.025" />
+                    <stop offset="100%" stopColor="#1F6A6E" stopOpacity="0" />
+                  </linearGradient>
+                </defs>
                 {macroChartData.hist.map((r, i) => {
                   if (!r[7]) return null;
                   const x = macroChartData.xAt(i);
@@ -591,8 +628,18 @@ export function P63SchmittRelayBoard({ data, klines, initialStrategyId }: Props)
                     </text>
                   </g>
                 ))}
+                {macroChartData.scAreaPath && (
+                  <path d={macroChartData.scAreaPath} fill={`url(#${breadthGradId})`} stroke="none" />
+                )}
                 <path d={macroChartData.mktPath} fill="none" stroke="#9C9588" strokeWidth="1.25" strokeDasharray="3,3" />
                 <path d={macroChartData.scPath} fill="none" stroke="#1F6A6E" strokeWidth="2.1" />
+                {macroChartData.scLast && breadthHoverIdx === null && (
+                  <g pointerEvents="none">
+                    <circle cx={macroChartData.scLast.x} cy={macroChartData.scLast.y} r="7.5" fill="#1F6A6E" fillOpacity="0.14" />
+                    <circle cx={macroChartData.scLast.x} cy={macroChartData.scLast.y} r="4.5" fill="#1F6A6E" fillOpacity="0.22" />
+                    <circle cx={macroChartData.scLast.x} cy={macroChartData.scLast.y} r="2.8" fill="#1F6A6E" stroke="#FFFFFF" strokeWidth="1.3" />
+                  </g>
+                )}
                 {breadthHoverIdx !== null && macroChartData.hist[breadthHoverIdx] && (
                   <g>
                     <line

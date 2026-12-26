@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import type { BasisKey, GvBasisPack, StrategyKey } from '../types';
 import { findReleaseMarkerX, fmtNum, fmtPct, retTone } from '../format';
 import {
@@ -36,6 +36,7 @@ const SERIES_META: Array<{
 ];
 
 export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
+  const gradBaseId = useId().replace(/:/g, '');
   const [rangeKey, setRangeKey] = useState<CurveRangeKey>('all');
   const [hidden, setHidden] = useState<Record<string, boolean>>({});
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -213,6 +214,51 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
     [chartPoints, releaseDate, padL, w, padR],
   );
 
+  const primarySeries = useMemo(
+    () =>
+      visibleSeries.find((s) => s.key === 'R3') ??
+      visibleSeries.find((s) => s.key === 'F5') ??
+      null,
+    [visibleSeries],
+  );
+
+  const primaryArea = useMemo(() => {
+    if (!primarySeries || chartPoints.length < 2) return null;
+    const baseY = h - padB;
+    const segments: string[] = [];
+    let current: Array<[number, number]> = [];
+    let lastValid: { x: number; y: number } | null = null;
+    const flush = () => {
+      if (current.length >= 2) {
+        const line = current
+          .map(([cx, cy], idx) => `${idx === 0 ? 'M' : 'L'}${cx.toFixed(1)},${cy.toFixed(1)}`)
+          .join(' ');
+        const firstX = current[0][0].toFixed(1);
+        const lastX = current[current.length - 1][0].toFixed(1);
+        segments.push(`${line} L${lastX},${baseY.toFixed(1)} L${firstX},${baseY.toFixed(1)} Z`);
+      }
+      current = [];
+    };
+    for (let i = 0; i < chartPoints.length; i++) {
+      const val = chartPoints[i][primarySeries.key];
+      if (!Number.isFinite(val)) {
+        flush();
+        continue;
+      }
+      const cx = xOf(i);
+      const cy = yOf(val);
+      current.push([cx, cy]);
+      lastValid = { x: cx, y: cy };
+    }
+    flush();
+    return {
+      key: primarySeries.key,
+      color: primarySeries.color,
+      d: segments.join(' '),
+      lastValid,
+    };
+  }, [primarySeries, chartPoints, minY, maxY, w, h, padL, padR, padT, padB]);
+
   const toggleSeries = (k: string) => {
     setHidden((prev) => ({ ...prev, [k]: !prev[k] }));
   };
@@ -381,6 +427,15 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
         onPointerLeave={() => setHoverIdx(null)}
       >
         <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="策略区间收益率折线图">
+          <defs>
+            {primaryArea && (
+              <linearGradient id={`${gradBaseId}-${primaryArea.key}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={primaryArea.color} stopOpacity="0.16" />
+                <stop offset="68%" stopColor={primaryArea.color} stopOpacity="0.03" />
+                <stop offset="100%" stopColor={primaryArea.color} stopOpacity="0" />
+              </linearGradient>
+            )}
+          </defs>
           {yTicks.map((tv) => (
             <g key={tv}>
               <line x1={padL} x2={w - padR} y1={yOf(tv)} y2={yOf(tv)} stroke="#EAE5D9" strokeWidth={0.85} strokeDasharray="2 3" />
@@ -410,7 +465,7 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
                   y={padT}
                   width={Math.max(0, w - padR - releaseMarker.x)}
                   height={h - padT - padB}
-                  fill="rgba(201, 100, 66, 0.06)"
+                  fill="rgba(201, 100, 66, 0.08)"
                 />
               )}
               <line
@@ -458,6 +513,13 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
                 </text>
               );
             })}
+          {primaryArea && primaryArea.d && (
+            <path
+              d={primaryArea.d}
+              fill={`url(#${gradBaseId}-${primaryArea.key})`}
+              stroke="none"
+            />
+          )}
           {visibleSeries.map((s) => {
             let started = false;
             const dAttr = chartPoints
@@ -486,6 +548,32 @@ export function PerformanceChart({ activeBasis, etfPack, indexPack }: Props) {
               />
             );
           })}
+          {primaryArea && primaryArea.lastValid && activeIdx === null && (
+            <g className="curve-end-halo" pointerEvents="none">
+              <circle
+                cx={primaryArea.lastValid.x}
+                cy={primaryArea.lastValid.y}
+                r={9}
+                fill={primaryArea.color}
+                fillOpacity={0.13}
+              />
+              <circle
+                cx={primaryArea.lastValid.x}
+                cy={primaryArea.lastValid.y}
+                r={5.2}
+                fill={primaryArea.color}
+                fillOpacity={0.22}
+              />
+              <circle
+                cx={primaryArea.lastValid.x}
+                cy={primaryArea.lastValid.y}
+                r={3.2}
+                fill={primaryArea.color}
+                stroke="#FFFFFF"
+                strokeWidth={1.5}
+              />
+            </g>
+          )}
           {showMarks &&
             eventMarks
               .filter((m) => !hidden[m.key] && chartPoints[m.idx] && Number.isFinite(chartPoints[m.idx][m.key]))

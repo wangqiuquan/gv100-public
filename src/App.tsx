@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import type { BasisKey, SnapshotData } from './types';
-import { fmtDateTime } from './format';
 import { HeroSignalCard } from './components/HeroSignalCard';
 import { RebalanceHelper } from './components/RebalanceHelper';
 import { PerformanceChart } from './components/PerformanceChart';
@@ -14,6 +13,8 @@ import { P59SchmittBoard } from './components/P59SchmittBoard';
 import { P61RelayBoard } from './components/P61RelayBoard';
 import { P63SchmittRelayBoard } from './components/P63SchmittRelayBoard';
 import { DailyOverviewBoard } from './components/DailyOverviewBoard';
+import { LiveLedgerBoard } from './components/LiveLedgerBoard';
+import { SystemHealthDrawer } from './components/SystemHealthDrawer';
 import { DisclaimerFooter } from './components/DisclaimerFooter';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import type { M3KlineMap, M3SnapshotData } from './m3Types';
@@ -22,12 +23,25 @@ import type { P59SnapshotData } from './p59Types';
 import type { P61SnapshotData } from './p61Types';
 import type { P63SnapshotData } from './p63Types';
 
-type MainTab = 'overview' | 'gv100' | 'focus' | 'm3' | 'p48' | 'p59' | 'p61' | 'p63' | 'planner';
+type MainTab = 'overview' | 'gv100' | 'focus' | 'm3' | 'p48' | 'p59' | 'p61' | 'p63' | 'planner' | 'ledger';
 
 function readTabFromHash(): MainTab {
   if (typeof window === 'undefined') return 'gv100';
   const h = window.location.hash.replace(/^#/, '');
-  if (h === 'overview' || h === 'focus' || h === 'planner' || h === 'gv100' || h === 'm3' || h === 'p48' || h === 'p59' || h === 'p61' || h === 'p63') return h;
+  if (
+    h === 'overview' ||
+    h === 'focus' ||
+    h === 'planner' ||
+    h === 'ledger' ||
+    h === 'gv100' ||
+    h === 'm3' ||
+    h === 'p48' ||
+    h === 'p59' ||
+    h === 'p61' ||
+    h === 'p63'
+  ) {
+    return h;
+  }
   return 'gv100';
 }
 
@@ -49,6 +63,7 @@ export function App() {
   const [p63Klines, setP63Klines] = useState<M3KlineMap | null>(null);
   const [p63Error, setP63Error] = useState<string>('');
   const [error, setError] = useState<string>('');
+  const [healthDrawerOpen, setHealthDrawerOpen] = useState(false);
   const [mainTab, setMainTab] = useState<MainTab>(() => readTabFromHash());
   const [basis, setBasis] = useState<BasisKey>('etf_basis');
   const [plannerStrategyId, setPlannerStrategyId] = useState<string>('GV100_5050_M');
@@ -123,7 +138,8 @@ export function App() {
     };
   }, []);
 
-  const needsM3Snapshot = mainTab === 'overview' || mainTab === 'm3' || mainTab === 'planner';
+  const needsM3Snapshot =
+    mainTab === 'overview' || mainTab === 'ledger' || mainTab === 'm3' || mainTab === 'planner' || healthDrawerOpen;
 
   useEffect(() => {
     if (!needsM3Snapshot || m3Data) return;
@@ -170,7 +186,7 @@ export function App() {
     };
   }, [mainTab, m3Klines]);
 
-  const needsP48Snapshot = mainTab === 'overview' || mainTab === 'p48';
+  const needsP48Snapshot = mainTab === 'overview' || mainTab === 'ledger' || mainTab === 'p48' || healthDrawerOpen;
 
   useEffect(() => {
     if (!needsP48Snapshot || p48Data) return;
@@ -217,7 +233,7 @@ export function App() {
     };
   }, [mainTab, p48Klines]);
 
-  const needsP59Snapshot = mainTab === 'overview' || mainTab === 'p59';
+  const needsP59Snapshot = mainTab === 'overview' || mainTab === 'ledger' || mainTab === 'p59' || healthDrawerOpen;
 
   useEffect(() => {
     if (!needsP59Snapshot || p59Data) return;
@@ -264,7 +280,7 @@ export function App() {
     };
   }, [mainTab, p59Klines]);
 
-  const needsP61Snapshot = mainTab === 'overview' || mainTab === 'p61';
+  const needsP61Snapshot = mainTab === 'overview' || mainTab === 'ledger' || mainTab === 'p61' || healthDrawerOpen;
 
   useEffect(() => {
     if (!needsP61Snapshot || p61Data) return;
@@ -311,7 +327,7 @@ export function App() {
     };
   }, [mainTab, p61Klines]);
 
-  const needsP63Snapshot = mainTab === 'overview' || mainTab === 'p63';
+  const needsP63Snapshot = mainTab === 'overview' || mainTab === 'ledger' || mainTab === 'p63' || healthDrawerOpen;
 
   useEffect(() => {
     if (!needsP63Snapshot || p63Data) return;
@@ -396,14 +412,23 @@ export function App() {
             </button>
 
             <div className="masthead-actions">
-              <div className="freshness-pill tabular">
-                <span className="dot-live" />
-                <span>最新 {data.meta.latest_trade_date}</span>
-                <span className="hide-tablet">· {fmtDateTime(data.meta.generated_at).replace(' 北京时间', '')}</span>
-                <span className={`alignment-tag ${data.signal_alignment.aligned ? 'is-aligned' : 'is-diverged'}`}>
-                  {data.signal_alignment.aligned ? '双口径一致' : '存在分歧'}
-                </span>
-              </div>
+              <SystemHealthDrawer
+                data={data}
+                m3Data={m3Data}
+                p48Data={p48Data}
+                p59Data={p59Data}
+                p61Data={p61Data}
+                p63Data={p63Data}
+                errors={{ m3: m3Error, p48: p48Error, p59: p59Error, p61: p61Error, p63: p63Error }}
+                onOpenChange={setHealthDrawerOpen}
+              />
+              <button
+                type="button"
+                className={`masthead-secondary-btn ${mainTab === 'ledger' ? 'active' : ''}`}
+                onClick={() => selectMainTab('ledger')}
+              >
+                实盘账本
+              </button>
               <button
                 type="button"
                 className={`masthead-cta ${mainTab === 'planner' ? 'active' : ''}`}
@@ -623,6 +648,17 @@ export function App() {
           ) : (
             <div className="loading-box">正在加载 Phase 63（P63_2）迟滞接力策略与个股 K 线…</div>
           )
+        ) : mainTab === 'ledger' ? (
+          <LiveLedgerBoard
+            data={data}
+            m3Data={m3Data}
+            p48Data={p48Data}
+            p59Data={p59Data}
+            p61Data={p61Data}
+            p63Data={p63Data}
+            onJumpToStrategy={jumpToStrategy}
+            onOpenPlanner={openPlanner}
+          />
         ) : (
           <CashInflowPlanner
             data={data}
@@ -635,6 +671,66 @@ export function App() {
       </main>
 
       <DisclaimerFooter meta={data.meta} />
+
+      <nav className="mobile-bottom-nav" aria-label="移动端快捷导航">
+        <button
+          type="button"
+          className={`mobile-nav-item ${mainTab === 'overview' ? 'active' : ''}`}
+          onClick={() => selectMainTab('overview')}
+          aria-current={mainTab === 'overview' ? 'page' : undefined}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1.5" />
+            <rect x="14" y="3" width="7" height="7" rx="1.5" />
+            <rect x="3" y="14" width="7" height="7" rx="1.5" />
+            <rect x="14" y="14" width="7" height="7" rx="1.5" />
+          </svg>
+          <span>总览</span>
+        </button>
+        <button
+          type="button"
+          className={`mobile-nav-item ${mainTab === 'p63' ? 'active' : ''}`}
+          onClick={() => selectMainTab('p63')}
+          aria-current={mainTab === 'p63' ? 'page' : undefined}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <polyline points="22 7 13.5 15.5 8.5 10.5 2 17" />
+            <polyline points="16 7 22 7 22 13" />
+          </svg>
+          <span>P63主攻</span>
+        </button>
+        <button
+          type="button"
+          className={`mobile-nav-item ${mainTab === 'ledger' ? 'active' : ''}`}
+          onClick={() => selectMainTab('ledger')}
+          aria-current={mainTab === 'ledger' ? 'page' : undefined}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+            <line x1="9" y1="8" x2="15" y2="8" />
+            <line x1="9" y1="12" x2="15" y2="12" />
+          </svg>
+          <span>实盘账本</span>
+        </button>
+        <button
+          type="button"
+          className={`mobile-nav-item ${mainTab === 'planner' ? 'active' : ''}`}
+          onClick={() => selectMainTab('planner')}
+          aria-current={mainTab === 'planner' ? 'page' : undefined}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="4" y="2" width="16" height="20" rx="2" />
+            <line x1="8" y1="6" x2="16" y2="6" />
+            <line x1="8" y1="11" x2="10" y2="11" />
+            <line x1="14" y1="11" x2="16" y2="11" />
+            <line x1="8" y1="15" x2="10" y2="15" />
+            <line x1="14" y1="15" x2="16" y2="15" />
+            <line x1="8" y1="19" x2="16" y2="19" />
+          </svg>
+          <span>计算器</span>
+        </button>
+      </nav>
     </div>
   );
 }

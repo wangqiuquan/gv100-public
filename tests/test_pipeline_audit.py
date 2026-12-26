@@ -469,3 +469,24 @@ def test_notify_mainboard_all_execution_window_and_defensive_etf_guidance() -> N
     assert "  - 卖出成交后转入防守底仓：`511220` 城投债2手 · `518880` 黄金1手" in md
     assert md.count("卖出成交后转入防守底仓：") == 1
     assert md.count(pre_buy_hint) == 1
+
+
+def test_weekly_review_workflow_contract() -> None:
+    wk_wf = (WORKFLOWS_DIR / "weekly-review.yml").read_text(encoding="utf-8")
+    assert 'cron: "0 12 * * 0"' in wk_wf
+    assert "dry_run" in wk_wf
+    assert "force_notify" in wk_wf
+    assert "contents: write" in wk_wf
+    assert "timeout-minutes: 5" in wk_wf
+    assert "python scripts/notify_weekly_review.py $ARGS --strict" in wk_wf
+    assert "id: send_notify" in wk_wf
+    assert "continue-on-error: true" in wk_wf
+    assert "if: steps.send_notify.outcome == 'failure'" in wk_wf
+    assert "::warning::Weekly review notification failed" in wk_wf
+    assert "FEISHU_RECEIVE_ID_TYPE" in wk_wf
+    assert "data/weekly_notify_state.json" in wk_wf
+    assert "git status --porcelain -- data/weekly_notify_state.json" in wk_wf
+    assert "git pull --rebase origin main || true" not in wk_wf
+    assert "git rebase --abort" in wk_wf
+    assert "for attempt in 1 2 3" in wk_wf
+    assert "git push" in wk_wf
