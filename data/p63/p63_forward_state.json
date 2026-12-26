@@ -5,43 +5,43 @@
   "strategies": {
     "P63_2_10K_CB70_G30": {
       "as_of_date": "2026-12-25",
-      "cash": 1692.8014,
-      "last_nav": 239040.8014,
+      "cash": 476.8512,
+      "last_nav": 240476.8512,
       "held": [
         {
           "symbol": "sh.603332",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-21",
-          "entry_px": 11.2813,
-          "entry_fac": 2.12892485,
+          "entry_px": 11.3914,
+          "entry_fac": 2.09938383,
           "current_px": 10.68,
-          "shares": 11100,
-          "cost": 125254.6598,
+          "shares": 11200,
+          "cost": 127616.629,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.056796,
-          "entry_ocf_yield": 0.146589,
-          "entry_pv_corr": -0.149775,
+          "hold_days": 9,
+          "entry_ep": 0.055707,
+          "entry_ocf_yield": 0.14378,
+          "entry_pv_corr": -0.259816,
           "queued_sell_reason": "REGIME_EXIT"
         },
         {
           "symbol": "sh.603329",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-29",
-          "entry_px": 8.3584,
-          "entry_fac": 1.43667853,
+          "entry_px": 8.3784,
+          "entry_fac": 1.4239645,
           "current_px": 7.92,
-          "shares": 15000,
-          "cost": 125407.8533,
+          "shares": 15200,
+          "cost": 127384.3336,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.069757,
-          "entry_ocf_yield": 0.143622,
-          "entry_pv_corr": -0.074037,
+          "hold_days": 9,
+          "entry_ep": 0.069423,
+          "entry_ocf_yield": 0.142936,
+          "entry_pv_corr": -0.122243,
           "queued_sell_reason": "REGIME_EXIT"
         }
       ],
@@ -66,47 +66,47 @@
         ],
         [
           "2026-12-11",
-          25.235531
+          25.566208
         ],
         [
           "2026-12-14",
-          25.46708
+          25.547781
         ],
         [
           "2026-12-15",
-          25.40318
+          25.562885
         ],
         [
           "2026-12-16",
-          24.96728
+          25.122085
         ],
         [
           "2026-12-17",
-          25.00898
+          25.164485
         ],
         [
           "2026-12-18",
-          25.17278
+          25.330085
         ],
         [
           "2026-12-21",
-          25.66748
+          25.830085
         ],
         [
           "2026-12-22",
-          25.56248
+          25.723685
         ],
         [
           "2026-12-23",
-          25.00718
+          25.162085
         ],
         [
           "2026-12-24",
-          24.74018
+          24.892485
         ],
         [
           "2026-12-25",
-          23.90408
+          24.047685
         ]
       ],
       "forward_closed_trades": [
@@ -117,14 +117,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 24.034,
-          "exit_px": 24.366,
-          "hold_days": 14,
-          "net_ret_pct": 1.28,
-          "net_pnl": 1595.53,
+          "exit_px": 24.725,
+          "hold_days": 15,
+          "net_ret_pct": 2.77,
+          "net_pnl": 3464.24,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sh.601899|2026-11-23|2026-12-11"
+          "kline_key": "sh.601899|2026-11-23|2026-12-14"
         },
         {
           "symbol": "sz.000612",
@@ -133,56 +133,56 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 8.058,
-          "exit_px": 7.872,
-          "hold_days": 14,
-          "net_ret_pct": -2.41,
-          "net_pnl": -3045.93,
+          "exit_px": 7.952,
+          "hold_days": 15,
+          "net_ret_pct": -1.42,
+          "net_pnl": -1792.14,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sz.000612|2026-11-23|2026-12-11"
+          "kline_key": "sz.000612|2026-11-23|2026-12-14"
         }
       ]
     },
     "P63_2_10K_CB50_G25_N25": {
       "as_of_date": "2026-12-25",
-      "cash": 438.3557,
-      "last_nav": 258762.3557,
+      "cash": 509.1699,
+      "last_nav": 260417.1699,
       "held": [
         {
           "symbol": "sh.603332",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-21",
-          "entry_px": 11.2813,
-          "entry_fac": 2.12892485,
+          "entry_px": 11.3914,
+          "entry_fac": 2.09938383,
           "current_px": 10.68,
           "shares": 12100,
-          "cost": 136538.8634,
+          "cost": 137871.5367,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.056796,
-          "entry_ocf_yield": 0.146589,
-          "entry_pv_corr": -0.149775,
+          "hold_days": 9,
+          "entry_ep": 0.055707,
+          "entry_ocf_yield": 0.14378,
+          "entry_pv_corr": -0.259816,
           "queued_sell_reason": "REGIME_EXIT"
         },
         {
           "symbol": "sh.603329",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-29",
-          "entry_px": 8.3584,
-          "entry_fac": 1.43667853,
+          "entry_px": 8.3784,
+          "entry_fac": 1.4239645,
           "current_px": 7.92,
-          "shares": 16300,
-          "cost": 136276.5339,
+          "shares": 16500,
+          "cost": 138279.0463,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.069757,
-          "entry_ocf_yield": 0.143622,
-          "entry_pv_corr": -0.074037,
+          "hold_days": 9,
+          "entry_ep": 0.069423,
+          "entry_ocf_yield": 0.142936,
+          "entry_pv_corr": -0.122243,
           "queued_sell_reason": "REGIME_EXIT"
         }
       ],
@@ -208,47 +208,47 @@
         ],
         [
           "2026-12-11",
-          27.325375
+          27.6863
         ],
         [
           "2026-12-14",
-          27.577736
+          27.665975
         ],
         [
           "2026-12-15",
-          27.508336
+          27.681817
         ],
         [
           "2026-12-16",
-          27.033936
+          27.204417
         ],
         [
           "2026-12-17",
-          27.079136
+          27.250617
         ],
         [
           "2026-12-18",
-          27.257436
+          27.429917
         ],
         [
           "2026-12-21",
-          27.796036
+          27.971117
         ],
         [
           "2026-12-22",
-          27.681936
+          27.855617
         ],
         [
           "2026-12-23",
-          27.077636
+          27.247317
         ],
         [
           "2026-12-24",
-          26.786736
+          26.955817
         ],
         [
           "2026-12-25",
-          25.876236
+          26.041717
         ]
       ],
       "forward_closed_trades": [
@@ -259,14 +259,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 24.034,
-          "exit_px": 24.366,
-          "hold_days": 14,
-          "net_ret_pct": 1.28,
-          "net_pnl": 1748.95,
+          "exit_px": 24.725,
+          "hold_days": 15,
+          "net_ret_pct": 2.77,
+          "net_pnl": 3797.34,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sh.601899|2026-11-23|2026-12-11"
+          "kline_key": "sh.601899|2026-11-23|2026-12-14"
         },
         {
           "symbol": "sz.000612",
@@ -275,56 +275,56 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 8.058,
-          "exit_px": 7.872,
-          "hold_days": 14,
-          "net_ret_pct": -2.41,
-          "net_pnl": -3298.14,
+          "exit_px": 7.952,
+          "hold_days": 15,
+          "net_ret_pct": -1.42,
+          "net_pnl": -1940.53,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sz.000612|2026-11-23|2026-12-11"
+          "kline_key": "sz.000612|2026-11-23|2026-12-14"
         }
       ]
     },
     "P63_2_10K_CASH": {
       "as_of_date": "2026-12-25",
-      "cash": 1162.2196,
-      "last_nav": 235858.2196,
+      "cash": 1084.7507,
+      "last_nav": 237364.7507,
       "held": [
         {
           "symbol": "sh.603332",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-21",
-          "entry_px": 11.2813,
-          "entry_fac": 2.12892485,
+          "entry_px": 11.3914,
+          "entry_fac": 2.09938383,
           "current_px": 10.68,
           "shares": 11000,
-          "cost": 124126.2395,
+          "cost": 125337.7606,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.056796,
-          "entry_ocf_yield": 0.146589,
-          "entry_pv_corr": -0.149775,
+          "hold_days": 9,
+          "entry_ep": 0.055707,
+          "entry_ocf_yield": 0.14378,
+          "entry_pv_corr": -0.259816,
           "queued_sell_reason": "REGIME_EXIT"
         },
         {
           "symbol": "sh.603329",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-29",
-          "entry_px": 8.3584,
-          "entry_fac": 1.43667853,
+          "entry_px": 8.3784,
+          "entry_fac": 1.4239645,
           "current_px": 7.92,
-          "shares": 14800,
-          "cost": 123735.7486,
+          "shares": 15000,
+          "cost": 125708.2239,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.069757,
-          "entry_ocf_yield": 0.143622,
-          "entry_pv_corr": -0.074037,
+          "hold_days": 9,
+          "entry_ep": 0.069423,
+          "entry_ocf_yield": 0.142936,
+          "entry_pv_corr": -0.122243,
           "queued_sell_reason": "REGIME_EXIT"
         }
       ],
@@ -346,47 +346,47 @@
         ],
         [
           "2026-12-11",
-          24.902421
+          25.23162
         ],
         [
           "2026-12-14",
-          25.131822
+          25.213074
         ],
         [
           "2026-12-15",
-          25.068822
+          25.227475
         ],
         [
           "2026-12-16",
-          24.637822
+          24.793475
         ],
         [
           "2026-12-17",
-          24.678822
+          24.835475
         ],
         [
           "2026-12-18",
-          24.840822
+          24.998475
         ],
         [
           "2026-12-21",
-          25.330222
+          25.490475
         ],
         [
           "2026-12-22",
-          25.226622
+          25.385475
         ],
         [
           "2026-12-23",
-          24.677622
+          24.832475
         ],
         [
           "2026-12-24",
-          24.413222
+          24.567475
         ],
         [
           "2026-12-25",
-          23.585822
+          23.736475
         ]
       ],
       "forward_closed_trades": [
@@ -397,14 +397,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 24.034,
-          "exit_px": 24.366,
-          "hold_days": 14,
-          "net_ret_pct": 1.28,
-          "net_pnl": 1595.53,
+          "exit_px": 24.725,
+          "hold_days": 15,
+          "net_ret_pct": 2.77,
+          "net_pnl": 3464.24,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sh.601899|2026-11-23|2026-12-11"
+          "kline_key": "sh.601899|2026-11-23|2026-12-14"
         },
         {
           "symbol": "sz.000612",
@@ -413,38 +413,38 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 8.058,
-          "exit_px": 7.872,
-          "hold_days": 14,
-          "net_ret_pct": -2.41,
-          "net_pnl": -3007.12,
+          "exit_px": 7.952,
+          "hold_days": 15,
+          "net_ret_pct": -1.42,
+          "net_pnl": -1769.31,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sz.000612|2026-11-23|2026-12-11"
+          "kline_key": "sz.000612|2026-11-23|2026-12-14"
         }
       ]
     },
     "P63_2_5K_CB70_G30": {
       "as_of_date": "2026-12-25",
-      "cash": 84.0705,
-      "last_nav": 134652.0705,
+      "cash": 780.658,
+      "last_nav": 135348.658,
       "held": [
         {
           "symbol": "sh.603332",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-21",
-          "entry_px": 11.2813,
-          "entry_fac": 2.12892485,
+          "entry_px": 11.3914,
+          "entry_fac": 2.09938383,
           "current_px": 10.68,
           "shares": 12600,
-          "cost": 142180.9652,
+          "cost": 143568.7076,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.056796,
-          "entry_ocf_yield": 0.146589,
-          "entry_pv_corr": -0.149775,
+          "hold_days": 9,
+          "entry_ep": 0.055707,
+          "entry_ocf_yield": 0.14378,
+          "entry_pv_corr": -0.259816,
           "queued_sell_reason": "REGIME_EXIT"
         }
       ],
@@ -469,47 +469,47 @@
         ],
         [
           "2026-12-11",
-          28.453007
+          28.931981
         ],
         [
           "2026-12-14",
-          28.946414
+          28.869873
         ],
         [
           "2026-12-15",
-          28.971614
+          29.110932
         ],
         [
           "2026-12-16",
-          28.492814
+          28.632132
         ],
         [
           "2026-12-17",
-          28.417214
+          28.556532
         ],
         [
           "2026-12-18",
-          28.618814
+          28.758132
         ],
         [
           "2026-12-21",
-          29.299214
+          29.438532
         ],
         [
           "2026-12-22",
-          29.299214
+          29.438532
         ],
         [
           "2026-12-23",
-          28.719614
+          28.858932
         ],
         [
           "2026-12-24",
-          28.215614
+          28.354932
         ],
         [
           "2026-12-25",
-          26.930414
+          27.069732
         ]
       ],
       "forward_closed_trades": [
@@ -520,38 +520,38 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 24.034,
-          "exit_px": 24.366,
-          "hold_days": 14,
-          "net_ret_pct": 1.28,
-          "net_pnl": 1779.63,
+          "exit_px": 24.725,
+          "hold_days": 15,
+          "net_ret_pct": 2.77,
+          "net_pnl": 3863.96,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sh.601899|2026-11-23|2026-12-11"
+          "kline_key": "sh.601899|2026-11-23|2026-12-14"
         }
       ]
     },
     "P63_2_5K_CB50_G25_N25": {
       "as_of_date": "2026-12-25",
-      "cash": 1096.0369,
-      "last_nav": 146344.0369,
+      "cash": 722.7356,
+      "last_nav": 147038.7356,
       "held": [
         {
           "symbol": "sh.603332",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-21",
-          "entry_px": 11.2813,
-          "entry_fac": 2.12892485,
+          "entry_px": 11.3914,
+          "entry_fac": 2.09938383,
           "current_px": 10.68,
-          "shares": 13600,
-          "cost": 153465.1688,
+          "shares": 13700,
+          "cost": 156102.4837,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.056796,
-          "entry_ocf_yield": 0.146589,
-          "entry_pv_corr": -0.149775,
+          "hold_days": 9,
+          "entry_ep": 0.055707,
+          "entry_ocf_yield": 0.14378,
+          "entry_pv_corr": -0.259816,
           "queued_sell_reason": "REGIME_EXIT"
         }
       ],
@@ -577,47 +577,47 @@
         ],
         [
           "2026-12-11",
-          30.912241
+          31.432506
         ],
         [
           "2026-12-14",
-          31.444807
+          31.365044
         ],
         [
           "2026-12-15",
-          31.472007
+          31.627147
         ],
         [
           "2026-12-16",
-          30.955207
+          31.106547
         ],
         [
           "2026-12-17",
-          30.873607
+          31.024347
         ],
         [
           "2026-12-18",
-          31.091207
+          31.243547
         ],
         [
           "2026-12-21",
-          31.825607
+          31.983347
         ],
         [
           "2026-12-22",
-          31.825607
+          31.983347
         ],
         [
           "2026-12-23",
-          31.200007
+          31.353147
         ],
         [
           "2026-12-24",
-          30.656007
+          30.805147
         ],
         [
           "2026-12-25",
-          29.268807
+          29.407747
         ]
       ],
       "forward_closed_trades": [
@@ -628,38 +628,38 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 24.034,
-          "exit_px": 24.366,
-          "hold_days": 14,
-          "net_ret_pct": 1.28,
-          "net_pnl": 1933.04,
+          "exit_px": 24.725,
+          "hold_days": 15,
+          "net_ret_pct": 2.77,
+          "net_pnl": 4197.06,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sh.601899|2026-11-23|2026-12-11"
+          "kline_key": "sh.601899|2026-11-23|2026-12-14"
         }
       ]
     },
     "P63_2_5K_CASH": {
       "as_of_date": "2026-12-25",
-      "cash": 1071.6993,
-      "last_nav": 133503.6993,
+      "cash": 614.9436,
+      "last_nav": 134114.9436,
       "held": [
         {
           "symbol": "sh.603332",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-21",
-          "entry_px": 11.2813,
-          "entry_fac": 2.12892485,
+          "entry_px": 11.3914,
+          "entry_fac": 2.09938383,
           "current_px": 10.68,
-          "shares": 12400,
-          "cost": 139924.1245,
+          "shares": 12500,
+          "cost": 142429.2734,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.056796,
-          "entry_ocf_yield": 0.146589,
-          "entry_pv_corr": -0.149775,
+          "hold_days": 9,
+          "entry_ep": 0.055707,
+          "entry_ocf_yield": 0.14378,
+          "entry_pv_corr": -0.259816,
           "queued_sell_reason": "REGIME_EXIT"
         }
       ],
@@ -681,47 +681,47 @@
         ],
         [
           "2026-12-11",
-          28.199165
+          28.66988
         ],
         [
           "2026-12-14",
-          28.68474
+          28.608843
         ],
         [
           "2026-12-15",
-          28.70954
+          28.847989
         ],
         [
           "2026-12-16",
-          28.23834
+          28.372989
         ],
         [
           "2026-12-17",
-          28.16394
+          28.297989
         ],
         [
           "2026-12-18",
-          28.36234
+          28.497989
         ],
         [
           "2026-12-21",
-          29.03194
+          29.172989
         ],
         [
           "2026-12-22",
-          29.03194
+          29.172989
         ],
         [
           "2026-12-23",
-          28.46154
+          28.597989
         ],
         [
           "2026-12-24",
-          27.96554
+          28.097989
         ],
         [
           "2026-12-25",
-          26.70074
+          26.822989
         ]
       ],
       "forward_closed_trades": [
@@ -732,164 +732,164 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 24.034,
-          "exit_px": 24.366,
-          "hold_days": 14,
-          "net_ret_pct": 1.28,
-          "net_pnl": 1748.95,
+          "exit_px": 24.725,
+          "hold_days": 15,
+          "net_ret_pct": 2.77,
+          "net_pnl": 3797.34,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sh.601899|2026-11-23|2026-12-11"
+          "kline_key": "sh.601899|2026-11-23|2026-12-14"
         }
       ]
     },
     "P63_2_STD8_B70_G30": {
       "as_of_date": "2026-12-25",
-      "cash": 49.5766,
-      "last_nav": 12518101.5766,
+      "cash": 2630778.7799,
+      "last_nav": 12954945.7799,
       "held": [
         {
           "symbol": "sh.603332",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-21",
-          "entry_px": 11.2813,
-          "entry_fac": 2.12892485,
+          "entry_px": 11.3914,
+          "entry_fac": 2.09938383,
           "current_px": 10.68,
-          "shares": 145900,
-          "cost": 1646365.3036,
+          "shares": 125400,
+          "cost": 1428850.4709,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.056796,
-          "entry_ocf_yield": 0.146589,
-          "entry_pv_corr": -0.149775,
+          "hold_days": 9,
+          "entry_ep": 0.055707,
+          "entry_ocf_yield": 0.14378,
+          "entry_pv_corr": -0.259816,
           "queued_sell_reason": "REGIME_EXIT"
         },
         {
           "symbol": "sh.603329",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-29",
-          "entry_px": 8.3584,
-          "entry_fac": 1.43667853,
+          "entry_px": 8.3784,
+          "entry_fac": 1.4239645,
           "current_px": 7.92,
-          "shares": 196900,
-          "cost": 1646187.0876,
+          "shares": 132600,
+          "cost": 1111260.6995,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.069757,
-          "entry_ocf_yield": 0.143622,
-          "entry_pv_corr": -0.074037,
+          "hold_days": 9,
+          "entry_ep": 0.069423,
+          "entry_ocf_yield": 0.142936,
+          "entry_pv_corr": -0.122243,
+          "queued_sell_reason": "REGIME_EXIT"
+        },
+        {
+          "symbol": "sz.002748",
+          "sleeve": "TREND",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
+          "pub_date": "2026-10-24",
+          "entry_px": 10.8709,
+          "entry_fac": 1.07965279,
+          "current_px": 10.0,
+          "shares": 156900,
+          "cost": 1706081.3459,
+          "received": 0.0,
+          "hold_days": 9,
+          "entry_ep": 0.055688,
+          "entry_ocf_yield": 0.158416,
+          "entry_pv_corr": -0.224332,
           "queued_sell_reason": "REGIME_EXIT"
         },
         {
           "symbol": "sz.002363",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-29",
-          "entry_px": 6.0861,
-          "entry_fac": 1.24979579,
+          "entry_px": 6.036,
+          "entry_fac": 1.23428428,
           "current_px": 5.88,
-          "shares": 270400,
-          "cost": 1646103.8871,
+          "shares": 224700,
+          "cost": 1356648.6251,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.033588,
-          "entry_ocf_yield": 0.100765,
-          "entry_pv_corr": -0.210698,
+          "hold_days": 9,
+          "entry_ep": 0.033312,
+          "entry_ocf_yield": 0.099935,
+          "entry_pv_corr": -0.2566,
           "queued_sell_reason": "REGIME_EXIT"
         },
         {
           "symbol": "sh.600731",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-29",
-          "entry_px": 4.975,
-          "entry_fac": 1.43093228,
+          "entry_px": 4.995,
+          "entry_fac": 1.42504358,
           "current_px": 4.74,
-          "shares": 330800,
-          "cost": 1646147.8937,
+          "shares": 154000,
+          "cost": 769428.4241,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.052817,
-          "entry_ocf_yield": 0.114444,
-          "entry_pv_corr": -0.258771,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sz.003011",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
-          "pub_date": "2026-10-29",
-          "entry_px": 15.6757,
-          "entry_fac": 1.61477137,
-          "current_px": 14.57,
-          "shares": 105000,
-          "cost": 1646372.2295,
-          "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.057971,
-          "entry_ocf_yield": 0.134747,
-          "entry_pv_corr": 0.00659,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sz.002887",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
-          "pub_date": "2026-10-24",
-          "entry_px": 7.6476,
-          "entry_fac": 4.8161931,
-          "current_px": 7.63,
-          "shares": 215200,
-          "cost": 1646200.0,
-          "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.04565,
-          "entry_ocf_yield": 0.100398,
-          "entry_pv_corr": -0.122224,
+          "hold_days": 9,
+          "entry_ep": 0.052184,
+          "entry_ocf_yield": 0.113073,
+          "entry_pv_corr": -0.190402,
           "queued_sell_reason": "REGIME_EXIT"
         },
         {
           "symbol": "sh.603382",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-30",
-          "entry_px": 15.0951,
+          "entry_px": 15.015,
           "entry_fac": 1.01053667,
           "current_px": 13.79,
-          "shares": 109000,
-          "cost": 1645791.5062,
+          "shares": 93000,
+          "cost": 1396758.0627,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.036269,
-          "entry_ocf_yield": 0.102234,
-          "entry_pv_corr": -0.227296,
+          "hold_days": 9,
+          "entry_ep": 0.036173,
+          "entry_ocf_yield": 0.101963,
+          "entry_pv_corr": -0.184989,
+          "queued_sell_reason": "REGIME_EXIT"
+        },
+        {
+          "symbol": "sz.003011",
+          "sleeve": "TREND",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
+          "pub_date": "2026-10-29",
+          "entry_px": 15.8558,
+          "entry_fac": 1.59936106,
+          "current_px": 14.57,
+          "shares": 97200,
+          "cost": 1541588.3716,
+          "received": 0.0,
+          "hold_days": 9,
+          "entry_ep": 0.056951,
+          "entry_ocf_yield": 0.132377,
+          "entry_pv_corr": 0.021658,
           "queued_sell_reason": "REGIME_EXIT"
         },
         {
           "symbol": "sz.000554",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-28",
-          "entry_px": 5.5756,
-          "entry_fac": 1.05991149,
+          "entry_px": 5.6056,
+          "entry_fac": 1.05991161,
           "current_px": 5.31,
-          "shares": 295200,
-          "cost": 1646336.2509,
+          "shares": 304300,
+          "cost": 1706227.5548,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.069182,
-          "entry_ocf_yield": 0.096598,
-          "entry_pv_corr": -0.218813,
+          "hold_days": 9,
+          "entry_ep": 0.068811,
+          "entry_ocf_yield": 0.096081,
+          "entry_pv_corr": -0.130655,
           "queued_sell_reason": "REGIME_EXIT"
         }
       ],
@@ -914,47 +914,47 @@
         ],
         [
           "2026-12-11",
-          13.169554
+          13.502234
         ],
         [
           "2026-12-14",
-          13.239661
+          13.647622
         ],
         [
           "2026-12-15",
-          13.206003
+          13.638327
         ],
         [
           "2026-12-16",
-          13.050731
+          13.475239
         ],
         [
           "2026-12-17",
-          13.116405
+          13.512015
         ],
         [
           "2026-12-18",
-          13.125438
+          13.521994
         ],
         [
           "2026-12-21",
-          13.33234
+          13.686472
         ],
         [
           "2026-12-22",
-          13.219863
+          13.579198
         ],
         [
           "2026-12-23",
-          12.960904
+          13.375166
         ],
         [
           "2026-12-24",
-          12.869275
+          13.30812
         ],
         [
           "2026-12-25",
-          12.518102
+          12.954946
         ]
       ],
       "forward_closed_trades": [
@@ -965,14 +965,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 24.034,
-          "exit_px": 24.366,
-          "hold_days": 14,
-          "net_ret_pct": 1.28,
-          "net_pnl": 20189.58,
+          "exit_px": 24.725,
+          "hold_days": 15,
+          "net_ret_pct": 2.77,
+          "net_pnl": 43835.94,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sh.601899|2026-11-23|2026-12-11"
+          "kline_key": "sh.601899|2026-11-23|2026-12-14"
         },
         {
           "symbol": "sz.000612",
@@ -981,14 +981,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 8.058,
-          "exit_px": 7.872,
-          "hold_days": 14,
-          "net_ret_pct": -2.41,
-          "net_pnl": -38122.57,
+          "exit_px": 7.952,
+          "hold_days": 15,
+          "net_ret_pct": -1.42,
+          "net_pnl": -22430.23,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sz.000612|2026-11-23|2026-12-11"
+          "kline_key": "sz.000612|2026-11-23|2026-12-14"
         },
         {
           "symbol": "sz.000688",
@@ -997,14 +997,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 16.667,
-          "exit_px": 17.283,
-          "hold_days": 14,
-          "net_ret_pct": 3.59,
-          "net_pnl": 56865.24,
+          "exit_px": 17.652,
+          "hold_days": 15,
+          "net_ret_pct": 5.81,
+          "net_pnl": 91953.49,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sz.000688|2026-11-23|2026-12-11"
+          "kline_key": "sz.000688|2026-11-23|2026-12-14"
         },
         {
           "symbol": "sz.000933",
@@ -1013,14 +1013,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 21.932,
-          "exit_px": 20.679,
-          "hold_days": 14,
-          "net_ret_pct": -5.81,
-          "net_pnl": -91984.8,
+          "exit_px": 20.509,
+          "hold_days": 15,
+          "net_ret_pct": -6.58,
+          "net_pnl": -104237.21,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sz.000933|2026-11-23|2026-12-11"
+          "kline_key": "sz.000933|2026-11-23|2026-12-14"
         },
         {
           "symbol": "sh.603667",
@@ -1029,14 +1029,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 40.891,
-          "exit_px": 50.999,
-          "hold_days": 14,
-          "net_ret_pct": 24.59,
-          "net_pnl": 389272.07,
+          "exit_px": 59.95,
+          "hold_days": 15,
+          "net_ret_pct": 46.46,
+          "net_pnl": 735414.02,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sh.603667|2026-11-23|2026-12-11"
+          "kline_key": "sh.603667|2026-11-23|2026-12-14"
         },
         {
           "symbol": "sz.000833",
@@ -1045,14 +1045,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 14.434,
-          "exit_px": 14.725,
-          "hold_days": 14,
-          "net_ret_pct": 1.91,
-          "net_pnl": 30265.74,
+          "exit_px": 15.025,
+          "hold_days": 15,
+          "net_ret_pct": 3.99,
+          "net_pnl": 63117.86,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sz.000833|2026-11-23|2026-12-11"
+          "kline_key": "sz.000833|2026-11-23|2026-12-14"
         },
         {
           "symbol": "sh.600362",
@@ -1061,14 +1061,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 28.629,
-          "exit_px": 29.271,
-          "hold_days": 14,
-          "net_ret_pct": 2.14,
-          "net_pnl": 33866.26,
+          "exit_px": 29.56,
+          "hold_days": 15,
+          "net_ret_pct": 3.15,
+          "net_pnl": 49875.09,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sh.600362|2026-11-23|2026-12-11"
+          "kline_key": "sh.600362|2026-11-23|2026-12-14"
         },
         {
           "symbol": "sz.000737",
@@ -1077,92 +1077,92 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 9.079,
-          "exit_px": 9.481,
-          "hold_days": 14,
-          "net_ret_pct": 4.32,
-          "net_pnl": 68342.88,
+          "exit_px": 9.6,
+          "hold_days": 15,
+          "net_ret_pct": 5.63,
+          "net_pnl": 89234.05,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sz.000737|2026-11-23|2026-12-11"
+          "kline_key": "sz.000737|2026-11-23|2026-12-14"
         }
       ]
     },
     "P63_2_STD4_B70_G30": {
       "as_of_date": "2026-12-25",
-      "cash": 194.1606,
-      "last_nav": 17221172.1606,
+      "cash": 12136388.961,
+      "last_nav": 17884088.961,
       "held": [
         {
           "symbol": "sh.603332",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-21",
-          "entry_px": 11.2813,
-          "entry_fac": 2.12892485,
+          "entry_px": 11.3914,
+          "entry_fac": 2.09938383,
           "current_px": 10.68,
-          "shares": 400400,
-          "cost": 4518195.1169,
+          "shares": 125400,
+          "cost": 1428850.4709,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.056796,
-          "entry_ocf_yield": 0.146589,
-          "entry_pv_corr": -0.149775,
+          "hold_days": 9,
+          "entry_ep": 0.055707,
+          "entry_ocf_yield": 0.14378,
+          "entry_pv_corr": -0.259816,
           "queued_sell_reason": "REGIME_EXIT"
         },
         {
           "symbol": "sh.603329",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-29",
-          "entry_px": 8.3584,
-          "entry_fac": 1.43667853,
+          "entry_px": 8.3784,
+          "entry_fac": 1.4239645,
           "current_px": 7.92,
-          "shares": 540400,
-          "cost": 4518026.928,
+          "shares": 132600,
+          "cost": 1111260.6995,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.069757,
-          "entry_ocf_yield": 0.143622,
-          "entry_pv_corr": -0.074037,
+          "hold_days": 9,
+          "entry_ep": 0.069423,
+          "entry_ocf_yield": 0.142936,
+          "entry_pv_corr": -0.122243,
+          "queued_sell_reason": "REGIME_EXIT"
+        },
+        {
+          "symbol": "sz.002748",
+          "sleeve": "TREND",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
+          "pub_date": "2026-10-24",
+          "entry_px": 10.8709,
+          "entry_fac": 1.07965279,
+          "current_px": 10.0,
+          "shares": 203700,
+          "cost": 2214969.8545,
+          "received": 0.0,
+          "hold_days": 9,
+          "entry_ep": 0.055688,
+          "entry_ocf_yield": 0.158416,
+          "entry_pv_corr": -0.224332,
           "queued_sell_reason": "REGIME_EXIT"
         },
         {
           "symbol": "sz.002363",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-29",
-          "entry_px": 6.0861,
-          "entry_fac": 1.24979579,
+          "entry_px": 6.036,
+          "entry_fac": 1.23428428,
           "current_px": 5.88,
-          "shares": 742200,
-          "cost": 4518262.9623,
+          "shares": 224700,
+          "cost": 1356648.6251,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.033588,
-          "entry_ocf_yield": 0.100765,
-          "entry_pv_corr": -0.210698,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sh.600731",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
-          "pub_date": "2026-10-29",
-          "entry_px": 4.975,
-          "entry_fac": 1.43093228,
-          "current_px": 4.74,
-          "shares": 907300,
-          "cost": 4514963.6759,
-          "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.052817,
-          "entry_ocf_yield": 0.114444,
-          "entry_pv_corr": -0.258771,
+          "hold_days": 9,
+          "entry_ep": 0.033312,
+          "entry_ocf_yield": 0.099935,
+          "entry_pv_corr": -0.2566,
           "queued_sell_reason": "REGIME_EXIT"
         }
       ],
@@ -1187,47 +1187,47 @@
         ],
         [
           "2026-12-11",
-          18.069643
+          18.285214
         ],
         [
           "2026-12-14",
-          18.170661
+          18.248119
         ],
         [
           "2026-12-15",
-          18.100629
+          18.250677
         ],
         [
           "2026-12-16",
-          17.877513
+          18.181677
         ],
         [
           "2026-12-17",
-          17.883448
+          18.180471
         ],
         [
           "2026-12-18",
-          17.933427
+          18.184911
         ],
         [
           "2026-12-21",
-          18.247867
+          18.29739
         ],
         [
           "2026-12-22",
-          18.169627
+          18.230442
         ],
         [
           "2026-12-23",
-          17.888631
+          18.114747
         ],
         [
           "2026-12-24",
-          17.803048
+          18.102048
         ],
         [
           "2026-12-25",
-          17.221172
+          17.884089
         ]
       ],
       "forward_closed_trades": [
@@ -1238,14 +1238,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 24.034,
-          "exit_px": 24.366,
-          "hold_days": 14,
-          "net_ret_pct": 1.28,
-          "net_pnl": 57991.33,
+          "exit_px": 24.725,
+          "hold_days": 15,
+          "net_ret_pct": 2.77,
+          "net_pnl": 125911.74,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sh.601899|2026-11-23|2026-12-11"
+          "kline_key": "sh.601899|2026-11-23|2026-12-14"
         },
         {
           "symbol": "sz.000612",
@@ -1254,14 +1254,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 8.058,
-          "exit_px": 7.872,
-          "hold_days": 14,
-          "net_ret_pct": -2.41,
-          "net_pnl": -109401.1,
+          "exit_px": 7.952,
+          "hold_days": 15,
+          "net_ret_pct": -1.42,
+          "net_pnl": -64368.49,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sz.000612|2026-11-23|2026-12-11"
+          "kline_key": "sz.000612|2026-11-23|2026-12-14"
         },
         {
           "symbol": "sz.000688",
@@ -1270,14 +1270,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 16.667,
-          "exit_px": 17.283,
-          "hold_days": 14,
-          "net_ret_pct": 3.59,
-          "net_pnl": 163173.3,
+          "exit_px": 17.652,
+          "hold_days": 15,
+          "net_ret_pct": 5.81,
+          "net_pnl": 263858.11,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sz.000688|2026-11-23|2026-12-11"
+          "kline_key": "sz.000688|2026-11-23|2026-12-14"
         },
         {
           "symbol": "sz.000933",
@@ -1286,164 +1286,164 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 21.932,
-          "exit_px": 20.679,
-          "hold_days": 14,
-          "net_ret_pct": -5.81,
-          "net_pnl": -263978.53,
+          "exit_px": 20.509,
+          "hold_days": 15,
+          "net_ret_pct": -6.58,
+          "net_pnl": -299140.59,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sz.000933|2026-11-23|2026-12-11"
+          "kline_key": "sz.000933|2026-11-23|2026-12-14"
         }
       ]
     },
     "P63_2_STD8_CASH": {
       "as_of_date": "2026-12-25",
-      "cash": 1328.4842,
-      "last_nav": 12596318.4842,
+      "cash": 2695271.7955,
+      "last_nav": 13039527.7955,
       "held": [
         {
           "symbol": "sh.603332",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-21",
-          "entry_px": 11.2813,
-          "entry_fac": 2.12892485,
+          "entry_px": 11.3914,
+          "entry_fac": 2.09938383,
           "current_px": 10.68,
-          "shares": 146800,
-          "cost": 1656521.0868,
+          "shares": 125400,
+          "cost": 1428850.4709,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.056796,
-          "entry_ocf_yield": 0.146589,
-          "entry_pv_corr": -0.149775,
+          "hold_days": 9,
+          "entry_ep": 0.055707,
+          "entry_ocf_yield": 0.14378,
+          "entry_pv_corr": -0.259816,
           "queued_sell_reason": "REGIME_EXIT"
         },
         {
           "symbol": "sh.603329",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-29",
-          "entry_px": 8.3584,
-          "entry_fac": 1.43667853,
+          "entry_px": 8.3784,
+          "entry_fac": 1.4239645,
           "current_px": 7.92,
-          "shares": 198100,
-          "cost": 1656219.7158,
+          "shares": 132600,
+          "cost": 1111260.6995,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.069757,
-          "entry_ocf_yield": 0.143622,
-          "entry_pv_corr": -0.074037,
+          "hold_days": 9,
+          "entry_ep": 0.069423,
+          "entry_ocf_yield": 0.142936,
+          "entry_pv_corr": -0.122243,
+          "queued_sell_reason": "REGIME_EXIT"
+        },
+        {
+          "symbol": "sz.002748",
+          "sleeve": "TREND",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
+          "pub_date": "2026-10-24",
+          "entry_px": 10.8709,
+          "entry_fac": 1.07965279,
+          "current_px": 10.0,
+          "shares": 157900,
+          "cost": 1716955.032,
+          "received": 0.0,
+          "hold_days": 9,
+          "entry_ep": 0.055688,
+          "entry_ocf_yield": 0.158416,
+          "entry_pv_corr": -0.224332,
           "queued_sell_reason": "REGIME_EXIT"
         },
         {
           "symbol": "sz.002363",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-29",
-          "entry_px": 6.0861,
-          "entry_fac": 1.24979579,
+          "entry_px": 6.036,
+          "entry_fac": 1.23428428,
           "current_px": 5.88,
-          "shares": 272100,
-          "cost": 1656452.913,
+          "shares": 224700,
+          "cost": 1356648.6251,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.033588,
-          "entry_ocf_yield": 0.100765,
-          "entry_pv_corr": -0.210698,
+          "hold_days": 9,
+          "entry_ep": 0.033312,
+          "entry_ocf_yield": 0.099935,
+          "entry_pv_corr": -0.2566,
           "queued_sell_reason": "REGIME_EXIT"
         },
         {
           "symbol": "sh.600731",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-29",
-          "entry_px": 4.975,
-          "entry_fac": 1.43093228,
+          "entry_px": 4.995,
+          "entry_fac": 1.42504358,
           "current_px": 4.74,
-          "shares": 332900,
-          "cost": 1656598.0466,
+          "shares": 154000,
+          "cost": 769428.4241,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.052817,
-          "entry_ocf_yield": 0.114444,
-          "entry_pv_corr": -0.258771,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sz.003011",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
-          "pub_date": "2026-10-29",
-          "entry_px": 15.6757,
-          "entry_fac": 1.61477137,
-          "current_px": 14.57,
-          "shares": 105600,
-          "cost": 1655780.0708,
-          "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.057971,
-          "entry_ocf_yield": 0.134747,
-          "entry_pv_corr": 0.00659,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sz.002887",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
-          "pub_date": "2026-10-24",
-          "entry_px": 7.6476,
-          "entry_fac": 4.8161931,
-          "current_px": 7.63,
-          "shares": 216500,
-          "cost": 1656144.5167,
-          "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.04565,
-          "entry_ocf_yield": 0.100398,
-          "entry_pv_corr": -0.122224,
+          "hold_days": 9,
+          "entry_ep": 0.052184,
+          "entry_ocf_yield": 0.113073,
+          "entry_pv_corr": -0.190402,
           "queued_sell_reason": "REGIME_EXIT"
         },
         {
           "symbol": "sh.603382",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-30",
-          "entry_px": 15.0951,
+          "entry_px": 15.015,
           "entry_fac": 1.01053667,
           "current_px": 13.79,
-          "shares": 109700,
-          "cost": 1656360.8095,
+          "shares": 93000,
+          "cost": 1396758.0627,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.036269,
-          "entry_ocf_yield": 0.102234,
-          "entry_pv_corr": -0.227296,
+          "hold_days": 9,
+          "entry_ep": 0.036173,
+          "entry_ocf_yield": 0.101963,
+          "entry_pv_corr": -0.184989,
+          "queued_sell_reason": "REGIME_EXIT"
+        },
+        {
+          "symbol": "sz.003011",
+          "sleeve": "TREND",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
+          "pub_date": "2026-10-29",
+          "entry_px": 15.8558,
+          "entry_fac": 1.59936106,
+          "current_px": 14.57,
+          "shares": 97200,
+          "cost": 1541588.3716,
+          "received": 0.0,
+          "hold_days": 9,
+          "entry_ep": 0.056951,
+          "entry_ocf_yield": 0.132377,
+          "entry_pv_corr": 0.021658,
           "queued_sell_reason": "REGIME_EXIT"
         },
         {
           "symbol": "sz.000554",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-28",
-          "entry_px": 5.5756,
-          "entry_fac": 1.05991149,
+          "entry_px": 5.6056,
+          "entry_fac": 1.05991161,
           "current_px": 5.31,
-          "shares": 297000,
-          "cost": 1656374.8866,
+          "shares": 306200,
+          "cost": 1716880.9638,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.069182,
-          "entry_ocf_yield": 0.096598,
-          "entry_pv_corr": -0.218813,
+          "hold_days": 9,
+          "entry_ep": 0.068811,
+          "entry_ocf_yield": 0.096081,
+          "entry_pv_corr": -0.130655,
           "queued_sell_reason": "REGIME_EXIT"
         }
       ],
@@ -1465,47 +1465,47 @@
         ],
         [
           "2026-12-11",
-          13.251781
+          13.587144
         ],
         [
           "2026-12-14",
-          13.322309
+          13.733642
         ],
         [
           "2026-12-15",
-          13.288448
+          13.72428
         ],
         [
           "2026-12-16",
-          13.132229
+          13.560922
         ],
         [
           "2026-12-17",
-          13.198294
+          13.597792
         ],
         [
           "2026-12-18",
-          13.207388
+          13.607692
         ],
         [
           "2026-12-21",
-          13.415558
+          13.772407
         ],
         [
           "2026-12-22",
-          13.302389
+          13.664807
         ],
         [
           "2026-12-23",
-          13.041853
+          13.460412
         ],
         [
           "2026-12-24",
-          12.949662
+          13.393203
         ],
         [
           "2026-12-25",
-          12.596318
+          13.039528
         ]
       ],
       "forward_closed_trades": [
@@ -1516,14 +1516,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 24.034,
-          "exit_px": 24.366,
-          "hold_days": 14,
-          "net_ret_pct": 1.28,
-          "net_pnl": 20373.68,
+          "exit_px": 24.725,
+          "hold_days": 15,
+          "net_ret_pct": 2.77,
+          "net_pnl": 44235.66,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sh.601899|2026-11-23|2026-12-11"
+          "kline_key": "sh.601899|2026-11-23|2026-12-14"
         },
         {
           "symbol": "sz.000612",
@@ -1532,14 +1532,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 8.058,
-          "exit_px": 7.872,
-          "hold_days": 14,
-          "net_ret_pct": -2.41,
-          "net_pnl": -38452.38,
+          "exit_px": 7.952,
+          "hold_days": 15,
+          "net_ret_pct": -1.42,
+          "net_pnl": -22624.29,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sz.000612|2026-11-23|2026-12-11"
+          "kline_key": "sz.000612|2026-11-23|2026-12-14"
         },
         {
           "symbol": "sz.000688",
@@ -1548,14 +1548,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 16.667,
-          "exit_px": 17.283,
-          "hold_days": 14,
-          "net_ret_pct": 3.59,
-          "net_pnl": 57344.1,
+          "exit_px": 17.652,
+          "hold_days": 15,
+          "net_ret_pct": 5.81,
+          "net_pnl": 92727.83,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sz.000688|2026-11-23|2026-12-11"
+          "kline_key": "sz.000688|2026-11-23|2026-12-14"
         },
         {
           "symbol": "sz.000933",
@@ -1564,14 +1564,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 21.932,
-          "exit_px": 20.679,
-          "hold_days": 14,
-          "net_ret_pct": -5.81,
-          "net_pnl": -92749.21,
+          "exit_px": 20.509,
+          "hold_days": 15,
+          "net_ret_pct": -6.58,
+          "net_pnl": -105103.45,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sz.000933|2026-11-23|2026-12-11"
+          "kline_key": "sz.000933|2026-11-23|2026-12-14"
         },
         {
           "symbol": "sh.603667",
@@ -1580,14 +1580,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 40.891,
-          "exit_px": 50.999,
-          "hold_days": 14,
-          "net_ret_pct": 24.59,
-          "net_pnl": 392289.69,
+          "exit_px": 59.95,
+          "hold_days": 15,
+          "net_ret_pct": 46.46,
+          "net_pnl": 741114.9,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sh.603667|2026-11-23|2026-12-11"
+          "kline_key": "sh.603667|2026-11-23|2026-12-14"
         },
         {
           "symbol": "sz.000833",
@@ -1596,14 +1596,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 14.434,
-          "exit_px": 14.725,
-          "hold_days": 14,
-          "net_ret_pct": 1.91,
-          "net_pnl": 30514.05,
+          "exit_px": 15.025,
+          "hold_days": 15,
+          "net_ret_pct": 3.99,
+          "net_pnl": 63635.69,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sz.000833|2026-11-23|2026-12-11"
+          "kline_key": "sz.000833|2026-11-23|2026-12-14"
         },
         {
           "symbol": "sh.600362",
@@ -1612,14 +1612,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 28.629,
-          "exit_px": 29.271,
-          "hold_days": 14,
-          "net_ret_pct": 2.14,
-          "net_pnl": 34111.22,
+          "exit_px": 29.56,
+          "hold_days": 15,
+          "net_ret_pct": 3.15,
+          "net_pnl": 50235.85,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sh.600362|2026-11-23|2026-12-11"
+          "kline_key": "sh.600362|2026-11-23|2026-12-14"
         },
         {
           "symbol": "sz.000737",
@@ -1628,92 +1628,92 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 9.079,
-          "exit_px": 9.481,
-          "hold_days": 14,
-          "net_ret_pct": 4.32,
-          "net_pnl": 68930.69,
+          "exit_px": 9.6,
+          "hold_days": 15,
+          "net_ret_pct": 5.63,
+          "net_pnl": 90001.55,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sz.000737|2026-11-23|2026-12-11"
+          "kline_key": "sz.000737|2026-11-23|2026-12-14"
         }
       ]
     },
     "P63_2_STD4_CASH": {
       "as_of_date": "2026-12-25",
-      "cash": 53.3449,
-      "last_nav": 15863735.3449,
+      "cash": 10698446.5611,
+      "last_nav": 16446146.5611,
       "held": [
         {
           "symbol": "sh.603332",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-21",
-          "entry_px": 11.2813,
-          "entry_fac": 2.12892485,
+          "entry_px": 11.3914,
+          "entry_fac": 2.09938383,
           "current_px": 10.68,
-          "shares": 368800,
-          "cost": 4161614.2835,
+          "shares": 125400,
+          "cost": 1428850.4709,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.056796,
-          "entry_ocf_yield": 0.146589,
-          "entry_pv_corr": -0.149775,
+          "hold_days": 9,
+          "entry_ep": 0.055707,
+          "entry_ocf_yield": 0.14378,
+          "entry_pv_corr": -0.259816,
           "queued_sell_reason": "REGIME_EXIT"
         },
         {
           "symbol": "sh.603329",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-29",
-          "entry_px": 8.3584,
-          "entry_fac": 1.43667853,
+          "entry_px": 8.3784,
+          "entry_fac": 1.4239645,
           "current_px": 7.92,
-          "shares": 497800,
-          "cost": 4161868.6247,
+          "shares": 132600,
+          "cost": 1111260.6995,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.069757,
-          "entry_ocf_yield": 0.143622,
-          "entry_pv_corr": -0.074037,
+          "hold_days": 9,
+          "entry_ep": 0.069423,
+          "entry_ocf_yield": 0.142936,
+          "entry_pv_corr": -0.122243,
+          "queued_sell_reason": "REGIME_EXIT"
+        },
+        {
+          "symbol": "sz.002748",
+          "sleeve": "TREND",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
+          "pub_date": "2026-10-24",
+          "entry_px": 10.8709,
+          "entry_fac": 1.07965279,
+          "current_px": 10.0,
+          "shares": 203700,
+          "cost": 2214969.8545,
+          "received": 0.0,
+          "hold_days": 9,
+          "entry_ep": 0.055688,
+          "entry_ocf_yield": 0.158416,
+          "entry_pv_corr": -0.224332,
           "queued_sell_reason": "REGIME_EXIT"
         },
         {
           "symbol": "sz.002363",
           "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
+          "entry_date": "2026-12-15",
+          "signal_date": "2026-12-14",
           "pub_date": "2026-10-29",
-          "entry_px": 6.0861,
-          "entry_fac": 1.24979579,
+          "entry_px": 6.036,
+          "entry_fac": 1.23428428,
           "current_px": 5.88,
-          "shares": 683700,
-          "cost": 4162134.7175,
+          "shares": 224700,
+          "cost": 1356648.6251,
           "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.033588,
-          "entry_ocf_yield": 0.100765,
-          "entry_pv_corr": -0.210698,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sh.600731",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-14",
-          "signal_date": "2026-12-11",
-          "pub_date": "2026-10-29",
-          "entry_px": 4.975,
-          "entry_fac": 1.43093228,
-          "current_px": 4.74,
-          "shares": 835900,
-          "cost": 4159658.4775,
-          "received": 0.0,
-          "hold_days": 10,
-          "entry_ep": 0.052817,
-          "entry_ocf_yield": 0.114444,
-          "entry_pv_corr": -0.258771,
+          "hold_days": 9,
+          "entry_ep": 0.033312,
+          "entry_ocf_yield": 0.099935,
+          "entry_pv_corr": -0.2566,
           "queued_sell_reason": "REGIME_EXIT"
         }
       ],
@@ -1735,47 +1735,47 @@
         ],
         [
           "2026-12-11",
-          16.645329
+          16.844396
         ],
         [
           "2026-12-14",
-          16.738381
+          16.810176
         ],
         [
           "2026-12-15",
-          16.673862
+          16.812735
         ],
         [
           "2026-12-16",
-          16.468336
+          16.743735
         ],
         [
           "2026-12-17",
-          16.473803
+          16.742529
         ],
         [
           "2026-12-18",
-          16.519838
+          16.746969
         ],
         [
           "2026-12-21",
-          16.809489
+          16.859448
         ],
         [
           "2026-12-22",
-          16.737414
+          16.7925
         ],
         [
           "2026-12-23",
-          16.478572
+          16.676805
         ],
         [
           "2026-12-24",
-          16.399735
+          16.664106
         ],
         [
           "2026-12-25",
-          15.863735
+          16.446147
         ]
       ],
       "forward_closed_trades": [
@@ -1786,14 +1786,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 24.034,
-          "exit_px": 24.366,
-          "hold_days": 14,
-          "net_ret_pct": 1.28,
-          "net_pnl": 53572.95,
+          "exit_px": 24.725,
+          "hold_days": 15,
+          "net_ret_pct": 2.77,
+          "net_pnl": 116318.47,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sh.601899|2026-11-23|2026-12-11"
+          "kline_key": "sh.601899|2026-11-23|2026-12-14"
         },
         {
           "symbol": "sz.000612",
@@ -1802,14 +1802,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 8.058,
-          "exit_px": 7.872,
-          "hold_days": 14,
-          "net_ret_pct": -2.41,
-          "net_pnl": -101019.96,
+          "exit_px": 7.952,
+          "hold_days": 15,
+          "net_ret_pct": -1.42,
+          "net_pnl": -59437.26,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sz.000612|2026-11-23|2026-12-11"
+          "kline_key": "sz.000612|2026-11-23|2026-12-14"
         },
         {
           "symbol": "sz.000688",
@@ -1818,14 +1818,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 16.667,
-          "exit_px": 17.283,
-          "hold_days": 14,
-          "net_ret_pct": 3.59,
-          "net_pnl": 150662.95,
+          "exit_px": 17.652,
+          "hold_days": 15,
+          "net_ret_pct": 5.81,
+          "net_pnl": 243628.34,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sz.000688|2026-11-23|2026-12-11"
+          "kline_key": "sz.000688|2026-11-23|2026-12-14"
         },
         {
           "symbol": "sz.000933",
@@ -1834,14 +1834,14 @@
           "pub_date": "",
           "signal_date": "2026-11-20",
           "entry_date": "2026-11-23",
-          "exit_date": "2026-12-11",
+          "exit_date": "2026-12-14",
           "entry_px": 21.932,
-          "exit_px": 20.679,
-          "hold_days": 14,
-          "net_ret_pct": -5.81,
-          "net_pnl": -243594.09,
+          "exit_px": 20.509,
+          "hold_days": 15,
+          "net_ret_pct": -6.58,
+          "net_pnl": -276040.93,
           "reason": "PANIC_HARVEST_60",
-          "kline_key": "sz.000933|2026-11-23|2026-12-11"
+          "kline_key": "sz.000933|2026-11-23|2026-12-14"
         }
       ]
     }
@@ -1894,8 +1894,8 @@
   "forward_macro_points": [
     [
       "2026-12-08",
-      0.4241,
-      0.5016,
+      0.3687,
+      0.456,
       0.61852,
       0.61536,
       0.66903,
@@ -1908,8 +1908,8 @@
     ],
     [
       "2026-12-09",
-      0.3189,
-      0.405,
+      0.2866,
+      0.3767,
       0.60958,
       0.61191,
       0.66677,
@@ -1922,8 +1922,8 @@
     ],
     [
       "2026-12-10",
-      0.5959,
-      0.6223,
+      0.5459,
+      0.5855,
       0.62073,
       0.60939,
       0.66476,
@@ -1936,8 +1936,8 @@
     ],
     [
       "2026-12-11",
-      0.774,
-      0.737,
+      0.7333,
+      0.6956,
       0.62704,
       0.60784,
       0.66305,
@@ -1950,8 +1950,8 @@
     ],
     [
       "2026-12-14",
-      0.8563,
-      0.8346,
+      0.8364,
+      0.812,
       0.63244,
       0.60713,
       0.66168,
@@ -1964,8 +1964,8 @@
     ],
     [
       "2026-12-15",
-      0.8122,
-      0.807,
+      0.7936,
+      0.786,
       0.62746,
       0.60679,
       0.6602,
@@ -1978,8 +1978,8 @@
     ],
     [
       "2026-12-16",
-      0.704,
-      0.7211,
+      0.6796,
+      0.7021,
       0.61945,
       0.60647,
       0.65886,
@@ -1992,8 +1992,8 @@
     ],
     [
       "2026-12-17",
-      0.7163,
-      0.7002,
+      0.6994,
+      0.6844,
       0.62103,
       0.60718,
       0.6574,
@@ -2006,8 +2006,8 @@
     ],
     [
       "2026-12-18",
-      0.6494,
-      0.6345,
+      0.6372,
+      0.6193,
       0.61962,
       0.60931,
       0.65587,
@@ -2020,8 +2020,8 @@
     ],
     [
       "2026-12-21",
-      0.8037,
-      0.7659,
+      0.7979,
+      0.7567,
       0.63176,
       0.61137,
       0.65441,
@@ -2034,8 +2034,8 @@
     ],
     [
       "2026-12-22",
-      0.6428,
-      0.6223,
+      0.6271,
+      0.6098,
       0.62237,
       0.61308,
       0.65252,
@@ -2048,8 +2048,8 @@
     ],
     [
       "2026-12-23",
-      0.3528,
-      0.4051,
+      0.3424,
+      0.4005,
       0.60834,
       0.61499,
       0.65039,
@@ -2062,8 +2062,8 @@
     ],
     [
       "2026-12-24",
-      0.3108,
-      0.3575,
+      0.3113,
+      0.3604,
       0.60827,
       0.61696,
       0.64837,
@@ -2076,8 +2076,8 @@
     ],
     [
       "2026-12-25",
-      0.1667,
-      0.251,
+      0.1644,
+      0.25,
       0.58709,
       0.6163,
       0.64606,

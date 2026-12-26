@@ -918,3 +918,26 @@ def test_can_append_ths_snapshot_and_fetch_tencent_end_filter() -> None:
     client.get.return_value = resp
     df = fetch_tencent(client, "USZJ159259", "0.159259", adjusted=False, beg_iso="2026-12-01", end_iso="2026-12-25")
     assert df["trade_date"].tolist() == ["2026-12-24", "2026-12-25"]
+
+
+def test_build_spot_prices_includes_511220_smallcap_bond() -> None:
+    assert "USHJ511220" in update_snapshot.FOCUS_CN_SECIDS
+    assert update_snapshot.FOCUS_CN_SECIDS["USHJ511220"] == "1.511220"
+    assert update_snapshot.ETF_NAMES["USHJ511220"] == "城投债ETF"
+    cn_unadj = {
+        "USHJ511010": pd.DataFrame({"trade_date": ["2026-12-25"], "close": [140.70]}),
+        "USHJ511220": pd.DataFrame({"trade_date": ["2026-12-25"], "close": [10.12]}),
+    }
+    spot = build_spot_prices(cn_unadj, {}, {})
+    assert spot["USHJ511220"] == {
+        "symbol": "USHJ511220",
+        "code": "511220",
+        "name": "城投债ETF",
+        "date": "2026-12-25",
+        "close": 10.12,
+        "currency": "CNY",
+        "lot_size": 100,
+        "market": "CN",
+    }
+    assert spot["USHJ511010"]["close"] == 140.70
+

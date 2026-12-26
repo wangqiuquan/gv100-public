@@ -123,7 +123,7 @@ export function App() {
     };
   }, []);
 
-  const needsM3Snapshot = mainTab === 'overview' || mainTab === 'm3';
+  const needsM3Snapshot = mainTab === 'overview' || mainTab === 'm3' || mainTab === 'planner';
 
   useEffect(() => {
     if (!needsM3Snapshot || m3Data) return;
@@ -628,6 +628,7 @@ export function App() {
             data={data}
             initialStrategyId={plannerStrategyId}
             onSelectStrategyId={setPlannerStrategyId}
+            fallbackCnQuotes={m3Data?.etf_latest_prices?.USHJ511220 ? { USHJ511220: m3Data.etf_latest_prices.USHJ511220 } : undefined}
           />
         )}
         </ErrorBoundary>

@@ -1,5 +1,29 @@
 import type { FocusStrategy, SnapshotData, SpotPriceItem } from './types';
 
+export const BOND_ORIGINAL_SYMBOL = 'USHJ511010';
+export const BOND_SMALLCAP_SYMBOL = 'USHJ511220';
+export const BOND_SMALLCAP_CODE = '511220';
+export const BOND_SMALLCAP_NAME = '城投债ETF';
+export const SMALLCAP_BOND_HINT_THRESHOLD_CNY = 30000;
+
+const BOND_CAPABLE_STRATEGY_IDS = new Set([
+  'GV100_F5',
+  'GV100_F3',
+  'V3_3',
+  'M5_1',
+  'B2_6',
+  'B2_5',
+  'B2_4',
+  'PAA',
+]);
+
+export interface FallbackCnSpotQuote {
+  code: string;
+  name: string;
+  close: number;
+  trade_date?: string;
+}
+
 export type PlannerStrategyId =
   | 'GV100_R3'
   | 'GV100_A3'
@@ -102,7 +126,10 @@ export interface MonthlyDcaResult {
   monthlyPoints: Array<{ d: string; invested: number; value: number }>;
 }
 
-export function buildSpotMap(data: SnapshotData): Record<string, SpotPriceItem> {
+export function buildSpotMap(
+  data: SnapshotData,
+  fallbackCnQuotes?: Record<string, FallbackCnSpotQuote | undefined>,
+): Record<string, SpotPriceItem> {
   const map: Record<string, SpotPriceItem> = { ...(data.spot_prices || {}) };
   // Ensure 159259 / 159263 are always available even with an older snapshot schema
   if (!map.USZJ159259 && data.etf_spot_prices?.['159259']) {
@@ -131,7 +158,53 @@ export function buildSpotMap(data: SnapshotData): Record<string, SpotPriceItem> 
       market: 'CN',
     };
   }
+  if (fallbackCnQuotes) {
+    for (const [sym, q] of Object.entries(fallbackCnQuotes)) {
+      if (!q || map[sym] || !Number.isFinite(q.close) || q.close <= 0) continue;
+      map[sym] = {
+        symbol: sym,
+        code: q.code,
+        name: q.name,
+        date: q.trade_date || data.meta.latest_trade_date,
+        close: q.close,
+        currency: 'CNY',
+        lot_size: 100,
+        market: 'CN',
+      };
+    }
+  }
   return map;
+}
+
+export function strategyCanHoldBond511010(option: Pick<StrategyOption, 'id' | 'targets' | 'relatedSymbols'>): boolean {
+  return (
+    BOND_CAPABLE_STRATEGY_IDS.has(option.id)
+    || option.targets.some((t) => t.symbol === BOND_ORIGINAL_SYMBOL)
+    || option.relatedSymbols.includes(BOND_ORIGINAL_SYMBOL)
+  );
+}
+
+export function applySmallCapBondTargets(
+  targets: StrategyTarget[],
+  spotPrices?: Record<string, SpotPriceItem>,
+): StrategyTarget[] {
+  const merged = new Map<string, StrategyTarget>();
+  for (const t of targets) {
+    if (t.symbol === BOND_ORIGINAL_SYMBOL) {
+      const sp = spotPrices?.[BOND_SMALLCAP_SYMBOL];
+      const existing = merged.get(BOND_SMALLCAP_SYMBOL);
+      merged.set(BOND_SMALLCAP_SYMBOL, {
+        symbol: BOND_SMALLCAP_SYMBOL,
+        code: sp?.code ?? BOND_SMALLCAP_CODE,
+        name: sp?.name ?? BOND_SMALLCAP_NAME,
+        weight: (existing?.weight ?? 0) + t.weight,
+      });
+    } else {
+      const existing = merged.get(t.symbol);
+      merged.set(t.symbol, existing ? { ...existing, weight: existing.weight + t.weight } : { ...t });
+    }
+  }
+  return Array.from(merged.values());
 }
 
 export function buildStrategyOptions(data: SnapshotData): StrategyOption[] {
@@ -219,7 +292,7 @@ export function buildStrategyOptions(data: SnapshotData): StrategyOption[] {
               name: w.name,
               weight: w.weight,
             })),
-            relatedSymbols: ['USZJ159259', 'USZJ159263', 'USHJ518880', 'USHJ513100', 'USHJ511010'],
+            relatedSymbols: ['USZJ159259', 'USZJ159263', 'USHJ518880', 'USHJ513100', 'USHJ511010', 'USHJ511220'],
             latestDate: etfPack.latest_date,
             releaseDate: etfPack.release_date,
             rebalanceNote: 'M1A日频滞后 + 波动>35%/48%刹车 + 双破MA120封顶50% → 动态黄金/纳指/国债（1万小资金国债腿可换511220）',
@@ -245,7 +318,7 @@ export function buildStrategyOptions(data: SnapshotData): StrategyOption[] {
               name: w.name,
               weight: w.weight,
             })),
-            relatedSymbols: ['USZJ159259', 'USZJ159263', 'USHJ511010', 'USHJ518880'],
+            relatedSymbols: ['USZJ159259', 'USZJ159263', 'USHJ511010', 'USHJ511220', 'USHJ518880'],
             latestDate: etfPack.latest_date,
             releaseDate: etfPack.release_date,
             rebalanceNote: 'M1A日频滞后 + 波动>35%/48%刹车 + 双破MA120封顶50% → 纯国内70债30金·零QDII溢价（1万小资金国债腿可换511220）',
@@ -307,6 +380,9 @@ export function buildStrategyOptions(data: SnapshotData): StrategyOption[] {
         if (!targetSet.has(item.symbol)) related.add(item.symbol);
       }
     }
+    if (BOND_CAPABLE_STRATEGY_IDS.has(fs.id) || targetSet.has(BOND_ORIGINAL_SYMBOL) || related.has(BOND_ORIGINAL_SYMBOL)) {
+      related.add(BOND_SMALLCAP_SYMBOL);
+    }
     options.push({
       id: fs.id,
       group: 'FOCUS',
@@ -341,8 +417,12 @@ export function computeInflowPlan(params: {
   existingShares: Record<string, number>;
   mode: InflowMode;
   feeBufferPct?: number;
+  substituteBond511220?: boolean;
 }): InflowPlanResult {
-  const { targets, spotPrices, mode } = params;
+  const { spotPrices, mode, substituteBond511220 } = params;
+  const targets = substituteBond511220
+    ? applySmallCapBondTargets(params.targets, spotPrices)
+    : params.targets;
   const hasValidFx = Boolean(params.fxRate && Number.isFinite(params.fxRate) && Number(params.fxRate) > 0);
   const availableCashCny = Math.max(0, Number(params.newCashCny) || 0) + Math.max(0, Number(params.extraCashCny) || 0);
   const feeBufferPct = Math.max(0, Math.min(0.05, Number(params.feeBufferPct) || 0));

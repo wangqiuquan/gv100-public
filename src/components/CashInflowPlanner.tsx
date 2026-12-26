@@ -1,9 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  BOND_ORIGINAL_SYMBOL,
+  BOND_SMALLCAP_SYMBOL,
+  SMALLCAP_BOND_HINT_THRESHOLD_CNY,
+  applySmallCapBondTargets,
   buildSpotMap,
   buildStrategyOptions,
   computeInflowPlan,
   simulateMonthlyDca,
+  strategyCanHoldBond511010,
+  type FallbackCnSpotQuote,
   type InflowMode,
 } from '../allocation';
 import { daysUntil, findReleaseMarkerX, fmtPct, retTone } from '../format';
@@ -13,6 +19,7 @@ interface Props {
   data: SnapshotData;
   initialStrategyId: string;
   onSelectStrategyId: (id: string) => void;
+  fallbackCnQuotes?: Record<string, FallbackCnSpotQuote | undefined>;
 }
 
 const STORAGE_PREFIX = 'gv100_public_holdings_v1:';
@@ -66,8 +73,8 @@ function fmtMoneyCny(v: number): string {
   return `¥${v.toLocaleString('zh-CN', { maximumFractionDigits: 0 })}`;
 }
 
-export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId }: Props) {
-  const spotMap = useMemo(() => buildSpotMap(data), [data]);
+export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId, fallbackCnQuotes }: Props) {
+  const spotMap = useMemo(() => buildSpotMap(data, fallbackCnQuotes), [data, fallbackCnQuotes]);
   const options = useMemo(() => buildStrategyOptions(data), [data]);
   const selected = useMemo(
     () =>
@@ -82,11 +89,35 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
   const [feeBufferPct, setFeeBufferPct] = useState<number>(0.003);
   const [manualFx, setManualFx] = useState<string>('');
   const [mode, setMode] = useState<InflowMode>('buy_only');
+  const [useSmallCapBond, setUseSmallCapBond] = useState<boolean>(false);
   const [holdings, setHoldings] = useState<Record<string, number>>(() => loadSavedHoldings(selected.id));
   const [extraSymbolInput, setExtraSymbolInput] = useState<string>('');
   const [appliedNotice, setAppliedNotice] = useState<string>('');
   const [undoSnapshot, setUndoSnapshot] = useState<UndoSnapshot | null>(null);
   const [copiedNotice, setCopiedNotice] = useState<string>('');
+
+  const canUseSmallCapBond = useMemo(() => strategyCanHoldBond511010(selected), [selected]);
+  const effectiveTargets = useMemo(
+    () => (canUseSmallCapBond && useSmallCapBond ? applySmallCapBondTargets(selected.targets, spotMap) : selected.targets),
+    [selected.targets, canUseSmallCapBond, useSmallCapBond, spotMap],
+  );
+  const bond511010LotCost = useMemo(() => {
+    const px = spotMap[BOND_ORIGINAL_SYMBOL]?.close;
+    return typeof px === 'number' && Number.isFinite(px) && px > 0 ? px * 100 : 14070;
+  }, [spotMap]);
+  const bond511220LotCost = useMemo(() => {
+    const px = spotMap[BOND_SMALLCAP_SYMBOL]?.close;
+    return typeof px === 'number' && Number.isFinite(px) && px > 0 ? px * 100 : 1012;
+  }, [spotMap]);
+  const bond511010Unaffordable = useMemo(() => {
+    const budget = Math.max(0, newCash) + Math.max(0, extraCash);
+    if (!canUseSmallCapBond || budget >= SMALLCAP_BOND_HINT_THRESHOLD_CNY) return false;
+    const bondTgt = selected.targets.find((t) => t.symbol === BOND_ORIGINAL_SYMBOL);
+    if (bondTgt) {
+      return budget * bondTgt.weight < bond511010LotCost || budget < bond511010LotCost;
+    }
+    return budget < bond511010LotCost;
+  }, [canUseSmallCapBond, newCash, extraCash, selected.targets, bond511010LotCost]);
 
   // DCA simulation inputs
   const [dcaInitial, setDcaInitial] = useState<number>(0);
@@ -113,13 +144,17 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
   };
 
   const holdingSymbols = useMemo(() => {
-    const list: string[] = selected.targets.map((t) => t.symbol);
+    const list: string[] = effectiveTargets.map((t) => t.symbol);
     const seen = new Set(list);
     for (const s of selected.relatedSymbols) {
       if (!seen.has(s)) {
         seen.add(s);
         list.push(s);
       }
+    }
+    if (canUseSmallCapBond && useSmallCapBond && !seen.has(BOND_SMALLCAP_SYMBOL)) {
+      seen.add(BOND_SMALLCAP_SYMBOL);
+      list.push(BOND_SMALLCAP_SYMBOL);
     }
     for (const s of Object.keys(holdings)) {
       if (!seen.has(s) && holdings[s] > 0) {
@@ -128,7 +163,7 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
       }
     }
     return list;
-  }, [selected, holdings]);
+  }, [selected, effectiveTargets, canUseSmallCapBond, useSmallCapBond, holdings]);
 
   const addableSymbols = useMemo(() => {
     const existing = new Set(holdingSymbols);
@@ -152,8 +187,9 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
         existingShares: holdings,
         mode,
         feeBufferPct,
+        substituteBond511220: canUseSmallCapBond && useSmallCapBond,
       }),
-    [selected, spotMap, effectiveFxRate, newCash, extraCash, holdings, mode, feeBufferPct],
+    [selected, spotMap, effectiveFxRate, newCash, extraCash, holdings, mode, feeBufferPct, canUseSmallCapBond, useSmallCapBond],
   );
 
   const dcaMain = useMemo(
@@ -286,7 +322,7 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
             </select>
             <div className="planner-hint">
               当前目标：
-              {selected.targets.map((t) => `${t.name}(${t.code}) ${Math.round(t.weight * 100)}%`).join(' + ')}
+              {effectiveTargets.map((t) => `${t.name}(${t.code}) ${Math.round(t.weight * 100)}%`).join(' + ')}
               {' · '}
               <span className="nowrap">行情 {selected.latestDate}</span>
             </div>
@@ -365,6 +401,32 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
               ))}
             </div>
           </div>
+          {canUseSmallCapBond && (
+            <label
+              className="chip-btn tabular"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                cursor: 'pointer',
+                userSelect: 'none',
+                borderColor: useSmallCapBond ? 'var(--accent-border)' : undefined,
+                background: useSmallCapBond ? 'var(--accent-soft)' : undefined,
+                color: useSmallCapBond ? 'var(--accent-hover)' : undefined,
+                fontWeight: useSmallCapBond ? 600 : 500,
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={useSmallCapBond}
+                onChange={(e) => setUseSmallCapBond(e.target.checked)}
+                style={{ accentColor: 'var(--accent)', margin: 0 }}
+              />
+              <span>
+                小资金债基替代：国债 511010 → 城投债 511220（约 ¥{Math.round(bond511220LotCost).toLocaleString('zh-CN')}/手）
+              </span>
+            </label>
+          )}
           {plan.usesUsd && (
             <div className="fx-inline-row card-desc tabular">
               <span>
@@ -432,6 +494,27 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
               未获取到最新 USD/CNY 参考汇率，已暂停美股标的下单计算（不再使用过期兜底汇率）。请在上方输入当前券商参考汇率后再算。
             </div>
           )}
+          {canUseSmallCapBond && useSmallCapBond && (
+            <div className="tip-banner info">
+              <strong>已启用小资金债基替代（511010 → 511220）：</strong>
+              计算目标中的国债ETF(511010，约 ¥{Math.round(bond511010LotCost).toLocaleString('zh-CN')}/手)已按 1:1 权重映射为城投债ETF(511220，约 ¥{Math.round(bond511220LotCost).toLocaleString('zh-CN')}/手)；已有 511010 持仓不会被改写。注：511220 为中短久期信用债，不等价于主权国债，小资金建议确认券商免五。
+            </div>
+          )}
+          {canUseSmallCapBond && !useSmallCapBond && bond511010Unaffordable && (
+            <div className="tip-banner warn" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+              <span>
+                <strong>小资金提醒：</strong>
+                国债ETF(511010) 单手约 ¥{Math.round(bond511010LotCost).toLocaleString('zh-CN')}，当前预算不足 ¥30,000 时防守债腿可能无法整手建仓。
+              </span>
+              <button
+                type="button"
+                className="chip-btn active"
+                onClick={() => setUseSmallCapBond(true)}
+              >
+                一键切换 511010 → 511220（约 ¥{Math.round(bond511220LotCost).toLocaleString('zh-CN')}/手）
+              </button>
+            </div>
+          )}
           {selected.id === 'GV100_F5' && data.gv100.etf_basis.f5_live_signal?.small_cap_bond_note && (
             <div className="tip-banner info">
               <strong>F5 小资金提示：</strong>
@@ -473,7 +556,7 @@ export function CashInflowPlanner({ data, initialStrategyId, onSelectStrategyId 
           {holdingSymbols.map((sym) => {
             const isCash = sym === 'CASH';
             const sp = spotMap[sym];
-            const tgt = selected.targets.find((t) => t.symbol === sym);
+            const tgt = effectiveTargets.find((t) => t.symbol === sym);
             const code = isCash ? 'CASH' : (sp?.code ?? tgt?.code ?? sym.replace(/^(USHJ|USZJ)/, ''));
             const name = isCash ? (tgt?.name ?? '人民币现金') : (sp?.name ?? tgt?.name ?? sym);
             const curSh = holdings[sym] ?? 0;
