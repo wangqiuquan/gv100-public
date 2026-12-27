@@ -1,0 +1,10 @@
+{
+  "channels": {
+    "serverchan": {
+      "last_week_key": "2026-W52",
+      "last_trade_date": "2026-12-25",
+      "last_sent_at": "2026-12-28T01:44:43+08:00",
+      "last_status": "code=0"
+    }
+  }
+}
