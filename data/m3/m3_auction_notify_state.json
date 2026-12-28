@@ -1,0 +1,10 @@
+{
+  "channels": {
+    "serverchan": {
+      "last_signal_id": "AUCTION|2026-12-28|000554:SELL,002363:SELL,002748:SELL,003011:SELL,600731:SELL,603329:SELL,603332:SELL,603382:SELL|R0",
+      "last_trade_date": "2026-12-28",
+      "last_sent_at": "2026-12-28T16:22:49+08:00",
+      "last_status": "code=0"
+    }
+  }
+}
