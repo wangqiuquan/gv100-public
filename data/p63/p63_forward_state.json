@@ -1,55 +1,26 @@
 {
-  "as_of_date": "2026-12-25",
+  "as_of_date": "2026-12-28",
   "release_date": "2026-12-26",
   "bh_schmitt_on": false,
   "strategies": {
     "P63_2_10K_CB70_G30": {
-      "as_of_date": "2026-12-25",
-      "cash": 476.8512,
-      "last_nav": 240476.8512,
-      "held": [
-        {
-          "symbol": "sh.603332",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-21",
-          "entry_px": 11.3914,
-          "entry_fac": 2.09938383,
-          "current_px": 10.68,
-          "shares": 11200,
-          "cost": 127616.629,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.055707,
-          "entry_ocf_yield": 0.14378,
-          "entry_pv_corr": -0.259816,
-          "queued_sell_reason": "REGIME_EXIT"
+      "as_of_date": "2026-12-28",
+      "cash": 723.6712,
+      "last_nav": 236660.0712,
+      "held": [],
+      "etf_held": {
+        "USHJ511220": {
+          "shares": 16400,
+          "last_mark": 10.116,
+          "cost_basis": 166134.1634
         },
-        {
-          "symbol": "sh.603329",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-29",
-          "entry_px": 8.3784,
-          "entry_fac": 1.4239645,
-          "current_px": 7.92,
-          "shares": 15200,
-          "cost": 127384.3336,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.069423,
-          "entry_ocf_yield": 0.142936,
-          "entry_pv_corr": -0.122243,
-          "queued_sell_reason": "REGIME_EXIT"
+        "USHJ518880": {
+          "shares": 9500,
+          "last_mark": 7.372,
+          "cost_basis": 70529.5042
         }
-      ],
-      "etf_held": {},
-      "queued_etf_target": {
-        "USHJ511220": 0.7,
-        "USHJ518880": 0.3
       },
+      "queued_etf_target": null,
       "queued_buys": [],
       "forward_nav_points": [
         [
@@ -107,6 +78,10 @@
         [
           "2026-12-25",
           24.047685
+        ],
+        [
+          "2026-12-28",
+          23.666007
         ]
       ],
       "forward_closed_trades": [
@@ -141,57 +116,64 @@
           "net_pnl": -1792.14,
           "reason": "PANIC_HARVEST_60",
           "kline_key": "sz.000612|2026-11-23|2026-12-14"
+        },
+        {
+          "symbol": "sh.603332",
+          "name": "苏州龙杰",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-21",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 11.391,
+          "exit_px": 10.539,
+          "hold_days": 9,
+          "net_ret_pct": -7.57,
+          "net_pnl": -9664.5,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sh.603332|2026-12-15|2026-12-28"
+        },
+        {
+          "symbol": "sh.603329",
+          "name": "上海雅仕",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-29",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 8.378,
+          "exit_px": 7.832,
+          "hold_days": 9,
+          "net_ret_pct": -6.61,
+          "net_pnl": -8425.98,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sh.603329|2026-12-15|2026-12-28"
         }
       ]
     },
     "P63_2_10K_CB50_G25_N25": {
-      "as_of_date": "2026-12-25",
-      "cash": 509.1699,
-      "last_nav": 260417.1699,
-      "held": [
-        {
-          "symbol": "sh.603332",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-21",
-          "entry_px": 11.3914,
-          "entry_fac": 2.09938383,
-          "current_px": 10.68,
-          "shares": 12100,
-          "cost": 137871.5367,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.055707,
-          "entry_ocf_yield": 0.14378,
-          "entry_pv_corr": -0.259816,
-          "queued_sell_reason": "REGIME_EXIT"
+      "as_of_date": "2026-12-28",
+      "cash": 1531.7128,
+      "last_nav": 255320.5128,
+      "held": [],
+      "etf_held": {
+        "USHJ511220": {
+          "shares": 12600,
+          "last_mark": 10.116,
+          "cost_basis": 127639.6621
         },
-        {
-          "symbol": "sh.603329",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-29",
-          "entry_px": 8.3784,
-          "entry_fac": 1.4239645,
-          "current_px": 7.92,
-          "shares": 16500,
-          "cost": 138279.0463,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.069423,
-          "entry_ocf_yield": 0.142936,
-          "entry_pv_corr": -0.122243,
-          "queued_sell_reason": "REGIME_EXIT"
+        "USHJ518880": {
+          "shares": 8600,
+          "last_mark": 7.372,
+          "cost_basis": 63847.7617
+        },
+        "USHJ513100": {
+          "shares": 28500,
+          "last_mark": 2.208,
+          "cost_basis": 64052.8871
         }
-      ],
-      "etf_held": {},
-      "queued_etf_target": {
-        "USHJ511220": 0.5,
-        "USHJ518880": 0.25,
-        "USHJ513100": 0.25
       },
+      "queued_etf_target": null,
       "queued_buys": [],
       "forward_nav_points": [
         [
@@ -249,6 +231,10 @@
         [
           "2026-12-25",
           26.041717
+        ],
+        [
+          "2026-12-28",
+          25.532051
         ]
       ],
       "forward_closed_trades": [
@@ -283,51 +269,46 @@
           "net_pnl": -1940.53,
           "reason": "PANIC_HARVEST_60",
           "kline_key": "sz.000612|2026-11-23|2026-12-14"
+        },
+        {
+          "symbol": "sh.603332",
+          "name": "苏州龙杰",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-21",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 11.391,
+          "exit_px": 10.539,
+          "hold_days": 9,
+          "net_ret_pct": -7.57,
+          "net_pnl": -10441.11,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sh.603332|2026-12-15|2026-12-28"
+        },
+        {
+          "symbol": "sh.603329",
+          "name": "上海雅仕",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-29",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 8.378,
+          "exit_px": 7.832,
+          "hold_days": 9,
+          "net_ret_pct": -6.61,
+          "net_pnl": -9146.62,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sh.603329|2026-12-15|2026-12-28"
         }
       ]
     },
     "P63_2_10K_CASH": {
-      "as_of_date": "2026-12-25",
-      "cash": 1084.7507,
-      "last_nav": 237364.7507,
-      "held": [
-        {
-          "symbol": "sh.603332",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-21",
-          "entry_px": 11.3914,
-          "entry_fac": 2.09938383,
-          "current_px": 10.68,
-          "shares": 11000,
-          "cost": 125337.7606,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.055707,
-          "entry_ocf_yield": 0.14378,
-          "entry_pv_corr": -0.259816,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sh.603329",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-29",
-          "entry_px": 8.3784,
-          "entry_fac": 1.4239645,
-          "current_px": 7.92,
-          "shares": 15000,
-          "cost": 125708.2239,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.069423,
-          "entry_ocf_yield": 0.142936,
-          "entry_pv_corr": -0.122243,
-          "queued_sell_reason": "REGIME_EXIT"
-        }
-      ],
+      "as_of_date": "2026-12-28",
+      "cash": 234323.7087,
+      "last_nav": 234323.7087,
+      "held": [],
       "etf_held": {},
       "queued_etf_target": null,
       "queued_buys": [],
@@ -387,6 +368,10 @@
         [
           "2026-12-25",
           23.736475
+        ],
+        [
+          "2026-12-28",
+          23.432371
         ]
       ],
       "forward_closed_trades": [
@@ -421,38 +406,59 @@
           "net_pnl": -1769.31,
           "reason": "PANIC_HARVEST_60",
           "kline_key": "sz.000612|2026-11-23|2026-12-14"
+        },
+        {
+          "symbol": "sh.603332",
+          "name": "苏州龙杰",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-21",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 11.391,
+          "exit_px": 10.539,
+          "hold_days": 9,
+          "net_ret_pct": -7.57,
+          "net_pnl": -9491.92,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sh.603332|2026-12-15|2026-12-28"
+        },
+        {
+          "symbol": "sh.603329",
+          "name": "上海雅仕",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-29",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 8.378,
+          "exit_px": 7.832,
+          "hold_days": 9,
+          "net_ret_pct": -6.61,
+          "net_pnl": -8315.11,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sh.603329|2026-12-15|2026-12-28"
         }
       ]
     },
     "P63_2_5K_CB70_G30": {
-      "as_of_date": "2026-12-25",
-      "cash": 780.658,
-      "last_nav": 135348.658,
-      "held": [
-        {
-          "symbol": "sh.603332",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-21",
-          "entry_px": 11.3914,
-          "entry_fac": 2.09938383,
-          "current_px": 10.68,
-          "shares": 12600,
-          "cost": 143568.7076,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.055707,
-          "entry_ocf_yield": 0.14378,
-          "entry_pv_corr": -0.259816,
-          "queued_sell_reason": "REGIME_EXIT"
+      "as_of_date": "2026-12-28",
+      "cash": 931.5519,
+      "last_nav": 133070.3519,
+      "held": [],
+      "etf_held": {
+        "USHJ511220": {
+          "shares": 9200,
+          "last_mark": 10.116,
+          "cost_basis": 93197.2136
+        },
+        "USHJ518880": {
+          "shares": 5300,
+          "last_mark": 7.372,
+          "cost_basis": 39348.0392
         }
-      ],
-      "etf_held": {},
-      "queued_etf_target": {
-        "USHJ511220": 0.7,
-        "USHJ518880": 0.3
       },
+      "queued_etf_target": null,
       "queued_buys": [],
       "forward_nav_points": [
         [
@@ -510,6 +516,10 @@
         [
           "2026-12-25",
           27.069732
+        ],
+        [
+          "2026-12-28",
+          26.61407
         ]
       ],
       "forward_closed_trades": [
@@ -528,39 +538,48 @@
           "net_pnl": 3863.96,
           "reason": "PANIC_HARVEST_60",
           "kline_key": "sh.601899|2026-11-23|2026-12-14"
+        },
+        {
+          "symbol": "sh.603332",
+          "name": "苏州龙杰",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-21",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 11.391,
+          "exit_px": 10.539,
+          "hold_days": 9,
+          "net_ret_pct": -7.57,
+          "net_pnl": -10872.56,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sh.603332|2026-12-15|2026-12-28"
         }
       ]
     },
     "P63_2_5K_CB50_G25_N25": {
-      "as_of_date": "2026-12-25",
-      "cash": 722.7356,
-      "last_nav": 147038.7356,
-      "held": [
-        {
-          "symbol": "sh.603332",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-21",
-          "entry_px": 11.3914,
-          "entry_fac": 2.09938383,
-          "current_px": 10.68,
-          "shares": 13700,
-          "cost": 156102.4837,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.055707,
-          "entry_ocf_yield": 0.14378,
-          "entry_pv_corr": -0.259816,
-          "queued_sell_reason": "REGIME_EXIT"
+      "as_of_date": "2026-12-28",
+      "cash": 1259.3073,
+      "last_nav": 144017.3073,
+      "held": [],
+      "etf_held": {
+        "USHJ511220": {
+          "shares": 7100,
+          "last_mark": 10.116,
+          "cost_basis": 71923.9366
+        },
+        "USHJ518880": {
+          "shares": 4800,
+          "last_mark": 7.372,
+          "cost_basis": 35635.96
+        },
+        "USHJ513100": {
+          "shares": 16100,
+          "last_mark": 2.208,
+          "cost_basis": 36184.2626
         }
-      ],
-      "etf_held": {},
-      "queued_etf_target": {
-        "USHJ511220": 0.5,
-        "USHJ518880": 0.25,
-        "USHJ513100": 0.25
       },
+      "queued_etf_target": null,
       "queued_buys": [],
       "forward_nav_points": [
         [
@@ -618,6 +637,10 @@
         [
           "2026-12-25",
           29.407747
+        ],
+        [
+          "2026-12-28",
+          28.803461
         ]
       ],
       "forward_closed_trades": [
@@ -636,33 +659,30 @@
           "net_pnl": 4197.06,
           "reason": "PANIC_HARVEST_60",
           "kline_key": "sh.601899|2026-11-23|2026-12-14"
+        },
+        {
+          "symbol": "sh.603332",
+          "name": "苏州龙杰",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-21",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 11.391,
+          "exit_px": 10.539,
+          "hold_days": 9,
+          "net_ret_pct": -7.57,
+          "net_pnl": -11821.75,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sh.603332|2026-12-15|2026-12-28"
         }
       ]
     },
     "P63_2_5K_CASH": {
-      "as_of_date": "2026-12-25",
-      "cash": 614.9436,
-      "last_nav": 134114.9436,
-      "held": [
-        {
-          "symbol": "sh.603332",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-21",
-          "entry_px": 11.3914,
-          "entry_fac": 2.09938383,
-          "current_px": 10.68,
-          "shares": 12500,
-          "cost": 142429.2734,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.055707,
-          "entry_ocf_yield": 0.14378,
-          "entry_pv_corr": -0.259816,
-          "queued_sell_reason": "REGIME_EXIT"
-        }
-      ],
+      "as_of_date": "2026-12-28",
+      "cash": 132257.9463,
+      "last_nav": 132257.9463,
+      "held": [],
       "etf_held": {},
       "queued_etf_target": null,
       "queued_buys": [],
@@ -722,6 +742,10 @@
         [
           "2026-12-25",
           26.822989
+        ],
+        [
+          "2026-12-28",
+          26.451589
         ]
       ],
       "forward_closed_trades": [
@@ -740,164 +764,43 @@
           "net_pnl": 3797.34,
           "reason": "PANIC_HARVEST_60",
           "kline_key": "sh.601899|2026-11-23|2026-12-14"
+        },
+        {
+          "symbol": "sh.603332",
+          "name": "苏州龙杰",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-21",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 11.391,
+          "exit_px": 10.539,
+          "hold_days": 9,
+          "net_ret_pct": -7.57,
+          "net_pnl": -10786.27,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sh.603332|2026-12-15|2026-12-28"
         }
       ]
     },
     "P63_2_STD8_B70_G30": {
-      "as_of_date": "2026-12-25",
-      "cash": 2630778.7799,
-      "last_nav": 12954945.7799,
-      "held": [
-        {
-          "symbol": "sh.603332",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-21",
-          "entry_px": 11.3914,
-          "entry_fac": 2.09938383,
-          "current_px": 10.68,
-          "shares": 125400,
-          "cost": 1428850.4709,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.055707,
-          "entry_ocf_yield": 0.14378,
-          "entry_pv_corr": -0.259816,
-          "queued_sell_reason": "REGIME_EXIT"
+      "as_of_date": "2026-12-28",
+      "cash": 10749.0452,
+      "last_nav": 12783613.8452,
+      "held": [],
+      "etf_held": {
+        "USHJ511010": {
+          "shares": 63600,
+          "last_mark": 140.812,
+          "cost_basis": 8957854.9071
         },
-        {
-          "symbol": "sh.603329",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-29",
-          "entry_px": 8.3784,
-          "entry_fac": 1.4239645,
-          "current_px": 7.92,
-          "shares": 132600,
-          "cost": 1111260.6995,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.069423,
-          "entry_ocf_yield": 0.142936,
-          "entry_pv_corr": -0.122243,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sz.002748",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-24",
-          "entry_px": 10.8709,
-          "entry_fac": 1.07965279,
-          "current_px": 10.0,
-          "shares": 156900,
-          "cost": 1706081.3459,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.055688,
-          "entry_ocf_yield": 0.158416,
-          "entry_pv_corr": -0.224332,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sz.002363",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-29",
-          "entry_px": 6.036,
-          "entry_fac": 1.23428428,
-          "current_px": 5.88,
-          "shares": 224700,
-          "cost": 1356648.6251,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.033312,
-          "entry_ocf_yield": 0.099935,
-          "entry_pv_corr": -0.2566,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sh.600731",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-29",
-          "entry_px": 4.995,
-          "entry_fac": 1.42504358,
-          "current_px": 4.74,
-          "shares": 154000,
-          "cost": 769428.4241,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.052184,
-          "entry_ocf_yield": 0.113073,
-          "entry_pv_corr": -0.190402,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sh.603382",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-30",
-          "entry_px": 15.015,
-          "entry_fac": 1.01053667,
-          "current_px": 13.79,
-          "shares": 93000,
-          "cost": 1396758.0627,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.036173,
-          "entry_ocf_yield": 0.101963,
-          "entry_pv_corr": -0.184989,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sz.003011",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-29",
-          "entry_px": 15.8558,
-          "entry_fac": 1.59936106,
-          "current_px": 14.57,
-          "shares": 97200,
-          "cost": 1541588.3716,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.056951,
-          "entry_ocf_yield": 0.132377,
-          "entry_pv_corr": 0.021658,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sz.000554",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-28",
-          "entry_px": 5.6056,
-          "entry_fac": 1.05991161,
-          "current_px": 5.31,
-          "shares": 304300,
-          "cost": 1706227.5548,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.068811,
-          "entry_ocf_yield": 0.096081,
-          "entry_pv_corr": -0.130655,
-          "queued_sell_reason": "REGIME_EXIT"
+        "USHJ518880": {
+          "shares": 517800,
+          "last_mark": 7.372,
+          "cost_basis": 3844229.1893
         }
-      ],
-      "etf_held": {},
-      "queued_etf_target": {
-        "USHJ511010": 0.7,
-        "USHJ518880": 0.3
       },
+      "queued_etf_target": null,
       "queued_buys": [],
       "forward_nav_points": [
         [
@@ -955,6 +858,10 @@
         [
           "2026-12-25",
           12.954946
+        ],
+        [
+          "2026-12-28",
+          12.783614
         ]
       ],
       "forward_closed_trades": [
@@ -1085,92 +992,155 @@
           "net_pnl": 89234.05,
           "reason": "PANIC_HARVEST_60",
           "kline_key": "sz.000737|2026-11-23|2026-12-14"
+        },
+        {
+          "symbol": "sh.603332",
+          "name": "苏州龙杰",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-21",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 11.391,
+          "exit_px": 10.539,
+          "hold_days": 9,
+          "net_ret_pct": -7.57,
+          "net_pnl": -108207.87,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sh.603332|2026-12-15|2026-12-28"
+        },
+        {
+          "symbol": "sh.603329",
+          "name": "上海雅仕",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-29",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 8.378,
+          "exit_px": 7.832,
+          "hold_days": 9,
+          "net_ret_pct": -6.61,
+          "net_pnl": -73505.56,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sh.603329|2026-12-15|2026-12-28"
+        },
+        {
+          "symbol": "sz.002748",
+          "name": "世龙实业",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-24",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 10.871,
+          "exit_px": 9.87,
+          "hold_days": 9,
+          "net_ret_pct": -9.3,
+          "net_pnl": -158636.63,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sz.002748|2026-12-15|2026-12-28"
+        },
+        {
+          "symbol": "sz.002363",
+          "name": "隆基机械",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-29",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 6.036,
+          "exit_px": 5.814,
+          "hold_days": 9,
+          "net_ret_pct": -3.77,
+          "net_pnl": -51195.24,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sz.002363|2026-12-15|2026-12-28"
+        },
+        {
+          "symbol": "sh.600731",
+          "name": "湖南海利",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-29",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 4.995,
+          "exit_px": 4.695,
+          "hold_days": 9,
+          "net_ret_pct": -6.1,
+          "net_pnl": -46901.85,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sh.600731|2026-12-15|2026-12-28"
+        },
+        {
+          "symbol": "sh.603382",
+          "name": "海阳科技",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-30",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 15.015,
+          "exit_px": 13.706,
+          "hold_days": 9,
+          "net_ret_pct": -8.81,
+          "net_pnl": -123042.76,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sh.603382|2026-12-15|2026-12-28"
+        },
+        {
+          "symbol": "sz.003011",
+          "name": "海象新材",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-29",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 15.856,
+          "exit_px": 14.206,
+          "hold_days": 9,
+          "net_ret_pct": -10.5,
+          "net_pnl": -161836.04,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sz.003011|2026-12-15|2026-12-28"
+        },
+        {
+          "symbol": "sz.000554",
+          "name": "泰山石油",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-28",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 5.606,
+          "exit_px": 5.245,
+          "hold_days": 9,
+          "net_ret_pct": -6.53,
+          "net_pnl": -111463.25,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sz.000554|2026-12-15|2026-12-28"
         }
       ]
     },
     "P63_2_STD4_B70_G30": {
-      "as_of_date": "2026-12-25",
-      "cash": 12136388.961,
-      "last_nav": 17884088.961,
-      "held": [
-        {
-          "symbol": "sh.603332",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-21",
-          "entry_px": 11.3914,
-          "entry_fac": 2.09938383,
-          "current_px": 10.68,
-          "shares": 125400,
-          "cost": 1428850.4709,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.055707,
-          "entry_ocf_yield": 0.14378,
-          "entry_pv_corr": -0.259816,
-          "queued_sell_reason": "REGIME_EXIT"
+      "as_of_date": "2026-12-28",
+      "cash": 1148.9494,
+      "last_nav": 17768639.3494,
+      "held": [],
+      "etf_held": {
+        "USHJ511010": {
+          "shares": 88500,
+          "last_mark": 140.812,
+          "cost_basis": 12464939.6113
         },
-        {
-          "symbol": "sh.603329",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-29",
-          "entry_px": 8.3784,
-          "entry_fac": 1.4239645,
-          "current_px": 7.92,
-          "shares": 132600,
-          "cost": 1111260.6995,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.069423,
-          "entry_ocf_yield": 0.142936,
-          "entry_pv_corr": -0.122243,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sz.002748",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-24",
-          "entry_px": 10.8709,
-          "entry_fac": 1.07965279,
-          "current_px": 10.0,
-          "shares": 203700,
-          "cost": 2214969.8545,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.055688,
-          "entry_ocf_yield": 0.158416,
-          "entry_pv_corr": -0.224332,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sz.002363",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-29",
-          "entry_px": 6.036,
-          "entry_fac": 1.23428428,
-          "current_px": 5.88,
-          "shares": 224700,
-          "cost": 1356648.6251,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.033312,
-          "entry_ocf_yield": 0.099935,
-          "entry_pv_corr": -0.2566,
-          "queued_sell_reason": "REGIME_EXIT"
+        "USHJ518880": {
+          "shares": 719700,
+          "last_mark": 7.372,
+          "cost_basis": 5343166.7584
         }
-      ],
-      "etf_held": {},
-      "queued_etf_target": {
-        "USHJ511010": 0.7,
-        "USHJ518880": 0.3
       },
+      "queued_etf_target": null,
       "queued_buys": [],
       "forward_nav_points": [
         [
@@ -1228,6 +1198,10 @@
         [
           "2026-12-25",
           17.884089
+        ],
+        [
+          "2026-12-28",
+          17.768639
         ]
       ],
       "forward_closed_trades": [
@@ -1294,159 +1268,78 @@
           "net_pnl": -299140.59,
           "reason": "PANIC_HARVEST_60",
           "kline_key": "sz.000933|2026-11-23|2026-12-14"
+        },
+        {
+          "symbol": "sh.603332",
+          "name": "苏州龙杰",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-21",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 11.391,
+          "exit_px": 10.539,
+          "hold_days": 9,
+          "net_ret_pct": -7.57,
+          "net_pnl": -108207.87,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sh.603332|2026-12-15|2026-12-28"
+        },
+        {
+          "symbol": "sh.603329",
+          "name": "上海雅仕",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-29",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 8.378,
+          "exit_px": 7.832,
+          "hold_days": 9,
+          "net_ret_pct": -6.61,
+          "net_pnl": -73505.56,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sh.603329|2026-12-15|2026-12-28"
+        },
+        {
+          "symbol": "sz.002748",
+          "name": "世龙实业",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-24",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 10.871,
+          "exit_px": 9.87,
+          "hold_days": 9,
+          "net_ret_pct": -9.3,
+          "net_pnl": -205954.63,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sz.002748|2026-12-15|2026-12-28"
+        },
+        {
+          "symbol": "sz.002363",
+          "name": "隆基机械",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-29",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 6.036,
+          "exit_px": 5.814,
+          "hold_days": 9,
+          "net_ret_pct": -3.77,
+          "net_pnl": -51195.24,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sz.002363|2026-12-15|2026-12-28"
         }
       ]
     },
     "P63_2_STD8_CASH": {
-      "as_of_date": "2026-12-25",
-      "cash": 2695271.7955,
-      "last_nav": 13039527.7955,
-      "held": [
-        {
-          "symbol": "sh.603332",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-21",
-          "entry_px": 11.3914,
-          "entry_fac": 2.09938383,
-          "current_px": 10.68,
-          "shares": 125400,
-          "cost": 1428850.4709,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.055707,
-          "entry_ocf_yield": 0.14378,
-          "entry_pv_corr": -0.259816,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sh.603329",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-29",
-          "entry_px": 8.3784,
-          "entry_fac": 1.4239645,
-          "current_px": 7.92,
-          "shares": 132600,
-          "cost": 1111260.6995,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.069423,
-          "entry_ocf_yield": 0.142936,
-          "entry_pv_corr": -0.122243,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sz.002748",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-24",
-          "entry_px": 10.8709,
-          "entry_fac": 1.07965279,
-          "current_px": 10.0,
-          "shares": 157900,
-          "cost": 1716955.032,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.055688,
-          "entry_ocf_yield": 0.158416,
-          "entry_pv_corr": -0.224332,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sz.002363",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-29",
-          "entry_px": 6.036,
-          "entry_fac": 1.23428428,
-          "current_px": 5.88,
-          "shares": 224700,
-          "cost": 1356648.6251,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.033312,
-          "entry_ocf_yield": 0.099935,
-          "entry_pv_corr": -0.2566,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sh.600731",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-29",
-          "entry_px": 4.995,
-          "entry_fac": 1.42504358,
-          "current_px": 4.74,
-          "shares": 154000,
-          "cost": 769428.4241,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.052184,
-          "entry_ocf_yield": 0.113073,
-          "entry_pv_corr": -0.190402,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sh.603382",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-30",
-          "entry_px": 15.015,
-          "entry_fac": 1.01053667,
-          "current_px": 13.79,
-          "shares": 93000,
-          "cost": 1396758.0627,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.036173,
-          "entry_ocf_yield": 0.101963,
-          "entry_pv_corr": -0.184989,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sz.003011",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-29",
-          "entry_px": 15.8558,
-          "entry_fac": 1.59936106,
-          "current_px": 14.57,
-          "shares": 97200,
-          "cost": 1541588.3716,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.056951,
-          "entry_ocf_yield": 0.132377,
-          "entry_pv_corr": 0.021658,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sz.000554",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-28",
-          "entry_px": 5.6056,
-          "entry_fac": 1.05991161,
-          "current_px": 5.31,
-          "shares": 306200,
-          "cost": 1716880.9638,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.068811,
-          "entry_ocf_yield": 0.096081,
-          "entry_pv_corr": -0.130655,
-          "queued_sell_reason": "REGIME_EXIT"
-        }
-      ],
+      "as_of_date": "2026-12-28",
+      "cash": 12897146.2253,
+      "last_nav": 12897146.2253,
+      "held": [],
       "etf_held": {},
       "queued_etf_target": null,
       "queued_buys": [],
@@ -1506,6 +1399,10 @@
         [
           "2026-12-25",
           13.039528
+        ],
+        [
+          "2026-12-28",
+          12.897146
         ]
       ],
       "forward_closed_trades": [
@@ -1636,87 +1533,142 @@
           "net_pnl": 90001.55,
           "reason": "PANIC_HARVEST_60",
           "kline_key": "sz.000737|2026-11-23|2026-12-14"
+        },
+        {
+          "symbol": "sh.603332",
+          "name": "苏州龙杰",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-21",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 11.391,
+          "exit_px": 10.539,
+          "hold_days": 9,
+          "net_ret_pct": -7.57,
+          "net_pnl": -108207.87,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sh.603332|2026-12-15|2026-12-28"
+        },
+        {
+          "symbol": "sh.603329",
+          "name": "上海雅仕",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-29",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 8.378,
+          "exit_px": 7.832,
+          "hold_days": 9,
+          "net_ret_pct": -6.61,
+          "net_pnl": -73505.56,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sh.603329|2026-12-15|2026-12-28"
+        },
+        {
+          "symbol": "sz.002748",
+          "name": "世龙实业",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-24",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 10.871,
+          "exit_px": 9.87,
+          "hold_days": 9,
+          "net_ret_pct": -9.3,
+          "net_pnl": -159647.7,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sz.002748|2026-12-15|2026-12-28"
+        },
+        {
+          "symbol": "sz.002363",
+          "name": "隆基机械",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-29",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 6.036,
+          "exit_px": 5.814,
+          "hold_days": 9,
+          "net_ret_pct": -3.77,
+          "net_pnl": -51195.24,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sz.002363|2026-12-15|2026-12-28"
+        },
+        {
+          "symbol": "sh.600731",
+          "name": "湖南海利",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-29",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 4.995,
+          "exit_px": 4.695,
+          "hold_days": 9,
+          "net_ret_pct": -6.1,
+          "net_pnl": -46901.85,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sh.600731|2026-12-15|2026-12-28"
+        },
+        {
+          "symbol": "sh.603382",
+          "name": "海阳科技",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-30",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 15.015,
+          "exit_px": 13.706,
+          "hold_days": 9,
+          "net_ret_pct": -8.81,
+          "net_pnl": -123042.76,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sh.603382|2026-12-15|2026-12-28"
+        },
+        {
+          "symbol": "sz.003011",
+          "name": "海象新材",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-29",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 15.856,
+          "exit_px": 14.206,
+          "hold_days": 9,
+          "net_ret_pct": -10.5,
+          "net_pnl": -161836.04,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sz.003011|2026-12-15|2026-12-28"
+        },
+        {
+          "symbol": "sz.000554",
+          "name": "泰山石油",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-28",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 5.606,
+          "exit_px": 5.245,
+          "hold_days": 9,
+          "net_ret_pct": -6.53,
+          "net_pnl": -112159.21,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sz.000554|2026-12-15|2026-12-28"
         }
       ]
     },
     "P63_2_STD4_CASH": {
-      "as_of_date": "2026-12-25",
-      "cash": 10698446.5611,
-      "last_nav": 16446146.5611,
-      "held": [
-        {
-          "symbol": "sh.603332",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-21",
-          "entry_px": 11.3914,
-          "entry_fac": 2.09938383,
-          "current_px": 10.68,
-          "shares": 125400,
-          "cost": 1428850.4709,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.055707,
-          "entry_ocf_yield": 0.14378,
-          "entry_pv_corr": -0.259816,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sh.603329",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-29",
-          "entry_px": 8.3784,
-          "entry_fac": 1.4239645,
-          "current_px": 7.92,
-          "shares": 132600,
-          "cost": 1111260.6995,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.069423,
-          "entry_ocf_yield": 0.142936,
-          "entry_pv_corr": -0.122243,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sz.002748",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-24",
-          "entry_px": 10.8709,
-          "entry_fac": 1.07965279,
-          "current_px": 10.0,
-          "shares": 203700,
-          "cost": 2214969.8545,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.055688,
-          "entry_ocf_yield": 0.158416,
-          "entry_pv_corr": -0.224332,
-          "queued_sell_reason": "REGIME_EXIT"
-        },
-        {
-          "symbol": "sz.002363",
-          "sleeve": "TREND",
-          "entry_date": "2026-12-15",
-          "signal_date": "2026-12-14",
-          "pub_date": "2026-10-29",
-          "entry_px": 6.036,
-          "entry_fac": 1.23428428,
-          "current_px": 5.88,
-          "shares": 224700,
-          "cost": 1356648.6251,
-          "received": 0.0,
-          "hold_days": 9,
-          "entry_ep": 0.033312,
-          "entry_ocf_yield": 0.099935,
-          "entry_pv_corr": -0.2566,
-          "queued_sell_reason": "REGIME_EXIT"
-        }
-      ],
+      "as_of_date": "2026-12-28",
+      "cash": 16371312.9193,
+      "last_nav": 16371312.9193,
+      "held": [],
       "etf_held": {},
       "queued_etf_target": null,
       "queued_buys": [],
@@ -1776,6 +1728,10 @@
         [
           "2026-12-25",
           16.446147
+        ],
+        [
+          "2026-12-28",
+          16.371313
         ]
       ],
       "forward_closed_trades": [
@@ -1842,6 +1798,70 @@
           "net_pnl": -276040.93,
           "reason": "PANIC_HARVEST_60",
           "kline_key": "sz.000933|2026-11-23|2026-12-14"
+        },
+        {
+          "symbol": "sh.603332",
+          "name": "苏州龙杰",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-21",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 11.391,
+          "exit_px": 10.539,
+          "hold_days": 9,
+          "net_ret_pct": -7.57,
+          "net_pnl": -108207.87,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sh.603332|2026-12-15|2026-12-28"
+        },
+        {
+          "symbol": "sh.603329",
+          "name": "上海雅仕",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-29",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 8.378,
+          "exit_px": 7.832,
+          "hold_days": 9,
+          "net_ret_pct": -6.61,
+          "net_pnl": -73505.56,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sh.603329|2026-12-15|2026-12-28"
+        },
+        {
+          "symbol": "sz.002748",
+          "name": "世龙实业",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-24",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 10.871,
+          "exit_px": 9.87,
+          "hold_days": 9,
+          "net_ret_pct": -9.3,
+          "net_pnl": -205954.63,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sz.002748|2026-12-15|2026-12-28"
+        },
+        {
+          "symbol": "sz.002363",
+          "name": "隆基机械",
+          "sleeve": "TREND",
+          "pub_date": "2026-10-29",
+          "signal_date": "2026-12-14",
+          "entry_date": "2026-12-15",
+          "exit_date": "2026-12-28",
+          "entry_px": 6.036,
+          "exit_px": 5.814,
+          "hold_days": 9,
+          "net_ret_pct": -3.77,
+          "net_pnl": -51195.24,
+          "reason": "TREND_REGIME_EXIT",
+          "kline_key": "sz.002363|2026-12-15|2026-12-28"
         }
       ]
     }
@@ -2085,6 +2105,20 @@
       0,
       0,
       -3.482,
+      0,
+      0
+    ],
+    [
+      "2026-12-28",
+      0.1544,
+      0.2442,
+      0.58332,
+      0.61459,
+      0.64385,
+      0,
+      0,
+      0,
+      -0.643,
       0,
       0
     ]
