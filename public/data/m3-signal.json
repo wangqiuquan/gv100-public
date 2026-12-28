@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "signal_id": "2026-12-28|HOLD_DEFENSIVE|B:|S:|R:|S10:HOLD_DEFENSIVE:|S5:HOLD_DEFENSIVE:",
-  "generated_at": "2026-12-28T18:46:26+08:00",
+  "generated_at": "2026-12-29T03:14:56+08:00",
   "latest_trade_date": "2026-12-28",
   "release_date": "2026-12-20",
   "dashboard_url": "https://wangqiuquan.github.io/gv100-public/#m3",
@@ -38,7 +38,7 @@
         "weight_pct": 70.0,
         "lots": 6,
         "shares": 600,
-        "est_cny": 6070.0
+        "est_cny": 6072.0
       },
       {
         "code": "518880",
@@ -46,7 +46,7 @@
         "weight_pct": 30.0,
         "lots": 4,
         "shares": 400,
-        "est_cny": 2949.0
+        "est_cny": 2963.0
       }
     ]
   },
@@ -68,7 +68,7 @@
         "weight_pct": 70.0,
         "lots": 3,
         "shares": 300,
-        "est_cny": 3035.0
+        "est_cny": 3036.0
       },
       {
         "code": "518880",
@@ -76,7 +76,7 @@
         "weight_pct": 30.0,
         "lots": 2,
         "shares": 200,
-        "est_cny": 1474.0
+        "est_cny": 1481.0
       }
     ]
   },
