@@ -1,21 +1,21 @@
 {
   "schema_version": 2,
-  "signal_id": "2026-12-30|HOLD_DEFENSIVE|B:|S:|R:|S10:HOLD_DEFENSIVE:|S5:HOLD_DEFENSIVE:",
-  "generated_at": "2026-12-31T01:59:47+08:00",
-  "latest_trade_date": "2026-12-30",
+  "signal_id": "2026-12-31|HOLD_DEFENSIVE|B:|S:|R:|S10:HOLD_DEFENSIVE:|S5:HOLD_DEFENSIVE:",
+  "generated_at": "2026-12-31T16:31:05+08:00",
+  "latest_trade_date": "2026-12-31",
   "release_date": "2026-12-20",
   "dashboard_url": "https://wangqiuquan.github.io/gv100-public/#m3",
   "urgency": "HOLD_IDLE",
   "has_trade_action": false,
   "action_code": "HOLD_DEFENSIVE",
   "action_label": "空窗期 · 持有防守 ETF 底仓",
-  "action_detail": "暂未达到冰点（当前宽度 24.7%，距 12% 触发线还高 12.7pp），继续持有防守底仓。",
+  "action_detail": "暂未达到冰点（当前宽度 31.3%，距 12% 触发线还高 19.3pp），继续持有防守底仓。",
   "breadth": {
-    "pct_above_ma20": 0.2474,
-    "pct_above_ma20_100": 24.74,
+    "pct_above_ma20": 0.3128,
+    "pct_above_ma20_100": 31.28,
     "buy_threshold_100": 12.0,
     "harvest_threshold_100": 60.0,
-    "ew_ret_1d_pct": -1.218
+    "ew_ret_1d_pct": 1.419
   },
   "queued_buys": [],
   "queued_sells": [],
@@ -25,7 +25,7 @@
     "capital": 10000.0,
     "max_slots": 2,
     "action_code": "HOLD_DEFENSIVE",
-    "latest_nav": 5.5312,
+    "latest_nav": 5.5281,
     "queued_buys": [],
     "queued_sells": [],
     "held_count": 0,
@@ -38,7 +38,7 @@
         "weight_pct": 70.0,
         "lots": 6,
         "shares": 600,
-        "est_cny": 6080.0
+        "est_cny": 6085.0
       },
       {
         "code": "518880",
@@ -46,7 +46,7 @@
         "weight_pct": 30.0,
         "lots": 4,
         "shares": 400,
-        "est_cny": 2954.0
+        "est_cny": 2919.0
       }
     ]
   },
@@ -55,7 +55,7 @@
     "capital": 5000.0,
     "max_slots": 1,
     "action_code": "HOLD_DEFENSIVE",
-    "latest_nav": 6.6294,
+    "latest_nav": 6.6256,
     "queued_buys": [],
     "queued_sells": [],
     "held_count": 0,
@@ -68,7 +68,7 @@
         "weight_pct": 70.0,
         "lots": 3,
         "shares": 300,
-        "est_cny": 3040.0
+        "est_cny": 3043.0
       },
       {
         "code": "518880",
@@ -76,7 +76,7 @@
         "weight_pct": 30.0,
         "lots": 2,
         "shares": 200,
-        "est_cny": 1477.0
+        "est_cny": 1459.0
       }
     ]
   },
@@ -87,9 +87,9 @@
       "id": "M3_BOND_100",
       "group": "standard",
       "title": "M3 冰点狙击 × 国债 100%",
-      "latest_nav": 3.23934,
-      "latest_daily_return": 0.000432,
-      "latest_daily_return_pct": 0.04,
+      "latest_nav": 3.23806,
+      "latest_daily_return": -0.000395,
+      "latest_daily_return_pct": -0.04,
       "action_code": "HOLD_DEFENSIVE",
       "defensive_weights": {
         "国债ETF(511010)": 100.0
@@ -101,9 +101,9 @@
       "id": "M3_BOND70_GOLD30",
       "group": "standard",
       "title": "M3 冰点狙击 × 70债30金",
-      "latest_nav": 3.4039,
-      "latest_daily_return": -0.004099,
-      "latest_daily_return_pct": -0.41,
+      "latest_nav": 3.40571,
+      "latest_daily_return": 0.000532,
+      "latest_daily_return_pct": 0.05,
       "action_code": "HOLD_DEFENSIVE",
       "defensive_weights": {
         "国债ETF(511010)": 70.0,
@@ -116,9 +116,9 @@
       "id": "M3_BOND50_GOLD25_NDX25",
       "group": "standard",
       "title": "M3 冰点狙击 × 50债25金25纳",
-      "latest_nav": 4.47778,
-      "latest_daily_return": -0.005526,
-      "latest_daily_return_pct": -0.55,
+      "latest_nav": 4.46595,
+      "latest_daily_return": -0.002642,
+      "latest_daily_return_pct": -0.26,
       "action_code": "HOLD_DEFENSIVE",
       "defensive_weights": {
         "国债ETF(511010)": 50.0,
@@ -144,9 +144,9 @@
       "id": "S14_5K_CB70_G30",
       "group": "small_5k",
       "title": "S14 5千1槽 × 70城投债30金",
-      "latest_nav": 6.62941,
-      "latest_daily_return": -0.002292,
-      "latest_daily_return_pct": -0.23,
+      "latest_nav": 6.62559,
+      "latest_daily_return": -0.000576,
+      "latest_daily_return_pct": -0.06,
       "action_code": "HOLD_DEFENSIVE",
       "defensive_weights": {
         "城投债ETF(511220)": 70.0,
@@ -159,9 +159,9 @@
       "id": "S14_5K_CB50_G25_N25",
       "group": "small_5k",
       "title": "S14 5千1槽 × 50城投债25金25纳",
-      "latest_nav": 8.19674,
-      "latest_daily_return": -0.004027,
-      "latest_daily_return_pct": -0.4,
+      "latest_nav": 8.1707,
+      "latest_daily_return": -0.003177,
+      "latest_daily_return_pct": -0.32,
       "action_code": "HOLD_DEFENSIVE",
       "defensive_weights": {
         "城投债ETF(511220)": 50.0,
@@ -187,9 +187,9 @@
       "id": "S14_10K_CB70_G30",
       "group": "small_10k",
       "title": "S14 1万2槽 × 70城投债30金",
-      "latest_nav": 5.53119,
-      "latest_daily_return": -0.002372,
-      "latest_daily_return_pct": -0.24,
+      "latest_nav": 5.52814,
+      "latest_daily_return": -0.000551,
+      "latest_daily_return_pct": -0.06,
       "action_code": "HOLD_DEFENSIVE",
       "defensive_weights": {
         "城投债ETF(511220)": 70.0,
@@ -202,9 +202,9 @@
       "id": "S14_10K_CB50_G25_N25",
       "group": "small_10k",
       "title": "S14 1万2槽 × 50城投债25金25纳",
-      "latest_nav": 6.88845,
-      "latest_daily_return": -0.004189,
-      "latest_daily_return_pct": -0.42,
+      "latest_nav": 6.86558,
+      "latest_daily_return": -0.00332,
+      "latest_daily_return_pct": -0.33,
       "action_code": "HOLD_DEFENSIVE",
       "defensive_weights": {
         "城投债ETF(511220)": 50.0,
@@ -215,7 +215,7 @@
       "queued_etf_target": null
     }
   ],
-  "summary_title": "【M3/S14空窗期】2026-12-30 宽度 24.7% · 持有防守ETF",
-  "summary_short": "空窗期防守 · 宽度24.7% · 等权-1.22%",
-  "summary_markdown": "![主板狙击日报](https://wangqiuquan.github.io/gv100-public/data/charts/m3-daily-card.png?v=2026-12-30)\n\n> `2026-12-30` ｜ MA20宽度 **24.7%**（冰点 `12%` / 收割 `60%`）｜ 等权 `-1.22%`\n> 暂未达到冰点（当前宽度 24.7%，距 12% 触发线还高 12.7pp），继续持有防守底仓。\n\n**1万·2槽推荐（S14_1B 70城投债+30金）**（净值 `5.5312`）\n- 空窗期底仓参考：511220城投债ETF 6手 / 518880黄金ETF 4手\n\n**5千·1槽推荐（S14_1B 70城投债+30金）**（净值 `6.6294`）\n- 空窗期底仓参考：511220城投债ETF 3手 / 518880黄金ETF 2手\n\n### 标准版 10 槽 M3 动作\n- 空窗期持有 `511010` · `518880` · `513100` 防守底仓。\n\n**9套策略最新净值一览：**\n\n| 策略 | 今日 | 最新净值 |\n| :--- | :---: | :---: |\n| M3 冰点狙击 × 国债 100% | `+0.04%` | `3.2393` |\n| M3 冰点狙击 × 70债30金 | `-0.41%` | `3.4039` |\n| M3 冰点狙击 × 50债25金25纳 | `-0.55%` | `4.4778` |\n| S14 5千1槽 · 纯现金空窗 | `+0.00%` | `4.3157` |\n| S14 5千1槽 × 70城投债30金 | `-0.23%` | `6.6294` |\n| S14 5千1槽 × 50城投债25金25纳 | `-0.40%` | `8.1967` |\n| S14 1万2槽 · 纯现金空窗 | `+0.00%` | `3.6058` |\n| S14 1万2槽 × 70城投债30金 | `-0.24%` | `5.5312` |\n| S14 1万2槽 × 50城投债25金25纳 | `-0.42%` | `6.8884` |\n\n---\n[打开网页看板（免VPN直连）](https://wangqiuquan.github.io/gv100-public/#m3) ｜ [Cloudflare 备用](https://gv100-public.wangqiuquan.workers.dev/#m3)\n\n> 仅作策略信号参考，未启用自动实盘交易。"
+  "summary_title": "【M3/S14空窗期】2026-12-31 宽度 31.3% · 持有防守ETF",
+  "summary_short": "空窗期防守 · 宽度31.3% · 等权+1.42%",
+  "summary_markdown": "![主板狙击日报](https://wangqiuquan.github.io/gv100-public/data/charts/m3-daily-card.png?v=2026-12-31)\n\n> `2026-12-31` ｜ MA20宽度 **31.3%**（冰点 `12%` / 收割 `60%`）｜ 等权 `+1.42%`\n> 暂未达到冰点（当前宽度 31.3%，距 12% 触发线还高 19.3pp），继续持有防守底仓。\n\n**1万·2槽推荐（S14_1B 70城投债+30金）**（净值 `5.5281`）\n- 空窗期底仓参考：511220城投债ETF 6手 / 518880黄金ETF 4手\n\n**5千·1槽推荐（S14_1B 70城投债+30金）**（净值 `6.6256`）\n- 空窗期底仓参考：511220城投债ETF 3手 / 518880黄金ETF 2手\n\n### 标准版 10 槽 M3 动作\n- 空窗期持有 `511010` · `518880` · `513100` 防守底仓。\n\n**9套策略最新净值一览：**\n\n| 策略 | 今日 | 最新净值 |\n| :--- | :---: | :---: |\n| M3 冰点狙击 × 国债 100% | `-0.04%` | `3.2381` |\n| M3 冰点狙击 × 70债30金 | `+0.05%` | `3.4057` |\n| M3 冰点狙击 × 50债25金25纳 | `-0.26%` | `4.4660` |\n| S14 5千1槽 · 纯现金空窗 | `+0.00%` | `4.3157` |\n| S14 5千1槽 × 70城投债30金 | `-0.06%` | `6.6256` |\n| S14 5千1槽 × 50城投债25金25纳 | `-0.32%` | `8.1707` |\n| S14 1万2槽 · 纯现金空窗 | `+0.00%` | `3.6058` |\n| S14 1万2槽 × 70城投债30金 | `-0.06%` | `5.5281` |\n| S14 1万2槽 × 50城投债25金25纳 | `-0.33%` | `6.8656` |\n\n---\n[打开网页看板（免VPN直连）](https://wangqiuquan.github.io/gv100-public/#m3) ｜ [Cloudflare 备用](https://gv100-public.wangqiuquan.workers.dev/#m3)\n\n> 仅作策略信号参考，未启用自动实盘交易。"
 }

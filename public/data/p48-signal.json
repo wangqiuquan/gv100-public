@@ -1,18 +1,18 @@
 {
-  "signal_id": "P48:2026-12-30:action",
-  "latest_trade_date": "2026-12-30",
+  "signal_id": "P48:2026-12-31:action",
+  "latest_trade_date": "2026-12-31",
   "urgency": "action",
   "has_trade_action": true,
-  "summary_title": "【P48低波股息·调仓信号】2026-12-30 门禁关闭（B20=24.7% / B60=22.8%）",
-  "summary_short": "P48 2026-12-30 门禁关闭 B20=24.7% B60=22.8%",
-  "summary_markdown": "![P48低波股息日报](https://wangqiuquan.github.io/gv100-public/data/charts/p48-daily-card.png?v=20261230)\n\n> **2026-12-30** ｜ 站上MA20 `24.7%` ｜ 近20日最低 `22.7%` ｜ 站上MA60 `22.8%` ｜ 等权/MA120 `0.892`\n> 与线上 M3 冰点狙击错峰关系：非冰点且未满足中冷低波条件，P48 与 M3 均在空窗/持仓防守\n\n**P48 1万·2槽（70城投债+30金）**（净值 `4.8426`）\n- 持有中：`601601`中国太保(+13.2%)、`002532`天山铝业(-10.5%)\n\n**P48×S14 同账户接力 1万·2槽**（净值 `8.1084`）\n- 持有中：`601601`中国太保(+13.2%)、`002532`天山铝业(-10.5%)\n\n**P48 标准8槽（70国债+30金）**（净值 `3.0849`）\n- 明日卖出 `600710` 苏美达（估值修复+22%止盈）\n\n直连看板（免VPN）：https://wangqiuquan.github.io/gv100-public/#p48  ｜  备用：https://gv100-public.wangqiuquan.workers.dev/#p48",
-  "p48_gate_open": false,
+  "summary_title": "【P48低波股息·调仓信号】2026-12-31 门禁开启（B20=31.3% / B60=25.6%）",
+  "summary_short": "P48 2026-12-31 门禁开启 B20=31.3% B60=25.6%",
+  "summary_markdown": "![P48低波股息日报](https://wangqiuquan.github.io/gv100-public/data/charts/p48-daily-card.png?v=20261231)\n\n> **2026-12-31** ｜ 站上MA20 `31.3%` ｜ 近20日最低 `22.7%` ｜ 站上MA60 `25.6%` ｜ 等权/MA120 `0.905`\n> 与线上 M3 冰点狙击错峰关系：非恐慌中冷窗口已开启（M3 空仓），允许 P48 低波股息选股\n\n**P48 1万·2槽（70城投债+30金）**（净值 `4.8794`）\n- 持有中：`601601`中国太保(+12.9%)、`002532`天山铝业(-8.7%)\n\n**P48×S14 同账户接力 1万·2槽**（净值 `8.1715`）\n- 持有中：`601601`中国太保(+12.9%)、`002532`天山铝业(-8.7%)\n\n**P48 标准8槽（70国债+30金）**（净值 `3.0953`）\n- 明日买入 [低波P48] `002545` 东方铁塔 `24`手 @≈¥10.10\n\n直连看板（免VPN）：https://wangqiuquan.github.io/gv100-public/#p48  ｜  备用：https://gv100-public.wangqiuquan.workers.dev/#p48",
+  "p48_gate_open": true,
   "small_capital_10k": {
     "ref_id": "P48_10K_CB70_G30",
     "capital": 10000.0,
     "max_slots": 2,
     "action_code": "HOLD_P48_BASKET",
-    "latest_nav": 4.8426,
+    "latest_nav": 4.8794,
     "queued_buys": [],
     "queued_sells": [],
     "held_summary": [
@@ -20,13 +20,13 @@
         "code": "601601",
         "name": "中国太保",
         "entry_leg": "P48_1",
-        "ret_pct": 13.15
+        "ret_pct": 12.87
       },
       {
         "code": "002532",
         "name": "天山铝业",
         "entry_leg": "P48_1",
-        "ret_pct": -10.53
+        "ret_pct": -8.65
       }
     ],
     "idle_etf_lots": [
@@ -49,7 +49,7 @@
     "capital": 10000.0,
     "max_slots": 2,
     "action_code": "HOLD_P48_BASKET",
-    "latest_nav": 8.1084,
+    "latest_nav": 8.1715,
     "queued_buys": [],
     "queued_sells": [],
     "held_summary": [
@@ -57,13 +57,13 @@
         "code": "601601",
         "name": "中国太保",
         "entry_leg": "P48_1",
-        "ret_pct": 13.15
+        "ret_pct": 12.87
       },
       {
         "code": "002532",
         "name": "天山铝业",
         "entry_leg": "P48_1",
-        "ret_pct": -10.53
+        "ret_pct": -8.65
       }
     ],
     "idle_etf_lots": [
@@ -85,41 +85,43 @@
     "ref_id": "P48_STD_B70_G30",
     "capital": 200000.0,
     "max_slots": 8,
-    "action_code": "HOLD_P48_BASKET",
-    "latest_nav": 3.0849,
-    "queued_buys": [],
-    "queued_sells": [
+    "action_code": "ENTER_P48_FORTRESS",
+    "latest_nav": 3.0953,
+    "queued_buys": [
       {
-        "symbol": "sh.600710",
-        "code": "600710",
-        "name": "苏美达",
-        "reason_zh": "估值修复+22%止盈"
+        "symbol": "sz.002545",
+        "code": "002545",
+        "name": "东方铁塔",
+        "entry_leg": "P48_1",
+        "close": 10.1,
+        "lots": 24
       }
     ],
+    "queued_sells": [],
     "held_summary": [
       {
         "code": "601601",
         "name": "中国太保",
         "entry_leg": "P48_1",
-        "ret_pct": 13.15
+        "ret_pct": 12.87
       },
       {
         "code": "002532",
         "name": "天山铝业",
         "entry_leg": "P48_1",
-        "ret_pct": -10.53
-      },
-      {
-        "code": "600710",
-        "name": "苏美达",
-        "entry_leg": "P48_1",
-        "ret_pct": 23.62
+        "ret_pct": -8.65
       },
       {
         "code": "601336",
         "name": "新华保险",
         "entry_leg": "P48_1",
-        "ret_pct": -0.3
+        "ret_pct": 0.22
+      },
+      {
+        "code": "000338",
+        "name": "潍柴动力",
+        "entry_leg": "P48_1",
+        "ret_pct": -8.9
       }
     ],
     "idle_etf_lots": [
@@ -133,7 +135,7 @@
         "code": "518880",
         "name": "黄金ETF",
         "weight_pct": 30.0,
-        "lots": 81
+        "lots": 82
       }
     ]
   }

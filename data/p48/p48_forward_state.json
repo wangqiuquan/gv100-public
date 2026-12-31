@@ -1,10 +1,10 @@
 {
-  "as_of_date": "2026-12-30",
+  "as_of_date": "2026-12-31",
   "last_ext_fin_date": "2026-12-07",
-  "last_div_date": "2026-12-30",
+  "last_div_date": "2026-12-31",
   "strategies": {
     "P48_10K_CB70_G30": {
-      "as_of_date": "2026-12-30",
+      "as_of_date": "2026-12-31",
       "cash": 1166.09,
       "held_stocks": [
         {
@@ -16,9 +16,9 @@
           "entry_px": 29.4394,
           "entry_fac": 1.408247,
           "entry_hfq": 41.45796,
-          "mark_hfq": 46.921818,
-          "mark_raw": 33.3193,
-          "hold_days": 53,
+          "mark_hfq": 46.80748,
+          "mark_raw": 33.2381,
+          "hold_days": 54,
           "shares": 800,
           "shares_left": 800,
           "cost": 23557.65,
@@ -37,9 +37,9 @@
           "entry_px": 11.5115,
           "entry_fac": 2.142556,
           "entry_hfq": 24.664038,
-          "mark_hfq": 22.073023,
-          "mark_raw": 10.3022,
-          "hold_days": 52,
+          "mark_hfq": 22.53702,
+          "mark_raw": 10.5188,
+          "hold_days": 53,
           "shares": 2000,
           "shares_left": 2000,
           "cost": 23028.99,
@@ -67,7 +67,7 @@
         "start_nav": 47752.73,
         "n_trades": 0,
         "realized_pnl": 0.0,
-        "holding_bars": 54
+        "holding_bars": 55
       },
       "forward_nav_points": [
         [
@@ -137,6 +137,10 @@
         [
           "2026-12-30",
           4.84259
+        ],
+        [
+          "2026-12-31",
+          4.87942
         ]
       ],
       "forward_closed_trades": [],
@@ -294,13 +298,22 @@
           111.5097,
           125.0574,
           -1.218
+        ],
+        [
+          "2026-12-31",
+          0.3128,
+          0.2265,
+          0.2561,
+          113.0916,
+          124.942,
+          1.419
         ]
       ],
       "etf_realized_pnl": 0.0,
       "last_exit_dates": {}
     },
     "P48_10K_RELAY_CB70_G30": {
-      "as_of_date": "2026-12-30",
+      "as_of_date": "2026-12-31",
       "cash": 2741.68,
       "held_stocks": [
         {
@@ -312,9 +325,9 @@
           "entry_px": 29.4394,
           "entry_fac": 1.408247,
           "entry_hfq": 41.45796,
-          "mark_hfq": 46.921818,
-          "mark_raw": 33.3193,
-          "hold_days": 53,
+          "mark_hfq": 46.80748,
+          "mark_raw": 33.2381,
+          "hold_days": 54,
           "shares": 1300,
           "shares_left": 1300,
           "cost": 38281.18,
@@ -333,9 +346,9 @@
           "entry_px": 11.5115,
           "entry_fac": 2.142556,
           "entry_hfq": 24.664038,
-          "mark_hfq": 22.073023,
-          "mark_raw": 10.3022,
-          "hold_days": 52,
+          "mark_hfq": 22.53702,
+          "mark_raw": 10.5188,
+          "hold_days": 53,
           "shares": 3400,
           "shares_left": 3400,
           "cost": 39149.28,
@@ -363,7 +376,7 @@
         "start_nav": 80172.14,
         "n_trades": 0,
         "realized_pnl": 0.0,
-        "holding_bars": 54
+        "holding_bars": 55
       },
       "forward_nav_points": [
         [
@@ -433,6 +446,10 @@
         [
           "2026-12-30",
           8.10842
+        ],
+        [
+          "2026-12-31",
+          8.17151
         ]
       ],
       "forward_closed_trades": [],
@@ -442,7 +459,7 @@
       "last_exit_dates": {}
     },
     "P48_10K_CASH": {
-      "as_of_date": "2026-12-30",
+      "as_of_date": "2026-12-31",
       "cash": 3061.71,
       "held_stocks": [
         {
@@ -454,9 +471,9 @@
           "entry_px": 29.4394,
           "entry_fac": 1.408247,
           "entry_hfq": 41.45796,
-          "mark_hfq": 46.921818,
-          "mark_raw": 33.3193,
-          "hold_days": 53,
+          "mark_hfq": 46.80748,
+          "mark_raw": 33.2381,
+          "hold_days": 54,
           "shares": 600,
           "shares_left": 600,
           "cost": 17668.24,
@@ -475,9 +492,9 @@
           "entry_px": 11.5115,
           "entry_fac": 2.142556,
           "entry_hfq": 24.664038,
-          "mark_hfq": 22.073023,
-          "mark_raw": 10.3022,
-          "hold_days": 52,
+          "mark_hfq": 22.53702,
+          "mark_raw": 10.5188,
+          "hold_days": 53,
           "shares": 1700,
           "shares_left": 1700,
           "cost": 19574.64,
@@ -499,7 +516,7 @@
         "start_nav": 40304.58,
         "n_trades": 0,
         "realized_pnl": 0.0,
-        "holding_bars": 54
+        "holding_bars": 55
       },
       "forward_nav_points": [
         [
@@ -569,6 +586,10 @@
         [
           "2026-12-30",
           4.0567
+        ],
+        [
+          "2026-12-31",
+          4.08865
         ]
       ],
       "forward_closed_trades": [],
@@ -578,8 +599,8 @@
       "last_exit_dates": {}
     },
     "P48_STD_B70_G30": {
-      "as_of_date": "2026-12-30",
-      "cash": 775654.37,
+      "as_of_date": "2026-12-31",
+      "cash": 1235042.38,
       "held_stocks": [
         {
           "symbol": "sh.601601",
@@ -590,9 +611,9 @@
           "entry_px": 29.4394,
           "entry_fac": 1.408247,
           "entry_hfq": 41.45796,
-          "mark_hfq": 46.921818,
-          "mark_raw": 33.3193,
-          "hold_days": 53,
+          "mark_hfq": 46.80748,
+          "mark_raw": 33.2381,
+          "hold_days": 54,
           "shares": 12600,
           "shares_left": 12600,
           "cost": 371033.01,
@@ -611,9 +632,9 @@
           "entry_px": 11.5115,
           "entry_fac": 2.142556,
           "entry_hfq": 24.664038,
-          "mark_hfq": 22.073023,
-          "mark_raw": 10.3022,
-          "hold_days": 52,
+          "mark_hfq": 22.53702,
+          "mark_raw": 10.5188,
+          "hold_days": 53,
           "shares": 32400,
           "shares_left": 32400,
           "cost": 373069.57,
@@ -624,27 +645,6 @@
           "entry_vol20": 0.02264
         },
         {
-          "symbol": "sh.600710",
-          "entry_leg": "P48_1",
-          "pub_date": "2026-08-28",
-          "signal_date": "2026-10-16",
-          "entry_date": "2026-10-19",
-          "entry_px": 10.4705,
-          "entry_fac": 1.344373,
-          "entry_hfq": 14.076207,
-          "mark_hfq": 17.405834,
-          "mark_raw": 12.9472,
-          "hold_days": 52,
-          "shares": 35600,
-          "shares_left": 35600,
-          "cost": 372845.29,
-          "received": 0.0,
-          "entry_ep": 0.10153,
-          "entry_div": 0.03975,
-          "entry_dist_ma20": -0.06981,
-          "entry_vol20": 0.01787
-        },
-        {
           "symbol": "sh.601336",
           "entry_leg": "P48_1",
           "pub_date": "2026-08-27",
@@ -653,9 +653,9 @@
           "entry_px": 52.5425,
           "entry_fac": 1.328467,
           "entry_hfq": 69.800954,
-          "mark_hfq": 69.611649,
-          "mark_raw": 52.4,
-          "hold_days": 51,
+          "mark_hfq": 69.970337,
+          "mark_raw": 52.67,
+          "hold_days": 52,
           "shares": 7100,
           "shares_left": 7100,
           "cost": 373148.68,
@@ -674,9 +674,9 @@
           "entry_px": 21.4114,
           "entry_fac": 2.84036,
           "entry_hfq": 60.816063,
-          "mark_hfq": 54.676937,
-          "mark_raw": 19.25,
-          "hold_days": 47,
+          "mark_hfq": 55.415432,
+          "mark_raw": 19.51,
+          "hold_days": 48,
           "shares": 17100,
           "shares_left": 17100,
           "cost": 366229.95,
@@ -695,9 +695,9 @@
           "entry_px": 10.5005,
           "entry_fac": 1.879082,
           "entry_hfq": 19.731286,
-          "mark_hfq": 21.064512,
-          "mark_raw": 11.21,
-          "hold_days": 44,
+          "mark_hfq": 21.045721,
+          "mark_raw": 11.2,
+          "hold_days": 45,
           "shares": 35100,
           "shares_left": 35100,
           "cost": 368663.02,
@@ -717,21 +717,28 @@
         "USHJ511010": 146.2582,
         "USHJ518880": 8.472
       },
-      "queued_sell_next": [
+      "queued_sell_next": [],
+      "queued_buy_next": [
         {
-          "symbol": "sh.600710",
-          "signal_date": "2026-12-30",
-          "reason": "VAL_TARGET_22"
+          "symbol": "sz.002545",
+          "name": "东方铁塔",
+          "entry_leg": "P48_1",
+          "signal_date": "2026-12-31",
+          "budget": 386918.7,
+          "close": 10.1,
+          "ep": 0.12531,
+          "div_yield": 0.0396,
+          "dist_ma20": -0.06568,
+          "vol_20d": 0.02375
         }
       ],
-      "queued_buy_next": [],
       "queued_etf_target_next": null,
       "cur_campaign": {
         "start_date": "2026-10-16",
         "start_nav": 2989588.18,
-        "n_trades": 2,
-        "realized_pnl": 11055.721396539899,
-        "holding_bars": 54
+        "n_trades": 3,
+        "realized_pnl": 97598.44313431614,
+        "holding_bars": 55
       },
       "forward_nav_points": [
         [
@@ -801,6 +808,10 @@
         [
           "2026-12-30",
           3.08488
+        ],
+        [
+          "2026-12-31",
+          3.09535
         ]
       ],
       "forward_closed_trades": [
@@ -819,6 +830,22 @@
           "net_pnl": 82812.55,
           "reason": "VAL_TARGET_22",
           "kline_key": "sz.002345|2026-10-28|2026-12-15"
+        },
+        {
+          "symbol": "sh.600710",
+          "name": "苏美达",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-28",
+          "signal_date": "2026-10-16",
+          "entry_date": "2026-10-19",
+          "exit_date": "2026-12-31",
+          "entry_px": 10.47,
+          "exit_px": 12.914,
+          "hold_days": 52,
+          "net_ret_pct": 23.21,
+          "net_pnl": 86542.72,
+          "reason": "VAL_TARGET_22",
+          "kline_key": "sh.600710|2026-10-19|2026-12-31"
         }
       ],
       "forward_closed_campaigns": [],
@@ -826,12 +853,13 @@
       "etf_realized_pnl": 0.0,
       "last_exit_dates": {
         "sz.002558": "2026-11-23",
-        "sz.002345": "2026-12-15"
+        "sz.002345": "2026-12-15",
+        "sh.600710": "2026-12-31"
       }
     },
     "P48_STD_B50_G25_N25": {
-      "as_of_date": "2026-12-30",
-      "cash": 791364.97,
+      "as_of_date": "2026-12-31",
+      "cash": 1261076.31,
       "held_stocks": [
         {
           "symbol": "sh.601601",
@@ -842,9 +870,9 @@
           "entry_px": 29.4394,
           "entry_fac": 1.408247,
           "entry_hfq": 41.45796,
-          "mark_hfq": 46.921818,
-          "mark_raw": 33.3193,
-          "hold_days": 53,
+          "mark_hfq": 46.80748,
+          "mark_raw": 33.2381,
+          "hold_days": 54,
           "shares": 12900,
           "shares_left": 12900,
           "cost": 379867.13,
@@ -863,9 +891,9 @@
           "entry_px": 11.5115,
           "entry_fac": 2.142556,
           "entry_hfq": 24.664038,
-          "mark_hfq": 22.073023,
-          "mark_raw": 10.3022,
-          "hold_days": 52,
+          "mark_hfq": 22.53702,
+          "mark_raw": 10.5188,
+          "hold_days": 53,
           "shares": 33100,
           "shares_left": 33100,
           "cost": 381129.72,
@@ -876,27 +904,6 @@
           "entry_vol20": 0.02264
         },
         {
-          "symbol": "sh.600710",
-          "entry_leg": "P48_1",
-          "pub_date": "2026-08-28",
-          "signal_date": "2026-10-16",
-          "entry_date": "2026-10-19",
-          "entry_px": 10.4705,
-          "entry_fac": 1.344373,
-          "entry_hfq": 14.076207,
-          "mark_hfq": 17.405834,
-          "mark_raw": 12.9472,
-          "hold_days": 52,
-          "shares": 36400,
-          "shares_left": 36400,
-          "cost": 381223.84,
-          "received": 0.0,
-          "entry_ep": 0.10153,
-          "entry_div": 0.03975,
-          "entry_dist_ma20": -0.06981,
-          "entry_vol20": 0.01787
-        },
-        {
           "symbol": "sh.601336",
           "entry_leg": "P48_1",
           "pub_date": "2026-08-27",
@@ -905,9 +912,9 @@
           "entry_px": 52.5425,
           "entry_fac": 1.328467,
           "entry_hfq": 69.800954,
-          "mark_hfq": 69.611649,
-          "mark_raw": 52.4,
-          "hold_days": 51,
+          "mark_hfq": 69.970337,
+          "mark_raw": 52.67,
+          "hold_days": 52,
           "shares": 7200,
           "shares_left": 7200,
           "cost": 378404.3,
@@ -926,9 +933,9 @@
           "entry_px": 21.4114,
           "entry_fac": 2.84036,
           "entry_hfq": 60.816063,
-          "mark_hfq": 54.676937,
-          "mark_raw": 19.25,
-          "hold_days": 47,
+          "mark_hfq": 55.415432,
+          "mark_raw": 19.51,
+          "hold_days": 48,
           "shares": 17500,
           "shares_left": 17500,
           "cost": 374796.74,
@@ -947,9 +954,9 @@
           "entry_px": 10.5005,
           "entry_fac": 1.879082,
           "entry_hfq": 19.731286,
-          "mark_hfq": 21.064512,
-          "mark_raw": 11.21,
-          "hold_days": 44,
+          "mark_hfq": 21.045721,
+          "mark_raw": 11.2,
+          "hold_days": 45,
           "shares": 35800,
           "shares_left": 35800,
           "cost": 376015.27,
@@ -971,21 +978,28 @@
         "USHJ518880": 8.472,
         "USHJ513100": 11.605
       },
-      "queued_sell_next": [
+      "queued_sell_next": [],
+      "queued_buy_next": [
         {
-          "symbol": "sh.600710",
-          "signal_date": "2026-12-30",
-          "reason": "VAL_TARGET_22"
+          "symbol": "sz.002545",
+          "name": "东方铁塔",
+          "entry_leg": "P48_1",
+          "signal_date": "2026-12-31",
+          "budget": 394953.63,
+          "close": 10.1,
+          "ep": 0.12531,
+          "div_yield": 0.0396,
+          "dist_ma20": -0.06568,
+          "vol_20d": 0.02375
         }
       ],
-      "queued_buy_next": [],
       "queued_etf_target_next": null,
       "cur_campaign": {
         "start_date": "2026-10-16",
         "start_nav": 3051225.94,
-        "n_trades": 2,
-        "realized_pnl": 11576.01574173024,
-        "holding_bars": 54
+        "n_trades": 3,
+        "realized_pnl": 100063.51358597331,
+        "holding_bars": 55
       },
       "forward_nav_points": [
         [
@@ -1055,6 +1069,10 @@
         [
           "2026-12-30",
           3.14894
+        ],
+        [
+          "2026-12-31",
+          3.15963
         ]
       ],
       "forward_closed_trades": [
@@ -1073,6 +1091,22 @@
           "net_pnl": 84555.98,
           "reason": "VAL_TARGET_22",
           "kline_key": "sz.002345|2026-10-28|2026-12-15"
+        },
+        {
+          "symbol": "sh.600710",
+          "name": "苏美达",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-28",
+          "signal_date": "2026-10-16",
+          "entry_date": "2026-10-19",
+          "exit_date": "2026-12-31",
+          "entry_px": 10.47,
+          "exit_px": 12.914,
+          "hold_days": 52,
+          "net_ret_pct": 23.21,
+          "net_pnl": 88487.5,
+          "reason": "VAL_TARGET_22",
+          "kline_key": "sh.600710|2026-10-19|2026-12-31"
         }
       ],
       "forward_closed_campaigns": [],
@@ -1080,12 +1114,13 @@
       "etf_realized_pnl": 0.0,
       "last_exit_dates": {
         "sz.002558": "2026-11-23",
-        "sz.002345": "2026-12-15"
+        "sz.002345": "2026-12-15",
+        "sh.600710": "2026-12-31"
       }
     },
     "P48_STD_CASH": {
-      "as_of_date": "2026-12-30",
-      "cash": 641985.08,
+      "as_of_date": "2026-12-31",
+      "cash": 1021367.31,
       "held_stocks": [
         {
           "symbol": "sh.601601",
@@ -1096,9 +1131,9 @@
           "entry_px": 29.4394,
           "entry_fac": 1.408247,
           "entry_hfq": 41.45796,
-          "mark_hfq": 46.921818,
-          "mark_raw": 33.3193,
-          "hold_days": 53,
+          "mark_hfq": 46.80748,
+          "mark_raw": 33.2381,
+          "hold_days": 54,
           "shares": 10400,
           "shares_left": 10400,
           "cost": 306249.47,
@@ -1117,9 +1152,9 @@
           "entry_px": 11.5115,
           "entry_fac": 2.142556,
           "entry_hfq": 24.664038,
-          "mark_hfq": 22.073023,
-          "mark_raw": 10.3022,
-          "hold_days": 52,
+          "mark_hfq": 22.53702,
+          "mark_raw": 10.5188,
+          "hold_days": 53,
           "shares": 26700,
           "shares_left": 26700,
           "cost": 307436.96,
@@ -1130,27 +1165,6 @@
           "entry_vol20": 0.02264
         },
         {
-          "symbol": "sh.600710",
-          "entry_leg": "P48_1",
-          "pub_date": "2026-08-28",
-          "signal_date": "2026-10-16",
-          "entry_date": "2026-10-19",
-          "entry_px": 10.4705,
-          "entry_fac": 1.344373,
-          "entry_hfq": 14.076207,
-          "mark_hfq": 17.405834,
-          "mark_raw": 12.9472,
-          "hold_days": 52,
-          "shares": 29400,
-          "shares_left": 29400,
-          "cost": 307911.56,
-          "received": 0.0,
-          "entry_ep": 0.10153,
-          "entry_div": 0.03975,
-          "entry_dist_ma20": -0.06981,
-          "entry_vol20": 0.01787
-        },
-        {
           "symbol": "sh.601336",
           "entry_leg": "P48_1",
           "pub_date": "2026-08-27",
@@ -1159,9 +1173,9 @@
           "entry_px": 52.5425,
           "entry_fac": 1.328467,
           "entry_hfq": 69.800954,
-          "mark_hfq": 69.611649,
-          "mark_raw": 52.4,
-          "hold_days": 51,
+          "mark_hfq": 69.970337,
+          "mark_raw": 52.67,
+          "hold_days": 52,
           "shares": 5800,
           "shares_left": 5800,
           "cost": 304825.69,
@@ -1180,9 +1194,9 @@
           "entry_px": 21.4114,
           "entry_fac": 2.84036,
           "entry_hfq": 60.816063,
-          "mark_hfq": 54.676937,
-          "mark_raw": 19.25,
-          "hold_days": 47,
+          "mark_hfq": 55.415432,
+          "mark_raw": 19.51,
+          "hold_days": 48,
           "shares": 14100,
           "shares_left": 14100,
           "cost": 301979.08,
@@ -1201,9 +1215,9 @@
           "entry_px": 10.5005,
           "entry_fac": 1.879082,
           "entry_hfq": 19.731286,
-          "mark_hfq": 21.064512,
-          "mark_raw": 11.21,
-          "hold_days": 44,
+          "mark_hfq": 21.045721,
+          "mark_raw": 11.2,
+          "hold_days": 45,
           "shares": 29000,
           "shares_left": 29000,
           "cost": 304593.38,
@@ -1217,21 +1231,28 @@
       "etf_held": {},
       "etf_cost_basis": {},
       "etf_last_mark": {},
-      "queued_sell_next": [
+      "queued_sell_next": [],
+      "queued_buy_next": [
         {
-          "symbol": "sh.600710",
-          "signal_date": "2026-12-30",
-          "reason": "VAL_TARGET_22"
+          "symbol": "sz.002545",
+          "name": "东方铁塔",
+          "entry_leg": "P48_1",
+          "signal_date": "2026-12-31",
+          "budget": 319159.06,
+          "close": 10.1,
+          "ep": 0.12531,
+          "div_yield": 0.0396,
+          "dist_ma20": -0.06568,
+          "vol_20d": 0.02375
         }
       ],
-      "queued_buy_next": [],
       "queued_etf_target_next": null,
       "cur_campaign": {
         "start_date": "2026-10-16",
         "start_nav": 2465756.92,
-        "n_trades": 2,
-        "realized_pnl": 9224.312331460329,
-        "holding_bars": 54
+        "n_trades": 3,
+        "realized_pnl": 80694.98674411824,
+        "holding_bars": 55
       },
       "forward_nav_points": [
         [
@@ -1301,6 +1322,10 @@
         [
           "2026-12-30",
           2.54466
+        ],
+        [
+          "2026-12-31",
+          2.55327
         ]
       ],
       "forward_closed_trades": [
@@ -1319,6 +1344,22 @@
           "net_pnl": 68342.15,
           "reason": "VAL_TARGET_22",
           "kline_key": "sz.002345|2026-10-28|2026-12-15"
+        },
+        {
+          "symbol": "sh.600710",
+          "name": "苏美达",
+          "entry_leg": "P48_1",
+          "pub_date": "2026-08-28",
+          "signal_date": "2026-10-16",
+          "entry_date": "2026-10-19",
+          "exit_date": "2026-12-31",
+          "entry_px": 10.47,
+          "exit_px": 12.914,
+          "hold_days": 52,
+          "net_ret_pct": 23.21,
+          "net_pnl": 71470.67,
+          "reason": "VAL_TARGET_22",
+          "kline_key": "sh.600710|2026-10-19|2026-12-31"
         }
       ],
       "forward_closed_campaigns": [],
@@ -1326,7 +1367,8 @@
       "etf_realized_pnl": 0.0,
       "last_exit_dates": {
         "sz.002558": "2026-11-23",
-        "sz.002345": "2026-12-15"
+        "sz.002345": "2026-12-15",
+        "sh.600710": "2026-12-31"
       }
     }
   }
