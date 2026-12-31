@@ -1,12 +1,12 @@
 {
   "channels": {
     "serverchan": {
-      "last_signal_id": "MBALL_2026-12-30_3efb9335",
-      "last_trade_date": "2026-12-30",
+      "last_signal_id": "MBALL_2026-12-31_f090e9d0",
+      "last_trade_date": "2026-12-31",
       "last_action_keys": [
-        "P48:P48:2026-12-30:action"
+        "P48:P48:2026-12-31:action"
       ],
-      "last_sent_at": "2026-12-30T16:27:44+08:00",
+      "last_sent_at": "2026-12-31T16:32:30+08:00",
       "last_status": "code=0"
     }
   }
