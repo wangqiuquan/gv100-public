@@ -1,9 +1,9 @@
 {
   "channels": {
     "serverchan": {
-      "last_signal_id": "AUCTION|2026-12-31|600710:SELL|R0",
-      "last_trade_date": "2026-12-31",
-      "last_sent_at": "2026-12-31T16:03:48+08:00",
+      "last_signal_id": "AUCTION|2027-01-01|002545:BUY|R0",
+      "last_trade_date": "2027-01-01",
+      "last_sent_at": "2027-01-01T16:34:45+08:00",
       "last_status": "code=0"
     }
   }
